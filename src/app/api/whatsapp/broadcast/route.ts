@@ -4,6 +4,8 @@ import { supabaseAdmin } from '@/lib/flows/admin-client';
 import { processBroadcast } from '@/lib/whatsapp/broadcast-engine';
 import { validateBroadcastPhone } from '@/lib/whatsapp/phone-utils';
 import { findExistingContact, canonicalPhone } from '@/lib/contacts/dedupe';
+import { requireRole, toErrorResponse } from '@/lib/auth/account';
+import { claimFreshBroadcastStart } from '@/lib/whatsapp/broadcast-start-guard';
 
 export async function POST(req: NextRequest) {
   try {
@@ -17,8 +19,23 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const { broadcastId, title, name, template_name, language_code, template_language, recipients, phone_numbers } = body;
 
-    // Case 1: Trigger background processing for an existing broadcast
+    // Case 1: Start sending a broadcast the page just created.
+    // Only a fresh broadcast in the caller's account, started once, by
+    // a Team Member or above; see broadcast-start-guard.ts.
     if (broadcastId && (!recipients || recipients.length === 0)) {
+      let ctx;
+      try {
+        ctx = await requireRole('agent');
+      } catch (err) {
+        return toErrorResponse(err);
+      }
+      const claim = await claimFreshBroadcastStart(supabaseAdmin(), {
+        broadcastId,
+        accountId: ctx.accountId,
+      });
+      if (!claim.ok) {
+        return NextResponse.json({ error: claim.error }, { status: claim.status });
+      }
       processBroadcast(supabaseAdmin(), broadcastId).catch((err) => {
         console.error("Async broadcast processing error:", err);
       });
