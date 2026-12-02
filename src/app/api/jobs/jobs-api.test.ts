@@ -1,0 +1,292 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+// ---------------------------------------------------------------
+// Fake Supabase: records every query and answers from `respond`.
+// ---------------------------------------------------------------
+type Call = {
+  table: string;
+  op: "select" | "insert" | "update" | "delete";
+  filters: Array<[string, string, unknown]>;
+  payload?: unknown;
+};
+
+const state = vi.hoisted(() => ({
+  role: "agent" as "owner" | "admin" | "agent" | "viewer",
+  calls: [] as Call[],
+  respond: (_c: Call): { data: unknown; error: unknown } => ({ data: null, error: null }),
+  uploads: [] as string[],
+  removed: [] as string[],
+  uploadError: null as null | { message: string },
+}));
+
+function builder(table: string) {
+  const call: Call = { table, op: "select", filters: [] };
+  const b: Record<string, unknown> = {};
+  const chain = (fn: (...a: unknown[]) => void) => (...a: unknown[]) => {
+    fn(...a);
+    return b;
+  };
+  Object.assign(b, {
+    select: chain(() => undefined),
+    insert: chain((p) => { call.op = "insert"; call.payload = p; }),
+    update: chain((p) => { call.op = "update"; call.payload = p; }),
+    delete: chain(() => { call.op = "delete"; }),
+    eq: chain((c, v) => call.filters.push(["eq", c as string, v])),
+    neq: chain((c, v) => call.filters.push(["neq", c as string, v])),
+    in: chain((c, v) => call.filters.push(["in", c as string, v])),
+    is: chain((c, v) => call.filters.push(["is", c as string, v])),
+    not: chain((c, o, v) => call.filters.push(["not", c as string, `${o}.${v}`])),
+    lt: chain((c, v) => call.filters.push(["lt", c as string, v])),
+    ilike: chain((c, v) => call.filters.push(["ilike", c as string, v])),
+    order: chain(() => undefined),
+    limit: chain(() => undefined),
+    maybeSingle: () => finish(),
+    single: () => finish(),
+    then: (res: (v: unknown) => unknown, rej: (e: unknown) => unknown) => finish().then(res, rej),
+  });
+  function finish() {
+    state.calls.push(call);
+    return Promise.resolve(state.respond(call));
+  }
+  return b;
+}
+
+const fakeSupabase = {
+  from: (t: string) => builder(t),
+  storage: {
+    from: () => ({
+      upload: async (path: string) => {
+        if (state.uploadError) return { error: state.uploadError };
+        state.uploads.push(path);
+        return { error: null };
+      },
+      createSignedUrl: async (path: string) => ({ data: { signedUrl: `https://signed/${path}` }, error: null }),
+    }),
+  },
+};
+
+vi.mock("@/lib/auth/account", async () => {
+  const { NextResponse } = await import("next/server");
+  const rank = { viewer: 1, agent: 2, admin: 3, owner: 4 } as const;
+  return {
+    requireRole: async (min: keyof typeof rank) => {
+      if (rank[state.role] < rank[min]) {
+        const e = new Error("Forbidden") as Error & { status: number };
+        e.status = 403;
+        throw e;
+      }
+      return { userId: "user-me", accountId: "acc-1", role: state.role, supabase: fakeSupabase };
+    },
+    toErrorResponse: (err: { status?: number; message?: string }) =>
+      NextResponse.json({ error: err.message }, { status: err.status ?? 500 }),
+  };
+});
+
+vi.mock("@/lib/flows/admin-client", () => ({
+  supabaseAdmin: () => ({
+    storage: {
+      from: () => ({
+        remove: async (paths: string[]) => {
+          state.removed.push(...paths);
+          return { error: null };
+        },
+      }),
+    },
+  }),
+}));
+
+import { GET as listJobs, POST as createJob } from "./route";
+import { PATCH as patchJob } from "./[id]/route";
+import { POST as uploadAck } from "./[id]/acknowledgement/route";
+
+const JOB_ID = "11111111-1111-4111-8111-111111111111";
+const MEMBER = "22222222-2222-4222-8222-222222222222";
+const params = { params: Promise.resolve({ id: JOB_ID }) };
+
+function jobRow(overrides: Record<string, unknown> = {}) {
+  return {
+    id: JOB_ID,
+    stage: "filed",
+    stage_reason: null,
+    assignee_id: null,
+    due_date: null,
+    notes: null,
+    ack_file_path: null,
+    website_order_id: "ORD-1",
+    ...overrides,
+  };
+}
+
+const patch = (body: unknown) =>
+  patchJob(new Request("http://x", { method: "PATCH", body: JSON.stringify(body) }), params);
+
+beforeEach(() => {
+  state.role = "agent";
+  state.calls = [];
+  state.uploads = [];
+  state.removed = [];
+  state.uploadError = null;
+  state.respond = (c) => {
+    if (c.table === "jobs" && c.op === "select") return { data: jobRow(), error: null };
+    if (c.table === "jobs" && c.op === "update") return { data: [{ ...jobRow(), ...(c.payload as object) }], error: null };
+    return { data: null, error: null };
+  };
+});
+
+describe("PATCH /api/jobs/:id", () => {
+  it("refuses viewers", async () => {
+    state.role = "viewer";
+    expect((await patch({ stage: "review" })).status).toBe(403);
+  });
+
+  it("can't close without an acknowledgement", async () => {
+    const res = await patch({ stage: "closed" });
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toMatch(/acknowledgement/);
+    expect(state.calls.some((c) => c.op === "update")).toBe(false);
+  });
+
+  it("needs a reason for awaiting_client, and stores it with the event", async () => {
+    expect((await patch({ stage: "awaiting_client" })).status).toBe(400);
+
+    const res = await patch({ stage: "awaiting_client", reason: "Need PAN copy" });
+    expect(res.status).toBe(200);
+    const upd = state.calls.find((c) => c.table === "jobs" && c.op === "update")!;
+    expect(upd.payload).toMatchObject({ stage: "awaiting_client", stage_reason: "Need PAN copy", closed_at: null });
+    // Only applies if the stage hasn't changed meanwhile, and only in this account.
+    expect(upd.filters).toEqual(
+      expect.arrayContaining([["eq", "stage", "filed"], ["eq", "account_id", "acc-1"]]),
+    );
+    const ev = state.calls.find((c) => c.table === "job_events" && c.op === "insert")!;
+    expect(ev.payload).toEqual([
+      expect.objectContaining({
+        actor_id: "user-me",
+        event_type: "stage_changed",
+        from_stage: "filed",
+        to_stage: "awaiting_client",
+        details: { reason: "Need PAN copy" },
+      }),
+    ]);
+  });
+
+  it("re-closes a job that already has its acknowledgement", async () => {
+    state.respond = (c) => {
+      if (c.table === "jobs" && c.op === "select") return { data: jobRow({ stage: "review", ack_file_path: "a/b.pdf" }), error: null };
+      if (c.table === "jobs" && c.op === "update") return { data: [jobRow({ stage: "closed" })], error: null };
+      return { data: null, error: null };
+    };
+    expect((await patch({ stage: "closed" })).status).toBe(200);
+  });
+
+  it("only assigns people in the same account", async () => {
+    // profiles lookup returns nothing -> not a member of acc-1
+    const res = await patch({ assignee_id: MEMBER });
+    expect(res.status).toBe(400);
+    const lookup = state.calls.find((c) => c.table === "profiles")!;
+    expect(lookup.filters).toEqual(expect.arrayContaining([["eq", "account_id", "acc-1"]]));
+  });
+
+  it("returns 409 when someone else changed the job first", async () => {
+    state.respond = (c) => {
+      if (c.table === "jobs" && c.op === "select") return { data: jobRow(), error: null };
+      if (c.table === "jobs" && c.op === "update") return { data: [], error: null };
+      return { data: null, error: null };
+    };
+    expect((await patch({ stage: "review" })).status).toBe(409);
+    expect(state.calls.some((c) => c.table === "job_events")).toBe(false);
+  });
+
+  it("rejects bad input and empty changes", async () => {
+    expect((await patch({ due_date: "02/12/2026" })).status).toBe(400);
+    expect((await patch({ stage: "nope" })).status).toBe(400);
+    expect((await patch({})).status).toBe(400);
+    const bad = await patchJob(new Request("http://x", { method: "PATCH", body: "{}" }), {
+      params: Promise.resolve({ id: "not-a-uuid" }),
+    });
+    expect(bad.status).toBe(400);
+  });
+});
+
+describe("POST /api/jobs/:id/acknowledgement", () => {
+  const upload = (file: File | null, extra: Record<string, string> = {}) => {
+    const form = new FormData();
+    if (file) form.append("file", file);
+    for (const [k, v] of Object.entries(extra)) form.append(k, v);
+    return uploadAck(new Request("http://x", { method: "POST", body: form }), params);
+  };
+  const pdf = (bytes = 100) => new File([new Uint8Array(bytes)], "ack.pdf", { type: "application/pdf" });
+
+  it("uploads to the account's folder and closes the job", async () => {
+    const res = await upload(pdf(), { ack_number: " ARN-9 " });
+    expect(res.status).toBe(200);
+    expect(state.uploads).toHaveLength(1);
+    expect(state.uploads[0]).toMatch(new RegExp(`^account-acc-1/${JOB_ID}/\\d+-acknowledgement\\.pdf$`));
+    const upd = state.calls.find((c) => c.table === "jobs" && c.op === "update")!;
+    expect(upd.payload).toMatchObject({ stage: "closed", ack_number: "ARN-9", ack_file_path: state.uploads[0] });
+  });
+
+  it("rejects wrong file types, missing files and viewers", async () => {
+    expect((await upload(new File(["<x>"], "a.html", { type: "text/html" }))).status).toBe(400);
+    expect((await upload(null)).status).toBe(400);
+    state.role = "viewer";
+    expect((await upload(pdf())).status).toBe(403);
+    expect(state.uploads).toHaveLength(0);
+  });
+
+  it("removes the uploaded file if saving the job fails", async () => {
+    state.respond = (c) => {
+      if (c.table === "jobs" && c.op === "select") return { data: jobRow(), error: null };
+      if (c.table === "jobs" && c.op === "update") return { data: [], error: null };
+      return { data: null, error: null };
+    };
+    const res = await upload(pdf());
+    expect(res.status).toBe(409);
+    expect(state.removed).toEqual(state.uploads);
+  });
+});
+
+describe("GET / POST /api/jobs", () => {
+  it("lists only this account's jobs and validates filters", async () => {
+    state.role = "viewer";
+    state.respond = () => ({ data: [jobRow()], error: null });
+    const res = await listJobs(new Request("http://x/api/jobs?service=50%25_off&assignee=me"));
+    expect(res.status).toBe(200);
+    const q = state.calls[0];
+    expect(q.filters).toEqual(
+      expect.arrayContaining([
+        ["eq", "account_id", "acc-1"],
+        ["eq", "assignee_id", "user-me"],
+        ["ilike", "service_name", "%50\\%\\_off%"],
+      ]),
+    );
+    expect((await listJobs(new Request("http://x/api/jobs?stage=bogus"))).status).toBe(400);
+    expect((await listJobs(new Request("http://x/api/jobs?assignee=x,y"))).status).toBe(400);
+  });
+
+  it("creates a job for this account and records it", async () => {
+    state.respond = (c) =>
+      c.table === "jobs" && c.op === "insert"
+        ? { data: { id: JOB_ID, stage: "new", website_order_id: "ORD-7" }, error: null }
+        : { data: null, error: null };
+    const res = await createJob(
+      new Request("http://x", {
+        method: "POST",
+        body: JSON.stringify({ service_name: "GST Registration", website_order_id: "ORD-7", website_item_id: "2" }),
+      }),
+    );
+    expect(res.status).toBe(201);
+    const ins = state.calls.find((c) => c.table === "jobs" && c.op === "insert")!;
+    expect(ins.payload).toMatchObject({ account_id: "acc-1", website_order_id: "ORD-7", website_item_id: 2 });
+    expect(state.calls.some((c) => c.table === "job_events" && c.op === "insert")).toBe(true);
+  });
+
+  it("rejects bad new-job input", async () => {
+    const post = (body: unknown) => createJob(new Request("http://x", { method: "POST", body: JSON.stringify(body) }));
+    expect((await post({ website_order_id: "ORD-1" })).status).toBe(400);
+    expect((await post({ service_name: "GST", website_order_id: "x%,a" })).status).toBe(400);
+    expect((await post({ service_name: "GST", website_order_id: "ORD-1", website_item_id: "1.5" })).status).toBe(400);
+    expect((await post({ service_name: "GST", website_order_id: "ORD-1", amount: -5 })).status).toBe(400);
+    state.role = "viewer";
+    expect((await post({ service_name: "GST", website_order_id: "ORD-1" })).status).toBe(403);
+  });
+});

@@ -1,0 +1,205 @@
+// GET   /api/jobs/:id   the job, its history and the client's chat (any member)
+// PATCH /api/jobs/:id   { stage?, reason?, assignee_id?, due_date?, notes? }
+//                       (Team Member and up)
+//
+// Stage rules live in src/lib/jobs/stages.ts: closing needs the
+// acknowledgement on file (upload it via POST .../acknowledgement,
+// which closes the job), awaiting_client needs a reason.
+//
+// Every change writes job_events. Sending the change to the website
+// (outbox) is bridge phase 3.
+import { NextResponse } from "next/server";
+
+import { requireRole, toErrorResponse } from "@/lib/auth/account";
+import {
+  DATE_RE,
+  JOB_SELECT,
+  MAX_NOTES_LENGTH,
+  UUID_RE,
+  jobsDbError,
+  recordJobEvents,
+  websiteOrderUrl,
+  type JobEventInput,
+} from "@/lib/jobs/api";
+import { checkStageChange, type JobStage } from "@/lib/jobs/stages";
+
+type Params = { params: Promise<{ id: string }> };
+
+const EVENT_LIMIT = 200;
+
+export async function GET(_request: Request, { params }: Params) {
+  try {
+    const ctx = await requireRole("viewer");
+    const { id } = await params;
+    if (!UUID_RE.test(id)) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
+
+    const { data: job, error } = await ctx.supabase
+      .from("jobs")
+      .select(JOB_SELECT)
+      .eq("id", id)
+      .eq("account_id", ctx.accountId)
+      .maybeSingle();
+    if (error) return jobsDbError(error, "load the job");
+    if (!job) return NextResponse.json({ error: "Job not found" }, { status: 404 });
+
+    const [eventsRes, convRes] = await Promise.all([
+      ctx.supabase
+        .from("job_events")
+        .select("id, actor_id, event_type, from_stage, to_stage, details, created_at")
+        .eq("job_id", id)
+        .order("created_at", { ascending: false })
+        .limit(EVENT_LIMIT),
+      job.contact_id
+        ? ctx.supabase
+            .from("conversations")
+            .select("id")
+            .eq("contact_id", job.contact_id)
+            .eq("account_id", ctx.accountId)
+            .order("last_message_at", { ascending: false, nullsFirst: false })
+            .limit(1)
+            .maybeSingle()
+        : Promise.resolve({ data: null, error: null }),
+    ]);
+    if (eventsRes.error) return jobsDbError(eventsRes.error, "load the job history");
+
+    // Names for the people in the history.
+    const actorIds = [...new Set((eventsRes.data ?? []).map((e) => e.actor_id).filter(Boolean))] as string[];
+    let actors: Record<string, string> = {};
+    if (actorIds.length > 0) {
+      const { data: people } = await ctx.supabase
+        .from("profiles")
+        .select("user_id, full_name")
+        .in("user_id", actorIds);
+      actors = Object.fromEntries((people ?? []).map((p) => [p.user_id, p.full_name]));
+    }
+
+    return NextResponse.json({
+      job: { ...job, website_order_url: websiteOrderUrl(job.website_order_id) },
+      events: (eventsRes.data ?? []).map((e) => ({
+        ...e,
+        actor_name: e.actor_id ? actors[e.actor_id] ?? null : null,
+      })),
+      conversation_id: convRes.data?.id ?? null,
+    });
+  } catch (err) {
+    return toErrorResponse(err);
+  }
+}
+
+export async function PATCH(request: Request, { params }: Params) {
+  try {
+    const ctx = await requireRole("agent");
+    const { id } = await params;
+    if (!UUID_RE.test(id)) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
+    const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
+    if (!body) return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
+
+    const { data: job, error: loadErr } = await ctx.supabase
+      .from("jobs")
+      .select("id, stage, stage_reason, assignee_id, due_date, notes, ack_file_path")
+      .eq("id", id)
+      .eq("account_id", ctx.accountId)
+      .maybeSingle();
+    if (loadErr) return jobsDbError(loadErr, "load the job");
+    if (!job) return NextResponse.json({ error: "Job not found" }, { status: 404 });
+
+    const update: Record<string, unknown> = {};
+    const events: JobEventInput[] = [];
+    const now = new Date().toISOString();
+
+    // --- stage ---
+    if (body.stage !== undefined) {
+      const check = checkStageChange({
+        from: job.stage as JobStage,
+        to: body.stage,
+        hasAcknowledgement: !!job.ack_file_path,
+        reason: body.reason,
+      });
+      if (!check.ok) return NextResponse.json({ error: check.error }, { status: 400 });
+      const to = body.stage as JobStage;
+      update.stage = to;
+      update.stage_reason = check.reason; // only kept for awaiting_client
+      update.closed_at = to === "closed" ? now : null;
+      events.push({
+        job_id: id,
+        event_type: "stage_changed",
+        from_stage: job.stage,
+        to_stage: to,
+        details: check.reason ? { reason: check.reason } : {},
+      });
+    }
+
+    // --- assignee ---
+    if (body.assignee_id !== undefined) {
+      const next = body.assignee_id === null || body.assignee_id === "" ? null : body.assignee_id;
+      if (next !== null && (typeof next !== "string" || !UUID_RE.test(next))) {
+        return NextResponse.json({ error: "Invalid assignee" }, { status: 400 });
+      }
+      if (next !== job.assignee_id) {
+        if (next) {
+          const { data: member } = await ctx.supabase
+            .from("profiles")
+            .select("user_id")
+            .eq("user_id", next)
+            .eq("account_id", ctx.accountId)
+            .maybeSingle();
+          if (!member) return NextResponse.json({ error: "That person isn't in your team" }, { status: 400 });
+        }
+        update.assignee_id = next;
+        events.push({ job_id: id, event_type: "assigned", details: { from: job.assignee_id, to: next } });
+      }
+    }
+
+    // --- due date ---
+    if (body.due_date !== undefined) {
+      const next = body.due_date === null || body.due_date === "" ? null : body.due_date;
+      if (next !== null && (typeof next !== "string" || !DATE_RE.test(next))) {
+        return NextResponse.json({ error: "Due date must be YYYY-MM-DD" }, { status: 400 });
+      }
+      if (next !== job.due_date) {
+        update.due_date = next;
+        events.push({ job_id: id, event_type: "due_date_changed", details: { from: job.due_date, to: next } });
+      }
+    }
+
+    // --- notes ---
+    if (body.notes !== undefined) {
+      if (body.notes !== null && typeof body.notes !== "string") {
+        return NextResponse.json({ error: "Notes must be text" }, { status: 400 });
+      }
+      const next = typeof body.notes === "string" ? body.notes.trim().slice(0, MAX_NOTES_LENGTH) || null : null;
+      if (next !== job.notes) {
+        update.notes = next;
+        events.push({ job_id: id, event_type: "notes_updated" });
+      }
+    }
+
+    if (Object.keys(update).length === 0) {
+      return NextResponse.json({ error: "Nothing to change" }, { status: 400 });
+    }
+
+    // Only apply if nobody moved the job meanwhile.
+    const { data: updated, error: updErr } = await ctx.supabase
+      .from("jobs")
+      .update(update)
+      .eq("id", id)
+      .eq("account_id", ctx.accountId)
+      .eq("stage", job.stage)
+      .select(JOB_SELECT);
+    if (updErr) return jobsDbError(updErr, "update the job");
+    if (!updated || updated.length === 0) {
+      return NextResponse.json(
+        { error: "Someone else just changed this job. Refresh and try again." },
+        { status: 409 },
+      );
+    }
+
+    const evErr = await recordJobEvents(ctx.supabase, ctx.userId, events);
+    if (evErr) console.error("[jobs] history write failed:", evErr);
+
+    const saved = updated[0];
+    return NextResponse.json({ job: { ...saved, website_order_url: websiteOrderUrl(saved.website_order_id) } });
+  } catch (err) {
+    return toErrorResponse(err);
+  }
+}

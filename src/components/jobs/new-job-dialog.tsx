@@ -1,0 +1,219 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { toast } from "sonner";
+import { Loader2 } from "lucide-react";
+
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import type { Job, TeamMember } from "@/lib/jobs/types";
+
+const SELECT_CLASS =
+  "h-9 w-full rounded-lg border border-border bg-muted px-2.5 text-sm text-foreground outline-none focus:border-primary";
+
+interface ContactHit {
+  id: string;
+  name: string | null;
+  phone: string | null;
+}
+
+export function NewJobDialog({
+  open,
+  onOpenChange,
+  members,
+  onCreated,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  members: TeamMember[];
+  onCreated: (job: Job) => void;
+}) {
+  const [serviceName, setServiceName] = useState("");
+  const [orderId, setOrderId] = useState("");
+  const [itemId, setItemId] = useState("");
+  const [assigneeId, setAssigneeId] = useState("");
+  const [dueDate, setDueDate] = useState("");
+  const [amount, setAmount] = useState("");
+  const [contactQuery, setContactQuery] = useState("");
+  const [contactHits, setContactHits] = useState<ContactHit[]>([]);
+  const [contact, setContact] = useState<ContactHit | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    setServiceName("");
+    setOrderId("");
+    setItemId("");
+    setAssigneeId("");
+    setDueDate("");
+    setAmount("");
+    setContactQuery("");
+    setContactHits([]);
+    setContact(null);
+  }, [open]);
+
+  // Client search, debounced.
+  useEffect(() => {
+    const q = contactQuery.trim();
+    if (contact || q.length < 2) {
+      setContactHits([]);
+      return;
+    }
+    const t = setTimeout(async () => {
+      const res = await fetch(`/api/contacts?search=${encodeURIComponent(q)}&limit=8`, { cache: "no-store" });
+      if (!res.ok) return;
+      const data = await res.json().catch(() => ({}));
+      setContactHits((data.contacts ?? []) as ContactHit[]);
+    }, 250);
+    return () => clearTimeout(t);
+  }, [contactQuery, contact]);
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      const res = await fetch("/api/jobs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          service_name: serviceName,
+          website_order_id: orderId,
+          website_item_id: itemId || null,
+          contact_id: contact?.id ?? null,
+          assignee_id: assigneeId || null,
+          due_date: dueDate || null,
+          amount: amount || null,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error(data.error || "Could not create the job");
+        return;
+      }
+      toast.success("Job created");
+      onCreated(data.job);
+      onOpenChange(false);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={(o) => !saving && onOpenChange(o)}>
+      <DialogContent className="sm:max-w-md">
+        <form onSubmit={submit} className="space-y-4">
+          <DialogHeader>
+            <DialogTitle>New job</DialogTitle>
+            <DialogDescription>
+              Jobs for website orders are created automatically once the website is connected. Use this for
+              anything entered by hand.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-1.5">
+            <Label htmlFor="nj-service">Service</Label>
+            <Input
+              id="nj-service"
+              value={serviceName}
+              onChange={(e) => setServiceName(e.target.value)}
+              maxLength={200}
+              required
+              placeholder="e.g. GST Registration"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1.5">
+              <Label htmlFor="nj-order">Website order #</Label>
+              <Input id="nj-order" value={orderId} onChange={(e) => setOrderId(e.target.value)} maxLength={64} required />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="nj-item">Item # (optional)</Label>
+              <Input id="nj-item" inputMode="numeric" value={itemId} onChange={(e) => setItemId(e.target.value)} />
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <Label htmlFor="nj-client">Client (optional)</Label>
+            {contact ? (
+              <div className="flex items-center justify-between rounded-lg border border-border px-3 py-2 text-sm">
+                <span className="truncate">{contact.name || contact.phone}</span>
+                <Button type="button" variant="ghost" size="sm" onClick={() => setContact(null)}>
+                  Change
+                </Button>
+              </div>
+            ) : (
+              <div className="relative">
+                <Input
+                  id="nj-client"
+                  value={contactQuery}
+                  onChange={(e) => setContactQuery(e.target.value)}
+                  placeholder="Search by name or phone"
+                  autoComplete="off"
+                />
+                {contactHits.length > 0 && (
+                  <ul className="absolute z-10 mt-1 max-h-48 w-full overflow-y-auto rounded-lg border border-border bg-popover shadow-md">
+                    {contactHits.map((c) => (
+                      <li key={c.id}>
+                        <button
+                          type="button"
+                          className="w-full px-3 py-2 text-left text-sm hover:bg-muted"
+                          onClick={() => setContact(c)}
+                        >
+                          <span className="block truncate">{c.name || "Unnamed"}</span>
+                          <span className="block truncate text-xs text-muted-foreground">{c.phone}</span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1.5">
+              <Label htmlFor="nj-assignee">Assign to</Label>
+              <select id="nj-assignee" className={SELECT_CLASS} value={assigneeId} onChange={(e) => setAssigneeId(e.target.value)}>
+                <option value="">Unassigned</option>
+                {members.map((m) => (
+                  <option key={m.user_id} value={m.user_id}>
+                    {m.full_name || m.email || "Unnamed"}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="nj-due">Due date</Label>
+              <Input id="nj-due" type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <Label htmlFor="nj-amount">Amount (₹, optional)</Label>
+            <Input id="nj-amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
+          </div>
+
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={saving || !serviceName.trim() || !orderId.trim()}>
+              {saving && <Loader2 className="h-4 w-4 animate-spin" />}
+              Create job
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
