@@ -4,10 +4,14 @@ import { todayIST } from '@/lib/dates';
 import { findExistingContact, canonicalPhone } from '@/lib/contacts/dedupe';
 import { isValidBearer } from '@/lib/auth/bearer';
 import { normalizeOrderRef, taskMatchesOrderRefs } from '@/lib/orders/order-task-match';
+import { processBridgeEvent } from '@/lib/bridge/process';
 
 const OPEN_TASK_STATUSES = ['todo', 'in_progress', 'review'];
 // Open order tasks are few; this cap only guards against a runaway table.
 const OPEN_ORDER_TASK_SCAN_LIMIT = 1000;
+
+// Contract v1 limit (docs/bridge-events.md §1).
+const MAX_BODY_BYTES = 256 * 1024;
 
 export async function POST(req: Request) {
   try {
@@ -16,16 +20,47 @@ export async function POST(req: Request) {
 
     if (!secret) {
       return NextResponse.json(
-        { error: 'Webhook secret not configured on CRM server' },
-        { status: 500 }
+        { ok: false, code: 'not_ready', error: 'Webhook secret not configured on CRM server', retryable: true },
+        { status: 503 }
       );
     }
 
     if (!isValidBearer(authHeader, secret)) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+      return NextResponse.json(
+        { ok: false, code: 'unauthorized', error: 'Unauthorized', retryable: false },
+        { status: 401 }
+      );
     }
 
-    const body = await req.json();
+    const raw = await req.text();
+    if (Buffer.byteLength(raw, 'utf8') > MAX_BODY_BYTES) {
+      return NextResponse.json(
+        { ok: false, code: 'payload_too_large', error: 'Body is over 256 KB', retryable: false },
+        { status: 413 }
+      );
+    }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      parsed = undefined;
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return NextResponse.json(
+        { ok: false, code: 'invalid_payload', error: 'Body must be a JSON object', retryable: false },
+        { status: 400 }
+      );
+    }
+    // Same type req.json() gave the legacy code below: the old payload
+    // format is untyped (contract-v1 bodies are validated separately).
+    const body = parsed as Awaited<ReturnType<Request['json']>>;
+
+    // Bridge contract v1 (docs/bridge-events.md): any body that declares
+    // a schema_version. Bodies without one keep the legacy behaviour below.
+    if ('schema_version' in body) {
+      const res = await processBridgeEvent(supabaseAdmin(), body);
+      return NextResponse.json(res.body, { status: res.status });
+    }
     const {
       event,
       action,
