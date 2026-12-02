@@ -252,6 +252,7 @@ export async function engineSendMedia(
       link: args.link,
       caption: args.caption,
       filename: args.filename,
+      accountId: args.accountId,
     })
     return r.messageId
   }

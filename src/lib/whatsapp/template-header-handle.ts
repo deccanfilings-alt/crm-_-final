@@ -1,5 +1,6 @@
 import { uploadResumableMedia } from '@/lib/whatsapp/meta-api'
 import type { TemplatePayload } from '@/lib/whatsapp/template-validators'
+import { resolveChatMediaLink } from '@/lib/storage/chat-media-server'
 
 /**
  * Meta requires an `example.header_handle` (from the Resumable Upload
@@ -21,6 +22,8 @@ const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png']
 export async function ensureImageHeaderHandle(
   payload: TemplatePayload,
   accessToken: string,
+  /** Account submitting the template; a chat-media sample is signed for it. */
+  accountId?: string,
 ): Promise<void> {
   if (payload.header_type !== 'image') return
   if (payload.header_handle) return // already have one
@@ -33,11 +36,12 @@ export async function ensureImageHeaderHandle(
     )
   }
 
-  // Fetch the sample image bytes (works for our uploaded chat-media URL
-  // and for a manually-pasted public link).
+  // Fetch the sample image bytes. An uploaded chat-media file (private
+  // bucket) is fetched through a signed URL; a pasted public link as is.
   let res: Response
   try {
-    res = await fetch(payload.header_media_url)
+    const sampleUrl = await resolveChatMediaLink(payload.header_media_url, accountId)
+    res = await fetch(sampleUrl)
   } catch {
     throw new Error('Could not fetch the header image URL. Make sure it is publicly reachable.')
   }

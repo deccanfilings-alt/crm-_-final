@@ -38,23 +38,30 @@ vi.mock('@/lib/flows/admin-client', () => ({
         };
       }
       if (table === 'action_items') {
+        // Two query shapes, both ending in .limit():
+        //   doc upload:   select -> eq(source) -> in(status) -> limit
+        //   idempotency:  select -> eq(account_id) -> eq(source) -> in(status) -> limit
         return {
           select: vi.fn().mockReturnValue({
-            eq: vi.fn().mockReturnValue({
-              eq: vi.fn().mockReturnValue({
-                in: vi.fn().mockReturnValue({
-                  or: vi.fn().mockReturnValue({
-                    limit: vi.fn().mockImplementation(() => {
-                      return Promise.resolve({ data: mockExistingTasks, error: null });
+            eq: vi.fn().mockImplementation((col: string) => {
+              if (col === 'account_id') {
+                return {
+                  eq: vi.fn().mockReturnValue({
+                    in: vi.fn().mockReturnValue({
+                      limit: vi.fn().mockImplementation(() =>
+                        Promise.resolve({ data: mockExistingTasks, error: null }),
+                      ),
                     }),
                   }),
+                };
+              }
+              return {
+                in: vi.fn().mockReturnValue({
+                  limit: vi.fn().mockImplementation(() =>
+                    Promise.resolve({ data: mockOpenTasksForDocUpload, error: null }),
+                  ),
                 }),
-              }),
-              in: vi.fn().mockReturnValue({
-                or: vi.fn().mockImplementation(() => {
-                  return Promise.resolve({ data: mockOpenTasksForDocUpload, error: null });
-                }),
-              }),
+              };
             }),
           }),
           insert: mockInsert,
@@ -178,5 +185,45 @@ describe('Orders Webhook', () => {
         action: 'completed_automatically_by_document_upload',
       })
     );
+  });
+
+  it('only completes tasks for the exact order, not ones that merely contain its number', async () => {
+    mockOpenTasksForDocUpload = [
+      { id: 'task-12', title: 'Action Required: Order #ORD-12', description: 'x\nOrder ID: ord-12' },
+      { id: 'task-123', title: 'Action Required: Order #ORD-123', description: 'x\nOrder ID: ord-123' },
+    ];
+    const req = new Request('http://localhost/api/webhooks/orders', {
+      method: 'POST',
+      headers: { authorization: 'Bearer test-secret' },
+      body: JSON.stringify({ order_id: 'ord-12', order_number: 'ORD-12', action: 'documents_uploaded' }),
+    });
+    const json = await (await POST(req)).json();
+    expect(json.task_ids).toEqual(['task-12']);
+  });
+
+  it('does not create a second task when one is already open for the order', async () => {
+    mockExistingTasks = [
+      { id: 'task-existing', title: 'Action Required: Order #ORD-100 - GST', description: 'Order ID: ord-100' },
+    ];
+    const req = new Request('http://localhost/api/webhooks/orders', {
+      method: 'POST',
+      headers: { authorization: 'Bearer test-secret' },
+      body: JSON.stringify({ order_id: 'ord-100', order_number: 'ORD-100', status: 'Action Required' }),
+    });
+    const json = await (await POST(req)).json();
+    expect(json.task_id).toBe('task-existing');
+    expect(mockInsert).not.toHaveBeenCalled();
+  });
+
+  it('rejects order references that could be used to inject filters', async () => {
+    for (const bad of ['x%,title.ilike.%', 'a)', '', 'o'.repeat(65), { not: 'a string' }]) {
+      const req = new Request('http://localhost/api/webhooks/orders', {
+        method: 'POST',
+        headers: { authorization: 'Bearer test-secret' },
+        body: JSON.stringify({ order_id: bad, order_number: 'ORD-1', action: 'documents_uploaded' }),
+      });
+      const res = await POST(req);
+      expect(res.status).toBe(bad === '' ? 200 : 400);
+    }
   });
 });

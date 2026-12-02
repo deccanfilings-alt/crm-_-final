@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { getQuotationSettings } from '@/lib/quotations/settings';
 import { buildQuotationDocument, renderQuotationDocumentHtml } from '@/lib/billing/quotation-document';
+import { signQuotationDocumentMedia } from '@/lib/billing/quotation-document-media';
 
 export async function GET(
   request: Request,
@@ -39,7 +40,11 @@ export async function GET(
     }
 
     const settings = await getQuotationSettings(supabase, profile.account_id);
-    const html = renderQuotationDocumentHtml(buildQuotationDocument(quote, settings), { printBar: true });
+    const doc = await signQuotationDocumentMedia(
+      buildQuotationDocument(quote, settings),
+      profile.account_id,
+    );
+    const html = renderQuotationDocumentHtml(doc, { printBar: true });
 
     return new NextResponse(html, {
       status: 200,

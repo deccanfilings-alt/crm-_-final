@@ -348,6 +348,7 @@ export async function processBroadcast(
           language: broadcast.template_language || 'en_US',
           template: templateRow || undefined,
           params,
+          accountId,
         });
 
         messageSent = true;

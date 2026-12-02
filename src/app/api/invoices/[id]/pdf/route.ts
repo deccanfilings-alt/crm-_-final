@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { buildQuotationDocument, renderQuotationDocumentHtml } from '@/lib/billing/quotation-document';
+import { signQuotationDocumentMedia } from '@/lib/billing/quotation-document-media';
 import { getQuotationSettings } from '@/lib/quotations/settings';
 
 export async function GET(
@@ -43,7 +44,11 @@ export async function GET(
     }
 
     const settings = await getQuotationSettings(supabase, profile.account_id);
-    const html = renderQuotationDocumentHtml(buildQuotationDocument(invoice, settings), { printBar: true });
+    const doc = await signQuotationDocumentMedia(
+      buildQuotationDocument(invoice, settings),
+      profile.account_id,
+    );
+    const html = renderQuotationDocumentHtml(doc, { printBar: true });
 
     return new Response(html, {
       status: 200,

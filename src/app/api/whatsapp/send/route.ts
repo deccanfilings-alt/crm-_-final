@@ -423,6 +423,7 @@ export async function POST(request: Request) {
               template: templateRow ?? undefined,
               messageParams: template_message_params ?? undefined,
               params: template_params || [],
+              accountId,
               contextMessageId,
             })
             return result.messageId
@@ -477,6 +478,7 @@ export async function POST(request: Request) {
               caption: content_text || undefined,
               filename: filename || undefined,
               contextMessageId,
+              accountId,
             })
             return result.messageId
           }

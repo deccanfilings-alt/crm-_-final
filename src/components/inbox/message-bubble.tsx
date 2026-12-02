@@ -25,6 +25,7 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { ReplyQuote } from "./reply-quote";
 import { MessageReactions } from "./message-reactions";
 import { Ban, EyeOff, Lock, PencilLine } from "lucide-react";
+import { toChatMediaDisplayUrl } from "@/lib/storage/chat-media";
 
 interface MessageBubbleProps {
   message: Message;
@@ -447,6 +448,9 @@ function MediaImage({ url, alt }: { url: string; alt: string }) {
 }
 
 function MessageContent({ message }: { message: Message }) {
+  // Sent chat-media files live in a private bucket; point at the
+  // signed-URL route. Inbound and external links are unchanged.
+  const mediaUrl = toChatMediaDisplayUrl(message.media_url);
   const isAgent = message.sender_type === "agent" || message.sender_type === "bot";
 
   switch (message.content_type) {
@@ -463,13 +467,13 @@ function MessageContent({ message }: { message: Message }) {
         : `image_${message.id.substring(0, 8)}`;
       return (
         <div>
-          {message.media_url ? (
+          {mediaUrl ? (
             <MediaWrapper
-              url={message.media_url}
+              url={mediaUrl}
               type="image"
               filename={filename}
             >
-              <MediaImage url={message.media_url} alt="Shared image" />
+              <MediaImage url={mediaUrl} alt="Shared image" />
             </MediaWrapper>
           ) : (
             <MediaUnavailable label="Image" />
@@ -489,14 +493,14 @@ function MessageContent({ message }: { message: Message }) {
         : `video_${message.id.substring(0, 8)}`;
       return (
         <div>
-          {message.media_url ? (
+          {mediaUrl ? (
             <MediaWrapper
-              url={message.media_url}
+              url={mediaUrl}
               type="video"
               filename={filename}
             >
               <video
-                src={message.media_url}
+                src={mediaUrl}
                 controls
                 className="max-h-64 max-w-60 rounded-lg object-cover"
               />
@@ -517,9 +521,9 @@ function MessageContent({ message }: { message: Message }) {
       const filename = `audio_${message.id.substring(0, 8)}`;
       return (
         <div className="flex items-center gap-2">
-          {message.media_url ? (
+          {mediaUrl ? (
             <>
-              <audio src={message.media_url} controls className="max-w-60" />
+              <audio src={mediaUrl} controls className="max-w-60" />
               <Button
                 variant="ghost"
                 size="icon-sm"
@@ -529,7 +533,7 @@ function MessageContent({ message }: { message: Message }) {
                     ? "text-primary-foreground/80 hover:bg-primary-foreground/10 hover:text-primary-foreground"
                     : "text-muted-foreground hover:bg-muted-foreground/10 hover:text-foreground"
                 )}
-                onClick={() => handleDownload(message.media_url!, filename)}
+                onClick={() => handleDownload(mediaUrl!, filename)}
                 title="Download Audio"
               >
                 <Download className="h-4 w-4" />
@@ -543,19 +547,19 @@ function MessageContent({ message }: { message: Message }) {
     }
 
     case "document": {
-      if (!message.media_url) {
+      if (!mediaUrl) {
         return <MediaUnavailable label={message.content_text || "Document"} />;
       }
       const filename = message.content_text || "document";
       return (
         <div className="flex items-center gap-2">
           <a
-            href={message.media_url}
+            href={mediaUrl}
             target="_blank"
             rel="noopener noreferrer"
             onClick={(e) => {
               e.preventDefault();
-              handleDownload(message.media_url!, filename);
+              handleDownload(mediaUrl!, filename);
             }}
             className={cn(
               "flex items-center gap-2 rounded-lg px-3 py-2 text-sm transition-colors w-full max-w-60 min-w-40 border",
