@@ -49,6 +49,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { format } from "date-fns";
 import { toast } from "sonner";
+import { DEFAULT_CURRENCY } from "@/lib/currency";
 
 interface ContactSidebarProps {
   contact: Contact | null;
@@ -84,7 +85,7 @@ export function ContactSidebar({ contact, conversation, onContactUpdate }: Conta
   const [isDealDialogOpen, setIsDealDialogOpen] = useState(false);
   const [newDealTitle, setNewDealTitle] = useState("");
   const [newDealValue, setNewDealValue] = useState("");
-  const [newDealCurrency, setNewDealCurrency] = useState("USD");
+  const [newDealCurrency, setNewDealCurrency] = useState(DEFAULT_CURRENCY);
   const [selectedPipelineId, setSelectedPipelineId] = useState("");
   const [selectedStageId, setSelectedStageId] = useState("");
   const [dealAssignedTo, setDealAssignedTo] = useState("");
@@ -334,7 +335,7 @@ export function ContactSidebar({ contact, conversation, onContactUpdate }: Conta
 
   const handleOpenDealDialog = useCallback(async () => {
     setIsDealDialogOpen(true);
-    setNewDealCurrency(defaultCurrency || "USD");
+    setNewDealCurrency(defaultCurrency || DEFAULT_CURRENCY);
     setNewDealTitle("");
     setNewDealValue("");
     setNewDealNotes("");
@@ -470,7 +471,7 @@ export function ContactSidebar({ contact, conversation, onContactUpdate }: Conta
         conversation_id: conversation?.id || null,
         title: newDealTitle.trim(),
         value: newDealValue ? parseFloat(newDealValue) : 0,
-        currency: newDealCurrency || defaultCurrency || "USD",
+        currency: newDealCurrency || defaultCurrency || DEFAULT_CURRENCY,
         assigned_to: dealAssignedTo || null,
         status: "open" as const,
         notes: newDealNotes.trim() || null,

@@ -1,6 +1,7 @@
 import type { McpTool } from '../registry';
 import { McpUserError } from '../format';
 import { findAccountStage } from '../handlers';
+import { DEFAULT_CURRENCY } from '@/lib/currency';
 
 export const dealTools: McpTool[] = [
   {
@@ -118,7 +119,7 @@ export const dealTools: McpTool[] = [
           .select('default_currency')
           .eq('id', ctx.accountId)
           .maybeSingle();
-        currency = acc?.default_currency || 'INR';
+        currency = acc?.default_currency || DEFAULT_CURRENCY;
       }
 
       const { data: deal, error } = await ctx.db
