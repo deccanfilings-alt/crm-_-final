@@ -42,6 +42,7 @@ import { calculateQuotationTotals } from "@/lib/quotations/calculations";
 import { cn } from "@/lib/utils";
 import { uploadAccountMedia } from "@/lib/storage/upload-media";
 import type { Contact, Invoice, Quotation } from "@/types";
+import { toChatMediaDisplayUrl } from "@/lib/storage/chat-media";
 
 interface FormItem {
   id?: string;
@@ -983,7 +984,7 @@ export function QuotationBuilderModal({
                       {signatureUrl ? (
                         <div className="relative mt-2 p-2 border rounded-md bg-muted/20 flex items-center justify-center">
                           <img
-                            src={signatureUrl}
+                            src={toChatMediaDisplayUrl(signatureUrl)}
                             alt="Signature Preview"
                             className="h-12 max-w-[160px] object-contain"
                           />
@@ -1048,7 +1049,7 @@ export function QuotationBuilderModal({
                       {stampUrl ? (
                         <div className="relative mt-2 p-2 border rounded-md bg-muted/20 flex items-center justify-center">
                           <img
-                            src={stampUrl}
+                            src={toChatMediaDisplayUrl(stampUrl)}
                             alt="Stamp Preview"
                             className="h-12 max-w-[100px] object-contain"
                           />

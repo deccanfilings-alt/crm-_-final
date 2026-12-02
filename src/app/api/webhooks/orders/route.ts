@@ -2,6 +2,12 @@ import { NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/flows/admin-client';
 import { todayIST } from '@/lib/dates';
 import { findExistingContact, canonicalPhone } from '@/lib/contacts/dedupe';
+import { isValidBearer } from '@/lib/auth/bearer';
+import { normalizeOrderRef, taskMatchesOrderRefs } from '@/lib/orders/order-task-match';
+
+const OPEN_TASK_STATUSES = ['todo', 'in_progress', 'review'];
+// Open order tasks are few; this cap only guards against a runaway table.
+const OPEN_ORDER_TASK_SCAN_LIMIT = 1000;
 
 export async function POST(req: Request) {
   try {
@@ -15,7 +21,7 @@ export async function POST(req: Request) {
       );
     }
 
-    if (authHeader !== `Bearer ${secret}`) {
+    if (!isValidBearer(authHeader, secret)) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
@@ -42,6 +48,17 @@ export async function POST(req: Request) {
       );
     }
 
+    // Validate the references before they're used anywhere.
+    const orderIdRef = order_id ? normalizeOrderRef(order_id) : null;
+    const orderNumberRef = order_number ? normalizeOrderRef(order_number) : null;
+    if ((order_id && !orderIdRef) || (order_number && !orderNumberRef)) {
+      return NextResponse.json(
+        { error: 'order_id / order_number must be short alphanumeric references' },
+        { status: 400 }
+      );
+    }
+    const orderRefs = [...new Set([orderIdRef, orderNumberRef].filter((r): r is string => !!r))];
+
     const admin = supabaseAdmin();
 
     // ----------------------------------------------------
@@ -53,21 +70,24 @@ export async function POST(req: Request) {
       status === 'documents_uploaded';
 
     if (isDocUpload) {
-      // Find open action items associated with this order
-      const idOrNumber = order_id || order_number;
-      const { data: openTasks, error: fetchErr } = await admin
+      // Find open action items associated with this order: load open
+      // order tasks with a fixed query, then match the reference exactly.
+      const { data: openOrderTasks, error: fetchErr } = await admin
         .from('action_items')
-        .select('id, account_id, title')
+        .select('id, account_id, title, description')
         .eq('source', 'order')
-        .in('status', ['todo', 'in_progress', 'review'])
-        .or(`description.ilike.%${idOrNumber}%,title.ilike.%${order_number || order_id}%`);
+        .in('status', OPEN_TASK_STATUSES)
+        .limit(OPEN_ORDER_TASK_SCAN_LIMIT);
 
       if (fetchErr) throw fetchErr;
 
+      const openTasks = (openOrderTasks || []).filter((t) =>
+        taskMatchesOrderRefs(t, orderRefs)
+      );
       const completedIds: string[] = [];
       const now = new Date().toISOString();
 
-      for (const t of openTasks || []) {
+      for (const t of openTasks) {
         await admin
           .from('action_items')
           .update({
@@ -162,17 +182,21 @@ export async function POST(req: Request) {
       }
 
       // 4. Idempotency Check: check if open task already exists for this order
-      const idOrNumber = order_id || order_number;
-      const { data: existing } = await admin
+      const { data: openOrderTasks, error: existingErr } = await admin
         .from('action_items')
-        .select('id')
+        .select('id, title, description')
         .eq('account_id', accountId)
         .eq('source', 'order')
-        .in('status', ['todo', 'in_progress', 'review'])
-        .or(`description.ilike.%${idOrNumber}%,title.ilike.%${order_number || order_id}%`)
-        .limit(1);
+        .in('status', OPEN_TASK_STATUSES)
+        .limit(OPEN_ORDER_TASK_SCAN_LIMIT);
 
-      if (existing && existing.length > 0) {
+      if (existingErr) throw existingErr;
+
+      const existing = (openOrderTasks || []).filter((t) =>
+        taskMatchesOrderRefs(t, orderRefs)
+      );
+
+      if (existing.length > 0) {
         return NextResponse.json({
           success: true,
           message: 'Active task for order already exists',

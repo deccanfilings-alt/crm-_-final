@@ -32,6 +32,7 @@ import { SettingsPanelHead } from "./settings-panel-head";
 import { uploadAccountMedia } from "@/lib/storage/upload-media";
 import type { QuotationSettings } from "@/types";
 import { INDIAN_STATES } from "@/lib/billing/states";
+import { toChatMediaDisplayUrl } from "@/lib/storage/chat-media";
 
 /** `embedded`: shown as the "Company & Bank" tab of Settings -> Billing. */
 export function QuotationSettingsPanel({ embedded = false }: { embedded?: boolean } = {}) {
@@ -299,7 +300,7 @@ export function QuotationSettingsPanel({ embedded = false }: { embedded?: boolea
               {formData.company_logo_url && (
                 <div className="mt-2 flex items-center gap-3 p-2 border rounded-md bg-muted/20">
                   <img
-                    src={formData.company_logo_url}
+                    src={toChatMediaDisplayUrl(formData.company_logo_url)}
                     alt="Company Logo Preview"
                     className="h-10 max-w-[120px] object-contain rounded"
                   />
@@ -387,7 +388,7 @@ export function QuotationSettingsPanel({ embedded = false }: { embedded?: boolea
               {formData.signature_url ? (
                 <div className="relative border rounded-md p-3 bg-background flex flex-col items-center justify-center">
                   <img
-                    src={formData.signature_url}
+                    src={toChatMediaDisplayUrl(formData.signature_url)}
                     alt="Signature Preview"
                     className="h-16 max-w-[200px] object-contain"
                   />
@@ -462,7 +463,7 @@ export function QuotationSettingsPanel({ embedded = false }: { embedded?: boolea
               {formData.stamp_url ? (
                 <div className="relative border rounded-md p-3 bg-background flex flex-col items-center justify-center">
                   <img
-                    src={formData.stamp_url}
+                    src={toChatMediaDisplayUrl(formData.stamp_url)}
                     alt="Stamp Preview"
                     className="h-16 max-w-[120px] object-contain"
                   />

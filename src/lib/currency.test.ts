@@ -14,8 +14,15 @@ describe("formatCurrency", () => {
     expect(out).not.toContain(".00");
   });
 
-  it("defaults to USD when no currency is given", () => {
+  it("defaults to the app default currency when none is given", () => {
     expect(formatCurrency(10)).toBe(formatCurrency(10, DEFAULT_CURRENCY));
+  });
+
+  it("uses INR as the app default, listed first in pickers", () => {
+    expect(DEFAULT_CURRENCY).toBe("INR");
+    expect(CURRENCIES[0].code).toBe("INR");
+    expect(formatCurrency(1500)).toContain("₹");
+    expect(new Set(CURRENCIES.map((c) => c.code)).size).toBe(CURRENCIES.length);
   });
 
   it("treats an empty-string currency as the default", () => {

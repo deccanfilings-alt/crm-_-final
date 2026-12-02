@@ -1,6 +1,10 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/flows/admin-client';
 import { getQuotationSettings } from '@/lib/quotations/settings';
+import { signChatMediaFields } from '@/lib/storage/chat-media-server';
+
+// Image fields a client's browser loads; chat-media ones get signed URLs.
+const MEDIA_FIELDS = ['company_logo_url', 'upi_qr_url', 'stamp_url', 'signature_url'] as const;
 
 export async function GET(
   request: Request,
@@ -58,7 +62,12 @@ export async function GET(
       default_terms: settings.default_terms,
     };
 
-    return NextResponse.json({ invoice: safeInvoice, settings: safeSettings });
+    const [signedInvoice, signedSettings] = await Promise.all([
+      signChatMediaFields(safeInvoice, MEDIA_FIELDS, invoice.account_id),
+      signChatMediaFields(safeSettings, MEDIA_FIELDS, invoice.account_id),
+    ]);
+
+    return NextResponse.json({ invoice: signedInvoice, settings: signedSettings });
   } catch (err: any) {
     return NextResponse.json({ error: err.message || 'Internal server error' }, { status: 500 });
   }

@@ -302,13 +302,19 @@ export interface SendMediaMessageArgs {
   accessToken: string
   to: string
   kind: MediaKind
-  /** Public URL Meta fetches at send time. */
+  /**
+   * URL Meta fetches at send time. A chat-media reference (private
+   * bucket) is swapped for a signed URL here, which requires
+   * `accountId` to match the file's account folder.
+   */
   link: string
   /** Optional caption — Meta caps at 1024 chars. Documents + images + videos accept it; audio does NOT. */
   caption?: string
   /** Document-only. Shown in the recipient's chat as the file name. Ignored for image/video/audio. */
   filename?: string
   contextMessageId?: string
+  /** Account sending the message; required when `link` is a chat-media file. */
+  accountId?: string
 }
 
 /**
@@ -329,11 +335,12 @@ export async function sendMediaMessage(
   const { phoneNumberId, accessToken, to, kind, link, caption, filename, contextMessageId } = args
   if (!link) throw new Error('sendMediaMessage requires a link.')
   const url = `${META_API_BASE}/${phoneNumberId}/messages`
+  const fetchableLink = await resolveChatMediaLink(link, args.accountId)
 
   // Audio accepts neither caption nor filename per Meta's spec — adding
   // either yields a 400. image/video/document accept a caption; only
   // document accepts a filename.
-  const media: Record<string, unknown> = { link }
+  const media: Record<string, unknown> = { link: fetchableLink }
   if (caption && kind !== 'audio') media.caption = caption
   if (kind === 'document' && filename) media.filename = filename
 
@@ -366,6 +373,7 @@ import {
   buildSendComponents,
   type SendTimeParams,
 } from './template-send-builder'
+import { resolveChatMediaLink } from '@/lib/storage/chat-media-server'
 
 export interface SendTemplateMessageArgs {
   phoneNumberId: string
@@ -396,6 +404,11 @@ export interface SendTemplateMessageArgs {
   messageParams?: SendTimeParams
   /** Meta's message_id of the message being replied to. */
   contextMessageId?: string
+  /**
+   * Account sending the template. Required when the header media is a
+   * chat-media file (private bucket): it's signed for this account.
+   */
+  accountId?: string
 }
 
 /**
@@ -440,12 +453,18 @@ export async function sendTemplateMessage(
   }
 
   if (template) {
+    // Media header from a private chat-media file: sign it so Meta can
+    // fetch it. External links pass through unchanged.
+    const rawHeaderLink = messageParams?.headerMediaUrl ?? template.header_media_url
+    const headerMediaUrl = rawHeaderLink
+      ? await resolveChatMediaLink(rawHeaderLink, args.accountId)
+      : messageParams?.headerMediaUrl
     const components = buildSendComponents(template, {
       // Legacy callers pass body values in `params`; fold them into
       // `messageParams.body` so the new path covers them too.
       body: messageParams?.body ?? params,
       headerText: messageParams?.headerText,
-      headerMediaUrl: messageParams?.headerMediaUrl,
+      headerMediaUrl,
       headerMediaId: messageParams?.headerMediaId,
       buttonParams: messageParams?.buttonParams,
     })

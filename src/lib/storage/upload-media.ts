@@ -62,7 +62,13 @@ export function buildMediaPath(
 }
 
 export interface UploadAccountMediaResult {
-  /** Public URL Meta can fetch at send time. */
+  /**
+   * The object's public-style URL. Store this as the file reference.
+   * For a public bucket (flow-media) it is directly fetchable. For the
+   * private chat-media bucket it is only an identifier: show it with
+   * `toChatMediaDisplayUrl()` and sign it on the server with
+   * `resolveChatMediaLink()` before handing it to Meta or a client.
+   */
   publicUrl: string;
   /** Storage object path (account-scoped). */
   path: string;

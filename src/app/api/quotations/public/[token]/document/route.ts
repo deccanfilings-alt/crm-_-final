@@ -5,6 +5,7 @@ import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/flows/admin-client";
 import { getQuotationSettings } from "@/lib/quotations/settings";
 import { buildQuotationDocument, renderQuotationDocumentHtml } from "@/lib/billing/quotation-document";
+import { signQuotationDocumentMedia } from "@/lib/billing/quotation-document-media";
 
 export async function GET(request: Request, { params }: { params: Promise<{ token: string }> }) {
   try {
@@ -21,7 +22,11 @@ export async function GET(request: Request, { params }: { params: Promise<{ toke
 
     const settings = await getQuotationSettings(admin, quote.account_id);
     const print = new URL(request.url).searchParams.get("print") === "1";
-    const html = renderQuotationDocumentHtml(buildQuotationDocument(quote, settings), { printBar: print });
+    const doc = await signQuotationDocumentMedia(
+      buildQuotationDocument(quote, settings),
+      quote.account_id,
+    );
+    const html = renderQuotationDocumentHtml(doc, { printBar: print });
     return new NextResponse(html, {
       status: 200,
       headers: {

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import { findExistingContact, isUniqueViolation, canonicalPhone } from '@/lib/contacts/dedupe'
+import { isValidBearer } from '@/lib/auth/bearer'
 
 export async function POST(req: Request) {
   try {
@@ -12,7 +13,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Webhook secret not configured on CRM server' }, { status: 500 })
     }
     
-    if (authHeader !== `Bearer ${secret}`) {
+    if (!isValidBearer(authHeader, secret)) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
