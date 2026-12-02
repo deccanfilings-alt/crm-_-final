@@ -39,6 +39,11 @@ function verifyCronAuth(request: Request): NextResponse | null {
   return null;
 }
 
+// Vercel Cron calls GET; the Hostinger scheduler calls POST.
+export async function GET(request: Request) {
+  return POST(request);
+}
+
 export async function POST(request: Request) {
   const authError = verifyCronAuth(request);
   if (authError) return authError;

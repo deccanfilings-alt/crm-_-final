@@ -3,6 +3,26 @@
     {
       "path": "/api/cron/sla-monitor",
       "schedule": "*/5 * * * *"
+    },
+    {
+      "path": "/api/cron/broadcast-reaper",
+      "schedule": "*/5 * * * *"
+    },
+    {
+      "path": "/api/cron/task-reminders",
+      "schedule": "*/5 * * * *"
+    },
+    {
+      "path": "/api/cron/task-digest",
+      "schedule": "30 3 * * *"
+    },
+    {
+      "path": "/api/cron/quote-followups",
+      "schedule": "30 4 * * *"
+    },
+    {
+      "path": "/api/cron/task-recurrences",
+      "schedule": "35 18 * * *"
     }
   ]
 }
