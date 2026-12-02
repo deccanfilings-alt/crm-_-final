@@ -24,8 +24,31 @@ interface ParsedJob extends CronJob {
   cron: CronSchedule;
 }
 
+/** Outcome of asking the shared lock for a run. */
+export type CronClaim =
+  | { ok: true; runId: string }
+  | { ok: false; reason: "taken" }          // another process has this run, or the job is still running
+  | { ok: false; reason: "unavailable"; detail: string }; // lock can't be checked: don't run
+
+/**
+ * Cross-process lock (see db-lock.ts). Claims one run of `path` for the
+ * minute `slot`; only one claim per job per minute succeeds, and none
+ * while another run of the job is still in progress.
+ */
+export interface CronLock {
+  claim(path: string, slot: Date): Promise<CronClaim>;
+  finish(runId: string, result: { status: number | null; durationMs: number; error?: string }): Promise<void>;
+}
+
 export interface SchedulerOptions {
   jobs: readonly CronJob[];
+  /**
+   * Shared lock across server processes. When given, a job only runs
+   * after a successful claim: if the lock is taken or can't be reached,
+   * the run is skipped (never run unprotected). Production always
+   * passes one (start.ts).
+   */
+  lock?: CronLock;
   /** e.g. http://127.0.0.1:3000 */
   baseUrl: string;
   secret: string;
@@ -62,38 +85,73 @@ export function createCronScheduler(opts: SchedulerOptions): CronScheduler {
   let timer: ReturnType<typeof setTimeout> | null = null;
   let stopped = false;
 
-  async function runJob(job: ParsedJob): Promise<void> {
+  async function runJob(job: ParsedJob, at: Date): Promise<void> {
     if (inFlight.has(job.path)) {
       log(`[cron] ${job.path} skipped: previous run still in progress`);
       return;
     }
     inFlight.add(job.path);
-    const started = Date.now();
-    const controller = new AbortController();
-    const abort = setTimeout(() => controller.abort(), timeoutMs);
     try {
-      const res = await fetchImpl(opts.baseUrl + job.path, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${opts.secret}` },
-        signal: controller.signal,
-      });
-      // Drain the body so the connection is released; never log it.
-      await res.arrayBuffer().catch(() => undefined);
-      log(`[cron] ${job.path} ${res.ok ? "ok" : "error"} ${res.status} ${Date.now() - started}ms`);
-    } catch (err) {
-      const reason =
-        controller.signal.aborted ? `timed out after ${timeoutMs}ms` :
-        err instanceof Error ? err.message : String(err);
-      log(`[cron] ${job.path} error ${reason} ${Date.now() - started}ms`);
+      // Claim the run across all server processes before doing anything.
+      let runId: string | null = null;
+      if (opts.lock) {
+        const slot = new Date(Math.floor(at.getTime() / 60_000) * 60_000);
+        let claim: CronClaim;
+        try {
+          claim = await opts.lock.claim(job.path, slot);
+        } catch (err) {
+          claim = { ok: false, reason: "unavailable", detail: err instanceof Error ? err.message : String(err) };
+        }
+        if (!claim.ok) {
+          log(
+            claim.reason === "taken"
+              ? `[cron] ${job.path} skipped: claimed by another process or still running`
+              : `[cron] ${job.path} skipped: lock unavailable (${claim.detail})`,
+          );
+          return;
+        }
+        runId = claim.runId;
+      }
+
+      const started = Date.now();
+      const controller = new AbortController();
+      const abort = setTimeout(() => controller.abort(), timeoutMs);
+      let status: number | null = null;
+      let error: string | undefined;
+      try {
+        const res = await fetchImpl(opts.baseUrl + job.path, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${opts.secret}` },
+          signal: controller.signal,
+        });
+        status = res.status;
+        // Drain the body so the connection is released; never log it.
+        await res.arrayBuffer().catch(() => undefined);
+        log(`[cron] ${job.path} ${res.ok ? "ok" : "error"} ${res.status} ${Date.now() - started}ms`);
+      } catch (err) {
+        error =
+          controller.signal.aborted ? `timed out after ${timeoutMs}ms` :
+          err instanceof Error ? err.message : String(err);
+        log(`[cron] ${job.path} error ${error} ${Date.now() - started}ms`);
+      } finally {
+        clearTimeout(abort);
+      }
+
+      if (opts.lock && runId) {
+        await opts.lock
+          .finish(runId, { status, durationMs: Date.now() - started, error })
+          .catch((err) =>
+            log(`[cron] ${job.path} could not record the run result (${err instanceof Error ? err.message : err})`),
+          );
+      }
     } finally {
-      clearTimeout(abort);
       inFlight.delete(job.path);
     }
   }
 
   async function tick(at: Date = now()): Promise<void> {
     const due = jobs.filter((j) => cronMatches(j.cron, at));
-    await Promise.all(due.map(runJob));
+    await Promise.all(due.map((j) => runJob(j, at)));
   }
 
   function scheduleNext() {

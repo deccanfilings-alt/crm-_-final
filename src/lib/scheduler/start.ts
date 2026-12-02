@@ -1,4 +1,6 @@
 import vercelConfig from "../../../vercel.json";
+import { supabaseAdmin } from "@/lib/flows/admin-client";
+import { createDbCronLock } from "./db-lock";
 import { createCronScheduler, parseJobs, type CronJob, type CronScheduler } from "./scheduler";
 
 /**
@@ -50,10 +52,13 @@ export function startCronScheduler(env: Env = process.env): CronScheduler | null
     if (env.NODE_ENV === "production") console.warn(`[cron] scheduler not started: ${decision.reason}`);
     return null;
   }
+  // Every run is claimed in the database first, so several server
+  // processes never run the same job twice (migration 083).
   const scheduler = createCronScheduler({
     jobs: decision.jobs,
     baseUrl: decision.baseUrl,
     secret: decision.secret,
+    lock: createDbCronLock(supabaseAdmin()),
   });
   g[GLOBAL_KEY] = scheduler;
   console.log(
