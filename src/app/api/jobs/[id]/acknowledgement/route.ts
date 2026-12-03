@@ -1,8 +1,10 @@
 // POST /api/jobs/:id/acknowledgement   (Team Member and up)
-//   multipart: file (PDF / JPG / PNG / WEBP, <= 10 MB), ack_number?,
+//   multipart: file (PDF / JPG / PNG, <= 10 MB), ack_number?,
 //              close ("false" to only attach it; default closes the job)
 //   Stores the file in the private job-acknowledgements bucket and, by
-//   default, moves the job to closed in the same step.
+//   default, moves the job to closed in the same step. Queues the file for
+//   the website first, then the "completed" status (docs/bridge-events.md
+//   §12.6), and delivers them right after the response.
 //
 // GET  /api/jobs/:id/acknowledgement   (any member)
 //   Redirects to a signed URL (valid about an hour) for the file.
@@ -13,6 +15,8 @@ import { supabaseAdmin } from "@/lib/flows/admin-client";
 import { ACK_BUCKET, ackObjectPath, checkAckFile, cleanAckNumber } from "@/lib/jobs/acknowledgement";
 import { JOB_SELECT, UUID_RE, jobsDbError, recordJobEvents, websiteOrderUrl, type JobEventInput } from "@/lib/jobs/api";
 import { checkStageChange, type JobStage } from "@/lib/jobs/stages";
+import { enqueueJobSync, type SyncJob } from "@/lib/bridge/outbox";
+import { deliverSoon } from "@/lib/bridge/outbox-runner";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -103,6 +107,12 @@ export async function POST(request: Request, { params }: Params) {
     if (evErr) console.error("[jobs] history write failed:", evErr);
 
     const saved = updated[0];
+    try {
+      const queued = await enqueueJobSync(supabaseAdmin(), saved as SyncJob, { acknowledgement: true });
+      if (queued.queued > 0) deliverSoon();
+    } catch (e) {
+      console.error("[jobs] could not queue the website update:", e instanceof Error ? e.message : e);
+    }
     return NextResponse.json({ job: { ...saved, website_order_url: websiteOrderUrl(saved.website_order_id) } });
   } catch (err) {
     return toErrorResponse(err);

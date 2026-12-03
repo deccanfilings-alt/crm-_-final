@@ -206,6 +206,14 @@ describe("item_status_changed", () => {
     expect(tasks()).toHaveLength(1);
   });
 
+  it("remembers what the website shows, so the CRM doesn't echo it back", async () => {
+    await send(example("order_paid"));
+    expect(jobs().every((j) => j.last_website_status === "placed")).toBe(true);
+    await send(status("in_progress", "c2e5a1d9-8f34-4b6a-a0f1-3e7d2c9b8a16"));
+    const job = jobs().find((j) => j.website_item_id === 312)!;
+    expect(job).toMatchObject({ stage: "preparing", last_website_status: "in_progress" });
+  });
+
   it("in_progress doesn't move a job back from Review", async () => {
     await send(example("order_paid"));
     jobs().find((j) => j.website_item_id === 312)!.stage = "review";

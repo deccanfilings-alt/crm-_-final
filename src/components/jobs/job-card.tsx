@@ -1,10 +1,30 @@
 "use client";
 
-import { CalendarDays, FileCheck2, UserRound } from "lucide-react";
+import { CalendarDays, CloudAlert, CloudCheck, FileCheck2, RefreshCw, UserRound } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import { isJobOverdue } from "@/lib/jobs/stages";
+import { jobSyncState, type SyncState } from "@/lib/jobs/sync-state";
 import { clientLabel, orderLabel, type Job } from "@/lib/jobs/types";
+
+/** "Synced ✓ / Syncing… / Sync failed" for website order items. */
+export function SyncBadge({ state }: { state: SyncState }) {
+  const Icon = state.tone === "ok" ? CloudCheck : state.tone === "error" ? CloudAlert : RefreshCw;
+  return (
+    <span
+      title={state.detail ?? undefined}
+      className={cn(
+        "inline-flex items-center gap-1",
+        state.tone === "ok" && "text-emerald-600 dark:text-emerald-400",
+        state.tone === "pending" && "text-muted-foreground",
+        state.tone === "error" && "font-medium text-red-600 dark:text-red-400",
+      )}
+    >
+      <Icon className="h-3 w-3" />
+      {state.label}
+    </span>
+  );
+}
 
 export function formatDueDate(date: string): string {
   const [y, m, d] = date.split("-").map(Number);
@@ -26,6 +46,7 @@ export function JobCard({
   onOpen: (job: Job) => void;
 }) {
   const overdue = isJobOverdue(job, today);
+  const sync = jobSyncState(job);
   return (
     <button
       type="button"
@@ -58,6 +79,7 @@ export function JobCard({
             Ack on file
           </span>
         )}
+        {sync && <SyncBadge state={sync} />}
       </div>
     </button>
   );

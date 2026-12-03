@@ -17,6 +17,20 @@ describe("decideScheduler", () => {
     });
   });
 
+  it("CRON_JOBS runs only the named jobs", () => {
+    const all = [
+      { path: "/api/cron/task-reminders", schedule: "*/5 * * * *" },
+      { path: "/api/cron/bridge-outbox", schedule: "* * * * *" },
+      { path: "/api/cron/bridge-reconcile", schedule: "30 20 * * *" },
+    ];
+    const d = decideScheduler(
+      { NODE_ENV: "production", CRON_SECRET: "x", CRON_JOBS: " bridge-outbox, bridge-reconcile " },
+      all,
+    );
+    expect(d.start && d.jobs.map((j) => j.path)).toEqual(["/api/cron/bridge-outbox", "/api/cron/bridge-reconcile"]);
+    expect(decideScheduler({ NODE_ENV: "production", CRON_SECRET: "x", CRON_JOBS: "nope" }, all).start).toBe(false);
+  });
+
   it("defaults the port to 3000", () => {
     const d = decideScheduler({ NODE_ENV: "production", CRON_SECRET: "x" }, jobs);
     expect(d.start && d.baseUrl).toBe("http://127.0.0.1:3000");

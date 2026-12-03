@@ -13,6 +13,8 @@ import { createCronScheduler, parseJobs, type CronJob, type CronScheduler } from
  *   - CRON_SECRET is set (the cron routes reject calls without it).
  *
  * Schedules come from vercel.json so the two hosts can't drift apart.
+ * CRON_JOBS (optional, comma-separated route names such as
+ * "bridge-outbox,bridge-reconcile") runs only those jobs.
  * Jobs are called on this server itself: http://127.0.0.1:<PORT>.
  */
 
@@ -34,7 +36,12 @@ export function decideScheduler(env: Env, jobs: CronJob[] = cronJobsFromVercelCo
   if (!env.CRON_SECRET) {
     return { start: false, reason: "CRON_SECRET is not set; cron jobs will not run" };
   }
-  if (jobs.length === 0) return { start: false, reason: "no cron jobs in vercel.json" };
+  const only = (env.CRON_JOBS ?? "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (only.length > 0) jobs = jobs.filter((j) => only.includes(j.path.split("/").pop() ?? ""));
+  if (jobs.length === 0) return { start: false, reason: "no cron jobs to run (vercel.json / CRON_JOBS)" };
   parseJobs(jobs); // throw early on a bad schedule
   const port = env.PORT || "3000";
   return { start: true, baseUrl: `http://127.0.0.1:${port}`, secret: env.CRON_SECRET, jobs };

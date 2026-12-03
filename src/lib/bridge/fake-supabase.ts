@@ -33,6 +33,7 @@ export function createFakeDb(seed: Record<string, Row[]> = {}, unique: Record<st
     let returning = false;
     let single: "single" | "maybe" | null = null;
     let limit: number | null = null;
+    let orderBy: { col: string; asc: boolean } | null = null;
     const filters: Array<(r: Row) => boolean> = [];
 
     const run = (): Result => {
@@ -48,6 +49,10 @@ export function createFakeDb(seed: Record<string, Row[]> = {}, unique: Record<st
 
       if (mode === "select") {
         out = rows.filter(match);
+        if (orderBy) {
+          const { col, asc } = orderBy;
+          out = [...out].sort((a, b) => String(a[col] ?? "").localeCompare(String(b[col] ?? "")) * (asc ? 1 : -1));
+        }
       } else if (mode === "update") {
         out = rows.filter(match);
         for (const r of out) Object.assign(r, payload);
@@ -86,7 +91,9 @@ export function createFakeDb(seed: Record<string, Row[]> = {}, unique: Record<st
       eq: (c: string, v: unknown) => (filters.push((r) => r[c] === v), b),
       in: (c: string, vs: unknown[]) => (filters.push((r) => vs.includes(r[c])), b),
       is: (c: string, v: unknown) => (filters.push((r) => (r[c] ?? null) === v), b),
-      order: () => b,
+      lt: (c: string, v: unknown) => (filters.push((r) => r[c] !== null && r[c] !== undefined && String(r[c]) < String(v)), b),
+      lte: (c: string, v: unknown) => (filters.push((r) => r[c] !== null && r[c] !== undefined && String(r[c]) <= String(v)), b),
+      order: (c: string, o: { ascending?: boolean } = {}) => ((orderBy = { col: c, asc: o.ascending !== false }), b),
       limit: (n: number) => ((limit = n), b),
       single: () => ((single = "single"), Promise.resolve(run())),
       maybeSingle: () => ((single = "maybe"), Promise.resolve(run())),

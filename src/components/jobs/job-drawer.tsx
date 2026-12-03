@@ -31,7 +31,9 @@ import {
   STAGE_INFO,
   type JobStage,
 } from "@/lib/jobs/stages";
+import { jobSyncState } from "@/lib/jobs/sync-state";
 import { clientLabel, orderLabel, type Job, type JobEvent, type TeamMember } from "@/lib/jobs/types";
+import { SyncBadge } from "./job-card";
 
 const SELECT_CLASS =
   "h-9 w-full rounded-lg border border-border bg-muted px-2.5 text-sm text-foreground outline-none focus:border-primary disabled:opacity-60";
@@ -206,7 +208,32 @@ export function JobDrawer({ jobId, open, onOpenChange, members, canEdit, onChang
     }
   };
 
+  const retrySync = async () => {
+    if (!job) return;
+    setSaving(true);
+    try {
+      const res = await fetch(`/api/jobs/${job.id}/sync`, { method: "POST" });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error(data.error || "Could not retry");
+        return;
+      }
+      toast.success("Sending to the website again");
+      // Give the delivery a moment, then show the outcome.
+      await new Promise((r) => setTimeout(r, 2500));
+      const fresh = await fetch(`/api/jobs/${job.id}`, { cache: "no-store" });
+      if (fresh.ok) {
+        const body = await fresh.json();
+        setJob(body.job);
+        onChanged(body.job);
+      }
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const disabled = !canEdit || saving || loading;
+  const sync = job ? jobSyncState(job) : null;
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -268,6 +295,32 @@ export function JobDrawer({ jobId, open, onOpenChange, members, canEdit, onChang
                 </a>
               )}
             </div>
+
+            {/* Website sync */}
+            {sync && (
+              <div
+                className={cn(
+                  "mx-4 flex items-start justify-between gap-3 rounded-md border px-3 py-2 text-xs",
+                  sync.tone === "error" ? "border-red-500/30 bg-red-500/5" : "border-border",
+                )}
+              >
+                <div className="min-w-0 space-y-0.5">
+                  <SyncBadge state={sync} />
+                  {sync.detail && <p className="break-words text-muted-foreground">{sync.detail}</p>}
+                  {job.last_synced_at && (
+                    <p className="text-muted-foreground">
+                      Website shows: {job.last_website_status ?? "unknown"} · last sent{" "}
+                      {new Date(job.last_synced_at).toLocaleString()}
+                    </p>
+                  )}
+                </div>
+                {sync.tone === "error" && canEdit && (
+                  <Button variant="outline" size="sm" disabled={saving} onClick={() => void retrySync()}>
+                    Retry
+                  </Button>
+                )}
+              </div>
+            )}
 
             {/* Stage */}
             <section className="space-y-2 px-4" aria-labelledby="job-stage-heading">
