@@ -17,6 +17,7 @@ export const EVENT_TYPES = [
   "item_status_changed",
   "order_cancelled",
   "order_placed_unpaid",
+  "whatsapp_sent",
 ] as const;
 export type EventType = (typeof EVENT_TYPES)[number];
 
@@ -54,6 +55,25 @@ interface Base {
   order_number: string | null;
 }
 
+/** A WhatsApp template the website sent the client through Meta (contract §4.6). */
+export interface WhatsappCopy {
+  wa_message_id: string;
+  template: string;
+  language: string | null;
+  params: string[];
+  summary: string;
+  /** The Meta phone number id it was sent from, when the website says. */
+  phone_number_id: string | null;
+}
+
+export type WhatsappSentEvent = Omit<Base, "order_id"> & {
+  event_type: "whatsapp_sent";
+  /** Optional for this event type only. */
+  order_id: string | null;
+  customer: Customer;
+  message: WhatsappCopy;
+};
+
 export type BridgeEvent =
   | (Base & { event_type: "order_paid"; customer: Customer; items: PaidItem[] })
   | (Base & {
@@ -75,7 +95,8 @@ export type BridgeEvent =
       kind: "cancellation" | "refund";
       reason: string | null;
     })
-  | (Base & { event_type: "order_placed_unpaid"; customer: Customer; items: PaidItem[] });
+  | (Base & { event_type: "order_placed_unpaid"; customer: Customer; items: PaidItem[] })
+  | WhatsappSentEvent;
 
 export type ParseResult = { ok: true; event: BridgeEvent } | { ok: false; error: string };
 
@@ -190,6 +211,30 @@ function items(o: Obj, withDocs: boolean): PaidItem[] {
   });
 }
 
+export const MAX_WA_PARAMS = 20;
+
+function whatsappCopy(o: Obj): WhatsappCopy {
+  const m = o.message;
+  if (!isObj(m)) return fail("message is required");
+  const raw = m.params ?? [];
+  if (!Array.isArray(raw) || raw.length > MAX_WA_PARAMS) fail(`message.params must be a list of at most ${MAX_WA_PARAMS} strings`);
+  const params = (raw as unknown[]).map((p, i) => {
+    if (typeof p !== "string") return fail(`message.params[${i}] must be a string`);
+    if (p.length > 500) fail(`message.params[${i}] must be at most 500 characters`);
+    return p;
+  });
+  const phoneNumberId = str(m, "phone_number_id", "message.phone_number_id", { max: 32 });
+  if (phoneNumberId !== null && !/^\d+$/.test(phoneNumberId)) fail("message.phone_number_id must be digits");
+  return {
+    wa_message_id: str(m, "wa_message_id", "message.wa_message_id", { required: true, max: 200 })!,
+    template: str(m, "template", "message.template", { required: true, max: 100 })!,
+    language: str(m, "language", "message.language", { max: 20 }),
+    params,
+    summary: str(m, "summary", "message.summary", { required: true, max: 4096 })!,
+    phone_number_id: phoneNumberId,
+  };
+}
+
 function websiteStatus(o: Obj, key: string, path: string, required: boolean): WebsiteStatus | null {
   const v = o[key];
   if (v === undefined || v === null) {
@@ -228,12 +273,32 @@ export function parseBridgeEvent(body: unknown): ParseResult {
     if (typeof eventIdRaw !== "string" || !UUID_RE.test(eventIdRaw)) fail("event_id must be a UUID");
     const event_id = (eventIdRaw as string).toLowerCase();
 
+    const occurred_at = datetime(body, "occurred_at", "occurred_at", true)!;
+
+    // whatsapp_sent is the only event without a required order (§4.6).
+    if (eventType === "whatsapp_sent") {
+      return {
+        ok: true,
+        event: {
+          schema_version: 1,
+          event_id,
+          event_type: "whatsapp_sent",
+          origin: "website",
+          occurred_at,
+          order_id: orderRef(body, "order_id", "order_id", false),
+          order_number: orderRef(body, "order_number", "order_number", false),
+          customer: customer(body),
+          message: whatsappCopy(body),
+        },
+      };
+    }
+
     const base: Base = {
       schema_version: 1,
       event_id,
       event_type: eventType as EventType,
       origin: "website",
-      occurred_at: datetime(body, "occurred_at", "occurred_at", true)!,
+      occurred_at,
       order_id: orderRef(body, "order_id", "order_id", true)!,
       order_number: orderRef(body, "order_number", "order_number", false),
     };

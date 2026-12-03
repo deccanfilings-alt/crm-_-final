@@ -31,9 +31,9 @@ describe("UUIDv5 event ids (contract §5)", () => {
 });
 
 describe("the contract's own examples", () => {
-  it("covers all five event types", () => {
+  it("covers all six event types", () => {
     expect(new Set(eventExamples.map((e) => e.event_type))).toEqual(
-      new Set(["order_paid", "documents_uploaded", "item_status_changed", "order_cancelled", "order_placed_unpaid"]),
+      new Set(["order_paid", "documents_uploaded", "item_status_changed", "order_cancelled", "order_placed_unpaid", "whatsapp_sent"]),
     );
   });
 
@@ -149,5 +149,80 @@ describe("website status -> job stage (contract §4.3)", () => {
       expect(websiteStatusEffect("closed", s, null)).toEqual({ to: null, reason: null, ackTask: false });
       expect(websiteStatusEffect("cancelled", s, null)).toEqual({ to: null, reason: null, ackTask: false });
     }
+  });
+});
+
+describe("whatsapp_sent (contract §4.6)", () => {
+  const wa = () => structuredClone(eventExamples.find((e) => e.event_type === "whatsapp_sent"));
+  const err = (e: unknown) => {
+    const r = parseBridgeEvent(e);
+    return r.ok ? null : r.error;
+  };
+
+  it("accepts the example with an order", () => {
+    const r = parseBridgeEvent(wa());
+    expect(r.ok).toBe(true);
+    if (r.ok && r.event.event_type === "whatsapp_sent") {
+      expect(r.event.order_id).toBe("DF-2026-0142");
+      expect(r.event.message.params).toEqual(["Priya", "GST Registration", "In progress"]);
+      expect(r.event.message.phone_number_id).toBe("1176074405588809");
+    }
+  });
+
+  it("order_id is optional for this event only", () => {
+    const e = wa();
+    delete e.order_id;
+    const r = parseBridgeEvent(e);
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(r.event.order_id).toBeNull();
+
+    const other = paid();
+    delete other.order_id;
+    expect(err(other)).toMatch(/order_id is required/);
+  });
+
+  it("checks order_id when present", () => {
+    const e = wa();
+    e.order_id = "-bad id";
+    expect(err(e)).toMatch(/^order_id must be/);
+  });
+
+  it("requires phone, wa_message_id, template and summary", () => {
+    const cases: Array<[(e: ReturnType<typeof JSON.parse>) => void, RegExp]> = [
+      [(e) => delete e.customer, /customer is required/],
+      [(e) => delete e.customer.phone, /customer\.phone is required/],
+      [(e) => (e.customer.phone = "12345"), /customer\.phone must have 10-15 digits/],
+      [(e) => delete e.message, /message is required/],
+      [(e) => delete e.message.wa_message_id, /message\.wa_message_id is required/],
+      [(e) => (e.message.wa_message_id = "w".repeat(201)), /message\.wa_message_id must be 1-200/],
+      [(e) => delete e.message.template, /message\.template is required/],
+      [(e) => (e.message.template = "t".repeat(101)), /message\.template must be 1-100/],
+      [(e) => (e.message.summary = "  "), /message\.summary is required/],
+    ];
+    for (const [mutate, expected] of cases) {
+      const e = wa();
+      mutate(e);
+      expect(err(e)).toMatch(expected);
+    }
+  });
+
+  it("checks params: up to 20 strings of up to 500 characters", () => {
+    const e = wa();
+    e.message.params = Array.from({ length: 21 }, () => "x");
+    expect(err(e)).toMatch(/message\.params must be a list of at most 20/);
+    e.message.params = ["ok", 5];
+    expect(err(e)).toMatch(/message\.params\[1\] must be a string/);
+    e.message.params = ["x".repeat(501)];
+    expect(err(e)).toMatch(/message\.params\[0\] must be at most 500/);
+    e.message.params = [];
+    expect(err(e)).toBeNull();
+    delete e.message.params;
+    expect(err(e)).toBeNull();
+  });
+
+  it("checks the sending number id", () => {
+    const e = wa();
+    e.message.phone_number_id = "12ab";
+    expect(err(e)).toMatch(/message\.phone_number_id must be digits/);
   });
 });

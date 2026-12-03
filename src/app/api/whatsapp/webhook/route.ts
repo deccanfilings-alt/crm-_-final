@@ -11,6 +11,7 @@ import { findExistingContact, isUniqueViolation } from '@/lib/contacts/dedupe'
 import { verifyMetaWebhookSignature } from '@/lib/whatsapp/webhook-signature'
 import { runAutomationsForTrigger } from '@/lib/automations/engine'
 import { dispatchInboundToFlows } from '@/lib/flows/engine'
+import { keepEarlyStatus } from '@/lib/whatsapp/status-backlog'
 import {
   handleTemplateWebhookChange,
   isTemplateWebhookField,
@@ -298,7 +299,7 @@ async function processWebhook(body: { entry?: WhatsAppWebhookEntry[] }) {
       // Handle status updates
       if (value.statuses) {
         for (const status of value.statuses) {
-          await handleStatusUpdate(status)
+          await handleStatusUpdate(status, value.metadata?.phone_number_id ?? null)
         }
       }
 
@@ -405,7 +406,8 @@ function isValidStatusTransition(current: string, incoming: string): boolean {
   return ii > ci
 }
 
-async function handleStatusUpdate(status: {
+async function handleStatusUpdate(
+  status: {
   id: string
   status: string
   timestamp: string
@@ -419,7 +421,9 @@ async function handleStatusUpdate(status: {
     }
     href?: string
   }>
-}) {
+  },
+  phoneNumberId: string | null = null,
+) {
   // 1) Mirror onto messages — Meta's status values match CHECK constraint.
   // When status is 'failed', capture structured error diagnostics if available.
   const updatePayload: Record<string, unknown> = { status: status.status }
@@ -438,18 +442,22 @@ async function handleStatusUpdate(status: {
     )
   }
 
-  const { error: msgErr } = await supabaseAdmin()
+  const { data: msgRows, error: msgErr } = await supabaseAdmin()
     .from('messages')
     .update(updatePayload)
     .eq('message_id', status.id)
+    .select('id')
+  let messageFound = Array.isArray(msgRows) && msgRows.length > 0
 
   if (msgErr) {
     // If error_details column not yet created in Postgres, fall back to status only
     if (updatePayload.error_details && (msgErr.code === '42703' || msgErr.message?.includes('error_details'))) {
-      const { error: retryErr } = await supabaseAdmin()
+      const { data: retryRows, error: retryErr } = await supabaseAdmin()
         .from('messages')
         .update({ status: status.status })
         .eq('message_id', status.id)
+        .select('id')
+      messageFound = Array.isArray(retryRows) && retryRows.length > 0
       if (retryErr) {
         console.error('Error updating message status on fallback:', retryErr)
       }
@@ -485,7 +493,21 @@ async function handleStatusUpdate(status: {
     console.error('Error fetching broadcast recipient:', recFetchErr)
     return
   }
-  if (!recipient) return // message wasn't part of a broadcast — fine
+  if (!recipient) {
+    // Not a broadcast. If the CRM doesn't have the message yet, it may be a
+    // website-sent template whose copy (bridge event whatsapp_sent) is still
+    // on its way: keep the status for 48 h; the copy applies it on arrival.
+    if (!messageFound && !msgErr) {
+      await keepEarlyStatus(supabaseAdmin(), {
+        message_id: status.id,
+        phone_number_id: phoneNumberId,
+        status: status.status,
+        error_details: updatePayload.error_details ?? null,
+        status_at: tsIso,
+      })
+    }
+    return
+  }
 
   // Guard transitions — forward-only on the success ladder, and
   // `failed` only from pre-delivered states.

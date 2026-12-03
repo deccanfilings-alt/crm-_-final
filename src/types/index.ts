@@ -235,6 +235,10 @@ export interface Message {
   original_content_text?: string | null;
   /** Client deleted this message for everyone (Meta revoke webhook). */
   revoked_at?: string | null;
+  /** 'website' = a template the website sent through Meta (bridge whatsapp_sent). */
+  origin?: string | null;
+  /** Website order the message was about, if any. */
+  website_order_id?: string | null;
 }
 
 export interface MessageErrorDetails {

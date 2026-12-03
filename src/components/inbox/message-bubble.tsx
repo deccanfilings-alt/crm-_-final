@@ -17,6 +17,7 @@ import {
   Download,
   Eye,
   ExternalLink,
+  Globe,
 } from "lucide-react";
 import { format } from "date-fns";
 import { toast } from "sonner";
@@ -726,6 +727,15 @@ export function MessageBubble({
           <div className="mb-1 flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-yellow-600 dark:text-yellow-400">
             <Lock className="h-3 w-3" />
             Internal Note
+          </div>
+        )}
+        {message.origin === "website" && (
+          <div
+            className={cn("mb-1 flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide", metaTone)}
+            title="Sent by the website, not by a team member"
+          >
+            <Globe className="h-3 w-3" />
+            Website{message.website_order_id ? ` · Order #${message.website_order_id}` : ""}
           </div>
         )}
         {message.correction_of_message_id && (

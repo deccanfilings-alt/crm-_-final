@@ -1,7 +1,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { parseBridgeEvent, payloadHash } from "./events";
-import { applyBridgeEvent } from "./handlers";
+import { applyBridgeEvent, type BridgeContext } from "./handlers";
+import { whatsappSent } from "./whatsapp-copy";
 import { claimEvent, failEvent, finishEvent } from "./inbox";
 
 /**
@@ -64,17 +65,22 @@ export async function processBridgeEvent(
   }
 
   try {
-    const outcome = await applyBridgeEvent(
-      {
-        admin,
-        accountId: account.id as string,
-        ownerUserId: account.owner_user_id as string,
-        unpaidLeadsEnabled: env.BRIDGE_UNPAID_LEADS === "true",
-      },
-      ev,
+    const ctx: BridgeContext = {
+      admin,
+      accountId: account.id as string,
+      ownerUserId: account.owner_user_id as string,
+      unpaidLeadsEnabled: env.BRIDGE_UNPAID_LEADS === "true",
+    };
+    const outcome = ev.event_type === "whatsapp_sent" ? await whatsappSent(ctx, ev) : await applyBridgeEvent(ctx, ev);
+    // The inbox only knows processed / ignored; a copy of a message the CRM
+    // already has is recorded as ignored and answered as "duplicate".
+    await finishEvent(
+      admin,
+      ev.event_id,
+      outcome.result === "duplicate" ? "ignored" : outcome.result,
+      outcome.result === "duplicate" ? { ...outcome.details, duplicate: true } : outcome.details,
     );
-    await finishEvent(admin, ev.event_id, outcome.result, outcome.details);
-    console.log(`[bridge] ${ev.event_type} ${ev.event_id} order ${ev.order_id}: ${outcome.result}`);
+    console.log(`[bridge] ${ev.event_type} ${ev.event_id} order ${ev.order_id ?? "-"}: ${outcome.result}`);
     return { status: 200, body: { ok: true, event_id: ev.event_id, result: outcome.result, details: outcome.details } };
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);

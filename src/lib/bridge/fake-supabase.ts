@@ -1,6 +1,6 @@
 /**
  * Test-only in-memory stand-in for the Supabase client: just the query
- * builder calls the bridge uses (select / insert / update / upsert with
+ * builder calls the bridge uses (select / insert / update / upsert / delete with
  * eq / in filters, limit, single / maybeSingle), with unique keys and
  * "missing table" errors. Not used by app code.
  */
@@ -27,7 +27,7 @@ export function createFakeDb(seed: Record<string, Row[]> = {}, unique: Record<st
   const keyOf = (row: Row, cols: string[]) => JSON.stringify(cols.map((c) => row[c] ?? null));
 
   function from(table: string) {
-    let mode: "select" | "insert" | "update" | "upsert" = "select";
+    let mode: "select" | "insert" | "update" | "upsert" | "delete" = "select";
     let payload: Row | Row[] | undefined;
     let upsertOpts: { onConflict?: string; ignoreDuplicates?: boolean } = {};
     let returning = false;
@@ -56,6 +56,9 @@ export function createFakeDb(seed: Record<string, Row[]> = {}, unique: Record<st
       } else if (mode === "update") {
         out = rows.filter(match);
         for (const r of out) Object.assign(r, payload);
+      } else if (mode === "delete") {
+        out = rows.filter(match);
+        db.tables[table] = rows.filter((r) => !match(r));
       } else {
         const list = (Array.isArray(payload) ? payload : [payload]).filter(Boolean) as Row[];
         for (const input of list) {
@@ -87,11 +90,13 @@ export function createFakeDb(seed: Record<string, Row[]> = {}, unique: Record<st
       },
       insert: (p: Row | Row[]) => ((mode = "insert"), (payload = p), b),
       update: (p: Row) => ((mode = "update"), (payload = p), b),
+      delete: () => ((mode = "delete"), b),
       upsert: (p: Row | Row[], opts: typeof upsertOpts = {}) => ((mode = "upsert"), (payload = p), (upsertOpts = opts), b),
       eq: (c: string, v: unknown) => (filters.push((r) => r[c] === v), b),
       in: (c: string, vs: unknown[]) => (filters.push((r) => vs.includes(r[c])), b),
       is: (c: string, v: unknown) => (filters.push((r) => (r[c] ?? null) === v), b),
       lt: (c: string, v: unknown) => (filters.push((r) => r[c] !== null && r[c] !== undefined && String(r[c]) < String(v)), b),
+      gte: (c: string, v: unknown) => (filters.push((r) => r[c] !== null && r[c] !== undefined && String(r[c]) >= String(v)), b),
       lte: (c: string, v: unknown) => (filters.push((r) => r[c] !== null && r[c] !== undefined && String(r[c]) <= String(v)), b),
       order: (c: string, o: { ascending?: boolean } = {}) => ((orderBy = { col: c, asc: o.ascending !== false }), b),
       limit: (n: number) => ((limit = n), b),
