@@ -1,8 +1,11 @@
-# Website → CRM bridge events (contract v1)
+# Website ↔ CRM bridge (contract v1)
 
-**Audience:** whoever builds the website side (`server/integrations/crm/` in the website repo).
-**Status:** approved contract for bridge phase 2. The CRM side is built against exactly this document.
-**Owner:** CRM repo `deccanfilings-alt/crm-_-final`. Change this file first, then both sides.
+**Audience:** whoever builds either side (website: `server/integrations/crm/`; CRM: `src/lib/bridge/`).
+**Status:** §1–11 (website → CRM events) are approved for bridge phase 2, and the CRM side is built
+against them. §12 (CRM → website calls) was added for bridge phase 4; it describes what the website
+implements.
+**Owner:** CRM repo `deccanfilings-alt/crm-_-final`. Change this file first, then both sides. The
+website repo keeps a copy at `docs/bridge-events.md`; keep the two identical.
 
 The website tells the CRM when something happens to an order. The CRM turns that into
 **jobs** (one job per order item, i.e. per service the client bought) and keeps them in step.
@@ -257,6 +260,11 @@ Send when an order or an item is cancelled **or refunded** (full or partial refu
 **What the CRM does:** matching jobs that aren't already cancelled move to *Cancelled*, with the
 kind and reason in their history. If no job matches, the result is `ignored`.
 
+**Website, first release:** the website has no cancel or refund flow yet. When an admin deletes a
+**paid** order (`DELETE /api/admin/orders/:order_id`), it sends `order_cancelled` with
+`kind: "cancellation"`, `reason: "deleted_by_admin"` and no `item_id`. Unpaid orders have no jobs,
+so deleting one sends nothing.
+
 ### 4.5 `order_placed_unpaid` (optional)
 
 Send when an order was created but not paid within 2 hours. The CRM acts on it only while its
@@ -422,3 +430,218 @@ New code must send the v1 envelope.
    `200`, `result: "duplicate"`.
 5. Client gets a refund for item 312 → `order_cancelled` (`kind: "refund"`) → that job moves to
    *Cancelled*.
+
+---
+
+## 12. CRM → website (signed calls)
+
+The CRM changes order items on the website (status, acknowledgement files) and reads order data
+for the backfill and the nightly check. These calls go **to the website**, are signed with HMAC, and
+are separate from the events above.
+
+### 12.1 Base URL and configuration
+
+```
+https://deccanfilings.com/api/integrations/crm/...
+```
+
+| Side | Env var | Value |
+|---|---|---|
+| CRM | `WEBSITE_API_BASE_URL` | `https://deccanfilings.com` |
+| both | `CRM_TO_WEBSITE_SECRET` | the same long random value on both servers, **at least 32 characters** |
+
+If the website has no `CRM_TO_WEBSITE_SECRET`, or it is too short, every endpoint answers
+`503 not_configured` (retryable).
+
+### 12.2 Signing
+
+Every request carries two headers:
+
+```
+X-DF-Timestamp: 1796236903
+X-DF-Signature: 1b6ad1bc9bf48c52ce01939866d5877c6cc4e87ddad27e16673cb8c4964394a3
+```
+
+| Header | Rules |
+|---|---|
+| `X-DF-Timestamp` | Unix time in **seconds** when the request is sent (9–12 digits). |
+| `X-DF-Signature` | Hex HMAC-SHA256 of the **signature string** below, keyed with `CRM_TO_WEBSITE_SECRET`. Lower or upper case. |
+
+**Signature string** = `<timestamp>` + `.` + `<payload>`, where `payload` is:
+
+- **POST:** the raw request body, byte for byte, exactly as sent: the JSON text, or the full
+  multipart body including boundaries. Sign the bytes you send; don't re-serialise.
+- **GET:** the path plus query string exactly as in the request line, without scheme or host,
+  e.g. `/api/integrations/crm/orders?updated_since=2026-01-01T00%3A00%3A00%2B05%3A30&limit=500`.
+  Changing any query parameter invalidates the signature.
+
+**Time window:** the website rejects a request whose timestamp is more than **5 minutes** before
+or after its own clock (`401 expired_signature`). Sign immediately before sending. A retry is
+signed again with a new timestamp; the body and `event_id` stay the same.
+
+**Compare:** constant time. Missing headers, malformed values or a mismatch → `401 unauthorized`.
+Do not retry a 401; alert a human (the secret or a server clock is wrong).
+
+Test vector: key `k`, timestamp `1700000000`, body `{"a":1}` → signature string
+`1700000000.{"a":1}` → `1b6ad1bc9bf48c52ce01939866d5877c6cc4e87ddad27e16673cb8c4964394a3`.
+
+```ts
+import crypto from "crypto";
+const ts = Math.floor(Date.now() / 1000);
+const sig = crypto.createHmac("sha256", secret).update(`${ts}.`).update(rawBody).digest("hex");
+```
+
+### 12.3 Replay rule (`event_id`)
+
+- Every **POST** carries an `event_id`. A UUID (v4) is recommended; the website accepts 8–64
+  characters of letters, digits and `-`, starting with a letter or digit. GET requests have none
+  (they are read-only).
+- Generate it when the CRM writes the call to its outbox. **Retries reuse the same `event_id`.**
+- The website records the `event_id` before applying the change. The same `event_id` again →
+  `200`, `"result": "duplicate"`, and nothing is applied again (whatever the body).
+- If applying fails (`404`, `500`), the website forgets the `event_id`, so a retry with the same
+  `event_id` is applied normally.
+- Never reuse an `event_id` for a different change.
+
+### 12.4 Responses
+
+Same shapes as §6. **Success** (always HTTP `200`):
+
+```json
+{ "ok": true, "event_id": "3f6c1c9e-8a51-4c1e-9d65-2f0b8f1d0a11", "result": "processed", "details": { } }
+```
+
+| `result` | Meaning | CRM should |
+|---|---|---|
+| `processed` | Applied. | Mark done. |
+| `ignored` | Valid, but nothing changed (e.g. the item already had that status). | Mark done. Never retry. |
+| `duplicate` | This `event_id` was already applied. | Mark done. |
+
+**Errors:** `{ "ok": false, "code": "...", "error": "...", "retryable": false }`
+
+| HTTP | `code` | `retryable` | When |
+|---|---|---|---|
+| 400 | `invalid_payload` | no | Missing or invalid field, `origin` ≠ `"crm"`, bad JSON or multipart, file not PDF/PNG/JPEG. `error` names the field. |
+| 401 | `unauthorized` | no | Missing or wrong signature. |
+| 401 | `expired_signature` | no | Timestamp outside the 5-minute window (check the server clock). |
+| 404 | `not_found` | no | The order or item doesn't exist on the website. |
+| 413 | `payload_too_large` | no | File over 10 MB. |
+| 500 | `internal_error` | yes | Unexpected website error. |
+| 503 | `not_configured` | yes | Website secret not set. |
+
+Network errors and timeouts are retryable. Use the §7 backoff and a 30 s timeout.
+
+### 12.5 `POST /api/integrations/crm/order-items/status`
+
+Changes one order item's status. Send it when a job moves to a stage whose website status is different.
+
+```json
+{
+  "event_id": "3f6c1c9e-8a51-4c1e-9d65-2f0b8f1d0a11",
+  "origin": "crm",
+  "order_id": "DCF-20261203-0001",
+  "item_id": 312,
+  "status": "rejected",
+  "reason": "Upload a clearer copy of the trademark logo"
+}
+```
+
+| Field | Required | Rules |
+|---|---|---|
+| `event_id` | yes | §12.3. |
+| `origin` | yes | Always `"crm"`. |
+| `order_id` | yes | Website `orders.id`, same rules as §3. |
+| `item_id` | yes | Website `order_items.id`, positive integer. |
+| `status` | yes | `placed`, `in_progress`, `completed` or `rejected`. Mapping from CRM stages: `new`→`placed`, `awaiting_client`→`rejected`, `docs_received`/`preparing`/`review`/`filed`→`in_progress`, `closed`→`completed`; `cancelled` is not sent. |
+| `reason` | no | ≤ 500 chars, plain text. Shown to the client for `rejected` ("Action Required"); cleared for any other status. |
+
+Content-Type `application/json`, body at most 64 KB.
+
+**What the website does:**
+- Sets the item status and recalculates the order status.
+- Sends the client's WhatsApp/email status message **only if the website status actually changed**.
+- Never sends an `item_status_changed` event back for this change (no echo).
+
+```json
+{ "ok": true, "event_id": "3f6c…", "result": "processed",
+  "details": { "status": "rejected", "previous_status": "in_progress", "order_status": "rejected", "client_notified": true } }
+```
+
+`result` is `ignored` (with `client_notified: false`) when the item already had that status. A new
+`reason` is still saved. The CRM should still only call this when the mapped status differs from the
+job's `last_website_status`.
+
+### 12.6 `POST /api/integrations/crm/orders/:order_id/acknowledgement`
+
+Uploads the acknowledgement for one item, as `multipart/form-data`:
+
+| Field | Required | Rules |
+|---|---|---|
+| `event_id` | yes | §12.3. |
+| `item_id` | yes | An item of this order. |
+| `ack_number` | no | ≤ 100 chars, e.g. the ARN. Shown in the file name. |
+| `file` | yes | PDF, PNG or JPEG (checked by content, not extension), ≤ 10 MB. |
+
+**What the website does:** stores the file as a **private** document of the order's client, in the
+folder **"Acknowledgements"**, named `Acknowledgement - <service name> (<ack_number>).pdf` and linked to
+the order. The client downloads it from their dashboard; it is never served at a public URL.
+
+```json
+{ "ok": true, "event_id": "…", "result": "processed", "details": { "document_id": 9102 } }
+```
+
+When a job is closed, send the acknowledgement **first**, then the `completed` status (§12.5).
+
+### 12.7 `GET /api/integrations/crm/orders?updated_since=…&limit=…&offset=…`
+
+Returns order items changed since a given time, for the one-time backfill and the nightly check.
+
+| Param | Required | Rules |
+|---|---|---|
+| `updated_since` | yes | ISO 8601, preferably with an offset, e.g. `2026-01-01T00:00:00+05:30`. |
+| `limit` | no | 1–1000, default 500. |
+| `offset` | no | Default 0. |
+
+```json
+{
+  "ok": true,
+  "updated_since": "2026-01-01T00:00:00+05:30",
+  "count": 1,
+  "has_more": false,
+  "next_offset": null,
+  "items": [
+    {
+      "order_id": "DCF-20261203-0001",
+      "order_number": "DCF-20261203-0001",
+      "item_id": 312,
+      "service_id": 27,
+      "service_name": "Trademark Filing",
+      "category": "Trademark",
+      "amount": "6499.00",
+      "currency": "INR",
+      "status": "rejected",
+      "status_reason": "Upload a clearer copy of the trademark logo",
+      "payment_status": "paid",
+      "order_status": "rejected",
+      "customer": { "name": "Priya Sharma", "phone": "+91 98765 43210" },
+      "created_at": "2026-12-03T11:10:02+05:30",
+      "updated_at": "2026-12-04T16:32:33+05:30"
+    }
+  ]
+}
+```
+
+- One row per order item, oldest `updated_at` first. `updated_at` is the latest of three times:
+  the item's last change, the order's last change, and the order's creation.
+- Unpaid orders are included; filter on `payment_status: "paid"` when creating jobs.
+- Paging: while `has_more` is true, call again with `offset = next_offset` and the same `updated_since`.
+- Personal data: name and phone only, as in §3.
+
+### 12.8 Checklist for the CRM side (phase 4)
+
+- [ ] `WEBSITE_API_BASE_URL` and `CRM_TO_WEBSITE_SECRET` set; the secret is identical on both servers.
+- [ ] Sign every call per §12.2 immediately before sending; a GET signs its path + query.
+- [ ] `event_id` is created when the call is queued; retries reuse it (§12.3).
+- [ ] `processed`, `ignored` and `duplicate` all mean done; retry only on `retryable: true` and network errors.
+- [ ] Send a status call only when the mapped website status differs from `last_website_status`.
+- [ ] On close: upload the acknowledgement first, then send `completed`.

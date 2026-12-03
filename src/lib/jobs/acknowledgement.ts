@@ -9,15 +9,16 @@ export const ACK_ALLOWED_TYPES: Record<string, string> = {
   "application/pdf": "pdf",
   "image/jpeg": "jpg",
   "image/png": "png",
-  "image/webp": "webp",
 };
+// WEBP isn't accepted: the website only takes PDF, PNG or JPEG
+// acknowledgements (docs/bridge-events.md §12.6).
 export const MAX_ACK_NUMBER_LENGTH = 100;
 
 export type AckFileCheck = { ok: true; ext: string } | { ok: false; error: string };
 
 export function checkAckFile(file: { size: number; type: string }): AckFileCheck {
   const ext = ACK_ALLOWED_TYPES[file.type];
-  if (!ext) return { ok: false, error: "The acknowledgement must be a PDF or an image (JPG, PNG, WEBP)" };
+  if (!ext) return { ok: false, error: "The acknowledgement must be a PDF, JPG or PNG" };
   if (file.size <= 0) return { ok: false, error: "The file is empty" };
   if (file.size > ACK_MAX_BYTES) return { ok: false, error: "The acknowledgement must be 10 MB or smaller" };
   return { ok: true, ext };

@@ -37,7 +37,7 @@ async function check<T>(p: PromiseLike<{ data: T; error: { message?: string } | 
 }
 
 /** Find the client by phone, or create them (name only besides phone). */
-async function upsertContact(ctx: BridgeContext, customer: Customer): Promise<string> {
+export async function upsertContact(ctx: BridgeContext, customer: Customer): Promise<string> {
   const existing = await findExistingContact(ctx.admin, ctx.accountId, customer.phone);
   if (existing) {
     const current = existing as { id: string; name?: string | null; phone?: string | null };
@@ -129,6 +129,9 @@ async function orderPaid(ctx: BridgeContext, ev: Extract<BridgeEvent, { event_ty
     amount: it.amount,
     currency: it.currency,
     stage: it.documents_uploaded ? "docs_received" : "new",
+    // What the website shows for a freshly paid item; the CRM only sends
+    // a status when the job's mapped status differs from this.
+    last_website_status: "placed",
   }));
   const created = ((await check(
     ctx.admin
@@ -212,6 +215,13 @@ async function itemStatusChanged(
 ): Promise<HandlerOutcome> {
   const [job] = await jobsFor(ctx, ev.order_id, ev.item_id);
   if (!job) return { result: "ignored", details: { reason: "no job for this item" } };
+
+  // The website now has this status: remember it so the CRM doesn't
+  // send the same status back (no echo, plan §1.3).
+  await check(
+    ctx.admin.from("jobs").update({ last_website_status: ev.status }).eq("id", job.id).eq("account_id", ctx.accountId),
+    "record website status",
+  );
 
   const effect = websiteStatusEffect(job.stage, ev.status, ev.reason);
   const sameAwaiting = effect.to === "awaiting_client" && job.stage === "awaiting_client" && job.stage_reason === effect.reason;

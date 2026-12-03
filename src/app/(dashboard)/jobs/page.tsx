@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { Briefcase, Columns3, List, Loader2, Plus, RefreshCw } from "lucide-react";
+import { Briefcase, CloudDownload, Columns3, List, Loader2, Plus, RefreshCw } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -10,6 +10,7 @@ import { GatedButton } from "@/components/ui/gated-button";
 import { JobCard, formatDueDate } from "@/components/jobs/job-card";
 import { JobDrawer, StageChip } from "@/components/jobs/job-drawer";
 import { NewJobDialog } from "@/components/jobs/new-job-dialog";
+import { ImportJobsDialog } from "@/components/jobs/import-jobs-dialog";
 import { useAuth } from "@/hooks/use-auth";
 import { useCan } from "@/hooks/use-can";
 import { cn } from "@/lib/utils";
@@ -25,6 +26,7 @@ const SELECT_CLASS =
 export default function JobsPage() {
   const { user } = useAuth();
   const canEdit = useCan("send-messages"); // Team Member and up
+  const canImport = useCan("edit-settings"); // Admin and up
   const today = todayIST();
 
   const [jobs, setJobs] = useState<Job[]>([]);
@@ -42,6 +44,7 @@ export default function JobsPage() {
 
   const [openJobId, setOpenJobId] = useState<string | null>(null);
   const [newOpen, setNewOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -159,6 +162,11 @@ export default function JobsPage() {
           <Button variant="outline" size="sm" onClick={() => void load()} disabled={loading} aria-label="Refresh">
             <RefreshCw className={cn("h-4 w-4", loading && "animate-spin")} />
           </Button>
+          {canImport && (
+            <Button variant="outline" size="sm" onClick={() => setImportOpen(true)}>
+              <CloudDownload className="h-4 w-4" /> Import website orders
+            </Button>
+          )}
           <GatedButton canAct={canEdit} gateReason="create jobs" size="sm" onClick={() => setNewOpen(true)}>
             <Plus className="h-4 w-4" /> New job
           </GatedButton>
@@ -356,6 +364,7 @@ export default function JobsPage() {
       />
 
       <NewJobDialog open={newOpen} onOpenChange={setNewOpen} members={members} onCreated={upsertJob} />
+      {canImport && <ImportJobsDialog open={importOpen} onOpenChange={setImportOpen} onImported={() => void load()} />}
     </div>
   );
 }

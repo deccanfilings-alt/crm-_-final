@@ -6,8 +6,9 @@
 // acknowledgement on file (upload it via POST .../acknowledgement,
 // which closes the job), awaiting_client needs a reason.
 //
-// Every change writes job_events. Sending the change to the website
-// (outbox) is bridge phase 3.
+// Every change writes job_events. A stage change also queues the new
+// status for the website (integration_outbox, docs/bridge-events.md §12)
+// and delivers it right after the response.
 import { NextResponse } from "next/server";
 
 import { requireRole, toErrorResponse } from "@/lib/auth/account";
@@ -22,6 +23,9 @@ import {
   type JobEventInput,
 } from "@/lib/jobs/api";
 import { checkStageChange, type JobStage } from "@/lib/jobs/stages";
+import { enqueueJobSync, type SyncJob } from "@/lib/bridge/outbox";
+import { deliverSoon } from "@/lib/bridge/outbox-runner";
+import { supabaseAdmin } from "@/lib/flows/admin-client";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -198,6 +202,14 @@ export async function PATCH(request: Request, { params }: Params) {
     if (evErr) console.error("[jobs] history write failed:", evErr);
 
     const saved = updated[0];
+    if (update.stage !== undefined) {
+      try {
+        const queued = await enqueueJobSync(supabaseAdmin(), saved as SyncJob);
+        if (queued.queued > 0) deliverSoon();
+      } catch (e) {
+        console.error("[jobs] could not queue the website update:", e instanceof Error ? e.message : e);
+      }
+    }
     return NextResponse.json({ job: { ...saved, website_order_url: websiteOrderUrl(saved.website_order_id) } });
   } catch (err) {
     return toErrorResponse(err);
