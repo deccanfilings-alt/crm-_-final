@@ -48,19 +48,28 @@ export function ImportJobsDialog({
   const [includeCompleted, setIncludeCompleted] = useState(false);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const failText = (res: Response, data: { error?: string }, fallback: string) =>
+    data.error || `${fallback} (HTTP ${res.status}${res.status === 504 || res.status === 502 ? ", the server timed out" : ""})`;
 
   const check = async () => {
     setBusy(true);
     setPreview(null);
+    setError(null);
     try {
       const qs = new URLSearchParams({ since, ...(includeCompleted ? { include_completed: "1" } : {}) });
       const res = await fetch(`/api/jobs/import?${qs}`, { cache: "no-store" });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        toast.error(data.error || "Could not read the website orders");
+        const msg = failText(res, data, "Could not read the website orders");
+        setError(msg);
+        toast.error(msg);
         return;
       }
       setPreview(data);
+    } catch {
+      setError("Could not reach the CRM server. Check your connection and try again.");
     } finally {
       setBusy(false);
     }
@@ -69,6 +78,7 @@ export function ImportJobsDialog({
   const runImport = async () => {
     if (!preview) return;
     setBusy(true);
+    setError(null);
     try {
       const res = await fetch("/api/jobs/import", {
         method: "POST",
@@ -77,13 +87,17 @@ export function ImportJobsDialog({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        toast.error(data.error || "Import failed");
+        const msg = failText(res, data, "Import failed");
+        setError(msg);
+        toast.error(msg);
         return;
       }
       toast.success(`Imported ${data.created} job${data.created === 1 ? "" : "s"}${data.errors ? `, ${data.errors} failed` : ""}`);
       setPreview(null);
       onOpenChange(false);
       onImported();
+    } catch {
+      setError("Could not reach the CRM server. Check your connection and try again.");
     } finally {
       setBusy(false);
     }
@@ -136,6 +150,12 @@ export function ImportJobsDialog({
               </span>
             </span>
           </label>
+
+          {error && (
+            <p role="alert" className="rounded-md border border-destructive/50 bg-destructive/10 p-3 text-sm text-destructive">
+              {error}
+            </p>
+          )}
 
           {preview && (
             <div className="space-y-2 rounded-md border border-border p-3 text-sm">
