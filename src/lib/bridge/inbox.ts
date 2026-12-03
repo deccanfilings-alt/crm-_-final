@@ -35,7 +35,7 @@ interface InboxRow {
 
 export async function claimEvent(
   admin: SupabaseClient,
-  ev: { event_id: string; event_type: string; order_id: string; hash: string },
+  ev: { event_id: string; event_type: string; order_id: string | null; hash: string },
   now: Date = new Date(),
 ): Promise<Claim> {
   const { data: inserted, error: insErr } = await admin

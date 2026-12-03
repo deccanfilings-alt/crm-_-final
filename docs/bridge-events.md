@@ -61,10 +61,10 @@ Authorization: Bearer <WEBHOOK_SECRET>
 |---|---|---|---|
 | `schema_version` | integer | yes | Always `1` for this contract. Any other value → `400`. |
 | `event_id` | string | yes | UUID. See §5 (deterministic for `order_paid`, random v4 for the rest). |
-| `event_type` | string | yes | One of `order_paid`, `documents_uploaded`, `item_status_changed`, `order_cancelled`, `order_placed_unpaid`. |
+| `event_type` | string | yes | One of `order_paid`, `documents_uploaded`, `item_status_changed`, `order_cancelled`, `order_placed_unpaid`, `whatsapp_sent`. |
 | `origin` | string | yes | Always `"website"`. Anything else → `400`. |
 | `occurred_at` | string | yes | ISO 8601 **with an offset**: `2026-12-03T11:12:10+05:30` or `2026-12-03T05:42:10Z`. When it happened on the website, not when it was sent. No offset → `400`. |
-| `order_id` | string | yes | The website `orders.id`, as a string. 1–64 chars, letters/digits and `. _ : / -`, starting with a letter or digit. |
+| `order_id` | string | yes (optional for `whatsapp_sent` only) | The website `orders.id`, as a string. 1–64 chars, letters/digits and `. _ : / -`, starting with a letter or digit. |
 | `order_number` | string | no | What staff and clients see, if different from `order_id`. Same rules. |
 
 Unknown extra fields are ignored. Strings are trimmed.
@@ -287,6 +287,58 @@ Send when an order was created but not paid within 2 hours. The CRM acts on it o
 
 `customer` and `items` follow the `order_paid` rules (`documents_uploaded` not needed).
 **What the CRM does:** creates one follow-up task for sales on that client. No jobs.
+
+### 4.6 `whatsapp_sent`
+
+Send when the website has sent the client a WhatsApp template through Meta on the shared number.
+Meta never copies those messages to the CRM, so without this event the CRM chat shows the client's
+replies but not what the website sent them. Website switch: `CRM_SEND_WHATSAPP_COPIES=true`.
+
+```json
+{
+  "schema_version": 1,
+  "event_id": "5d2c8e71-3b9a-4f0e-9c4d-8a1b7e6f2d90",
+  "event_type": "whatsapp_sent",
+  "origin": "website",
+  "occurred_at": "2026-12-04T10:15:02+05:30",
+  "order_id": "DF-2026-0142",
+  "customer": { "name": "Priya Sharma", "phone": "919876543210" },
+  "message": {
+    "wa_message_id": "wamid.HBgMOTE5ODc2NTQzMjEwFQIAERgSQjY0RkQ5QTBDRTY3RjQ1QkVEAA==",
+    "phone_number_id": "1176074405588809",
+    "template": "order_status_update",
+    "language": "en",
+    "params": ["Priya", "GST Registration", "In progress"],
+    "summary": "Order DF-2026-0142: GST Registration is now In progress"
+  }
+}
+```
+
+| Field | Required | Rules |
+|---|---|---|
+| `order_id` | no | Only for this event type. Same rules as §3 when present. |
+| `customer.phone` | yes | International digits, as sent to Meta. 10–15 digits. |
+| `customer.name` | no | ≤ 200 chars. Used only when the CRM has to create the client. |
+| `message.wa_message_id` | yes | The `messages[0].id` Meta returned. ≤ 200 chars. |
+| `message.template` | yes | Template name. ≤ 100 chars. |
+| `message.language` | no | Template language code, e.g. `en`. ≤ 20 chars. |
+| `message.params` | no | 0–20 strings, each ≤ 500 chars: the body parameters in order. |
+| `message.summary` | yes | Plain-text version of what the client received, shown if the CRM doesn't have the template. |
+| `message.phone_number_id` | no | The Meta phone number id it was sent from. If given and the CRM isn't connected to that number, the event is `ignored`. |
+
+**What the CRM does**
+
+1. Finds the client by phone in the bridge account, or creates them with `customer.name`.
+2. Finds (or creates, closed) that client's WhatsApp chat and adds **one outbound message** from
+   "Website" at `occurred_at`: the approved template body filled with `params` if the CRM has that
+   template, otherwise `summary`. The order is shown on the message when `order_id` is given.
+3. Sends nothing to the client and leaves unread counts, assignment and open/closed as they are;
+   only the chat's last-message preview changes.
+4. Meta's sent / delivered / read webhooks for that `wa_message_id` update the ticks. Ones that
+   arrived before this event are kept for 48 hours and applied when the copy arrives.
+
+Results: `processed`; `duplicate` if the CRM already has a message with that `wa_message_id`;
+`ignored` if WhatsApp isn't connected in the CRM or it was sent from another number.
 
 ## 5. `event_id` rules (idempotency)
 

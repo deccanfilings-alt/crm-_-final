@@ -3,7 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { canonicalPhone, findExistingContact, isUniqueViolation } from "@/lib/contacts/dedupe";
 import { todayIST } from "@/lib/dates";
 import type { JobStage } from "@/lib/jobs/stages";
-import type { BridgeEvent, Customer } from "./events";
+import type { BridgeEvent, Customer, WhatsappSentEvent } from "./events";
 import { websiteStatusEffect } from "./website-status";
 
 /**
@@ -334,7 +334,8 @@ async function orderPlacedUnpaid(
   return { result: "processed", details: { contact_id: contactId, task_created: true } };
 }
 
-export function applyBridgeEvent(ctx: BridgeContext, ev: BridgeEvent): Promise<HandlerOutcome> {
+/** Order events; `whatsapp_sent` is handled in whatsapp-copy.ts. */
+export function applyBridgeEvent(ctx: BridgeContext, ev: Exclude<BridgeEvent, WhatsappSentEvent>): Promise<HandlerOutcome> {
   switch (ev.event_type) {
     case "order_paid":
       return orderPaid(ctx, ev);
