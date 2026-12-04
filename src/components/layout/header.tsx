@@ -98,6 +98,7 @@ const pageTitles: Record<string, string> = {
   "/bots": "Bots",
   "/settings": "Settings",
   "/attendance": "Attendance",
+  "/workspace": "Workspace",
   "/billing": "Billing",
   "/quotations": "Billing",
 };

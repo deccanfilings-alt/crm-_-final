@@ -21,6 +21,7 @@ import {
   Briefcase,
   LayoutDashboard,
   LogOut,
+  MonitorSmartphone,
   Megaphone,
   MessageSquare,
   Receipt,
@@ -112,6 +113,7 @@ const customizableNavItems: NavItem[] = [
   { href: "/flows", label: "Flows", icon: Bot },
   { href: "/team-action-items", label: "Team Action Items", icon: CheckSquare },
   { href: "/attendance", label: "Attendance", icon: Clock },
+  { href: "/workspace", label: "Workspace", icon: MonitorSmartphone },
   { href: "/knowledge-bases", label: "Knowledge", icon: BrainCircuit },
 ];
 

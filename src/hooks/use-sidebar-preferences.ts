@@ -16,6 +16,7 @@ export const DEFAULT_CUSTOMIZABLE_HREFS = [
   "/flows",
   "/team-action-items",
   "/attendance",
+  "/workspace",
   "/knowledge-bases",
 ];
 

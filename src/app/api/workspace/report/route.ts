@@ -1,0 +1,124 @@
+// GET /api/workspace/report  (signed-in user)
+//     ?from=YYYY-MM-DD&to=YYYY-MM-DD   India dates, up to 93 days (default: last 7)
+//     ?user_id=<uuid>                  one person (Team Leader / owner only)
+//     ?format=csv                      per person per day as CSV
+// Staff get their own time only; Team Leader / owner get everyone's
+// (RLS on workspace_activity enforces the same).
+// -> { from, to, people: [{ user_id, name }], days: PersonDay[], jobs: JobTotal[] (with labels), truncated }
+import { NextResponse } from "next/server";
+
+import { requireRole, toErrorResponse } from "@/lib/auth/account";
+import { hasMinRole } from "@/lib/auth/roles";
+import { todayIST } from "@/lib/dates";
+import { DATE_RE, UUID_RE } from "@/lib/jobs/api";
+import { workspaceDbError } from "@/lib/workspace/http";
+import { jobTotals, personDays, personDaysCsv, type ReportRow } from "@/lib/workspace/report";
+
+const MAX_DAYS = 93;
+const PAGE = 1000;
+const MAX_ROWS = 50_000;
+
+function addDays(day: string, n: number): string {
+  const d = new Date(`${day}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+
+export async function GET(request: Request) {
+  try {
+    const ctx = await requireRole("viewer");
+    const lead = hasMinRole(ctx.role, "admin");
+    const url = new URL(request.url);
+
+    const to = url.searchParams.get("to") || todayIST();
+    const from = url.searchParams.get("from") || addDays(to, -6);
+    if (!DATE_RE.test(from) || !DATE_RE.test(to) || from > to) {
+      return NextResponse.json({ error: "from / to must be YYYY-MM-DD, from on or before to" }, { status: 400 });
+    }
+    if (addDays(from, MAX_DAYS - 1) < to) {
+      return NextResponse.json({ error: `At most ${MAX_DAYS} days at a time` }, { status: 400 });
+    }
+
+    let userId = url.searchParams.get("user_id");
+    if (userId && !UUID_RE.test(userId)) return NextResponse.json({ error: "Invalid user" }, { status: 400 });
+    if (!lead) userId = ctx.userId;
+
+    // India midnight to India midnight.
+    const startIso = new Date(`${from}T00:00:00+05:30`).toISOString();
+    const endIso = new Date(`${addDays(to, 1)}T00:00:00+05:30`).toISOString();
+
+    const rows: ReportRow[] = [];
+    let truncated = false;
+    for (let offset = 0; ; offset += PAGE) {
+      let q = ctx.supabase
+        .from("workspace_activity")
+        .select("user_id, job_id, domain, category, started_at, active_seconds, idle_seconds")
+        .eq("account_id", ctx.accountId)
+        .gte("started_at", startIso)
+        .lt("started_at", endIso)
+        .order("started_at", { ascending: true })
+        .order("id", { ascending: true })
+        .range(offset, offset + PAGE - 1);
+      if (userId) q = q.eq("user_id", userId);
+      const { data, error } = await q;
+      if (error) return workspaceDbError(error, "load activity");
+      rows.push(...((data ?? []) as ReportRow[]));
+      if (!data || data.length < PAGE) break;
+      if (rows.length >= MAX_ROWS) {
+        truncated = true;
+        break;
+      }
+    }
+
+    const { data: profiles } = await ctx.supabase
+      .from("profiles")
+      .select("user_id, full_name")
+      .eq("account_id", ctx.accountId);
+    const names: Record<string, string> = {};
+    for (const p of (profiles ?? []) as Array<{ user_id: string; full_name: string | null }>) {
+      names[p.user_id] = p.full_name || "Unnamed";
+    }
+
+    const days = personDays(rows);
+    if (url.searchParams.get("format") === "csv") {
+      return new NextResponse(personDaysCsv(days, names), {
+        headers: {
+          "Content-Type": "text/csv; charset=utf-8",
+          "Content-Disposition": `attachment; filename="workspace-${from}-to-${to}.csv"`,
+          "Cache-Control": "no-store",
+        },
+      });
+    }
+
+    const totals = jobTotals(rows).slice(0, 200);
+    const labels: Record<string, { service_name: string; website_order_id: string; client: string | null }> = {};
+    if (totals.length > 0) {
+      const { data: jobs } = await ctx.supabase
+        .from("jobs")
+        .select("id, service_name, website_order_id, contact:contacts(name, company)")
+        .eq("account_id", ctx.accountId)
+        .in("id", totals.map((t) => t.job_id));
+      for (const j of (jobs ?? []) as Array<Record<string, unknown>>) {
+        const c = (Array.isArray(j.contact) ? j.contact[0] : j.contact) as { name?: string; company?: string } | null;
+        labels[j.id as string] = {
+          service_name: j.service_name as string,
+          website_order_id: j.website_order_id as string,
+          client: c?.company || c?.name || null,
+        };
+      }
+    }
+
+    const people = [...new Set(days.map((d) => d.user_id))].map((id) => ({ user_id: id, name: names[id] ?? "Unknown" }));
+    return NextResponse.json({
+      from,
+      to,
+      can_see_everyone: lead,
+      people,
+      days,
+      jobs: totals.map((t) => ({ ...t, job: labels[t.job_id] ?? null })),
+      truncated,
+    });
+  } catch (err) {
+    return toErrorResponse(err);
+  }
+}
