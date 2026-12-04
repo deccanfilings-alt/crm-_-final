@@ -109,7 +109,8 @@ export async function proxy(request: NextRequest) {
     '/knowledge-bases',
     '/quotations',
     '/team-action-items',
-    '/team-chat'
+    '/team-chat',
+    '/workspace'
   ]
   if (!user && protectedPaths.some(path => request.nextUrl.pathname.startsWith(path))) {
     const url = request.nextUrl.clone()

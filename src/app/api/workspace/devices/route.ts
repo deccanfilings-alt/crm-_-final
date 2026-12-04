@@ -1,0 +1,75 @@
+// POST /api/workspace/devices  (the Workspace app, no session)
+//      { code: "ABCD-EFGH", device_name } -> { token, device_id, user: { name } }
+//      Uses up the pairing code; the token is returned once, only its hash is kept.
+// GET  /api/workspace/devices  (signed-in user)
+//      Your own devices; Team Leader / owner see every device in the account.
+import { NextResponse } from "next/server";
+
+import { requireRole, toErrorResponse } from "@/lib/auth/account";
+import { supabaseAdmin } from "@/lib/flows/admin-client";
+import { checkRateLimit, rateLimitResponse } from "@/lib/rate-limit";
+import { clientIp, workspaceDbError } from "@/lib/workspace/http";
+import { newDeviceToken, normalizePairingCode, sha256 } from "@/lib/workspace/tokens";
+
+export async function POST(request: Request) {
+  const rl = checkRateLimit(`workspace-devices:${clientIp(request)}`, { limit: 10, windowMs: 10 * 60_000 });
+  if (!rl.success) return rateLimitResponse(rl);
+
+  const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
+  const code = normalizePairingCode(body?.code);
+  if (!code) return NextResponse.json({ error: "Enter the 8-character code shown in the CRM" }, { status: 400 });
+  const rawName = typeof body?.device_name === "string" ? body.device_name.replace(/[\u0000-\u001f]/g, "").trim() : "";
+  const deviceName = (rawName || "Workspace PC").slice(0, 100);
+
+  const admin = supabaseAdmin();
+  // Single use: only one request can flip used_at from NULL.
+  const { data: used, error } = await admin
+    .from("workspace_pairing_codes")
+    .update({ used_at: new Date().toISOString() })
+    .eq("code_hash", sha256(code))
+    .is("used_at", null)
+    .gt("expires_at", new Date().toISOString())
+    .select("account_id, user_id")
+    .maybeSingle();
+  if (error) return workspaceDbError(error, "check the code");
+  if (!used) return NextResponse.json({ error: "That code is wrong, used or expired. Make a new one in the CRM." }, { status: 400 });
+
+  const { data: profile } = await admin
+    .from("profiles")
+    .select("account_id, full_name")
+    .eq("user_id", used.user_id)
+    .maybeSingle();
+  if (!profile || profile.account_id !== used.account_id) {
+    return NextResponse.json({ error: "This user is no longer in the account" }, { status: 403 });
+  }
+
+  const token = newDeviceToken();
+  const { data: device, error: insErr } = await admin
+    .from("workspace_devices")
+    .insert({ account_id: used.account_id, user_id: used.user_id, device_name: deviceName, token_hash: sha256(token), last_seen_at: new Date().toISOString() })
+    .select("id")
+    .single();
+  if (insErr) return workspaceDbError(insErr, "register the device");
+
+  return NextResponse.json(
+    { token, device_id: device.id, user: { id: used.user_id, name: profile.full_name ?? null } },
+    { status: 201, headers: { "Cache-Control": "no-store" } },
+  );
+}
+
+export async function GET() {
+  try {
+    const ctx = await requireRole("viewer");
+    // RLS: own rows, or every row for admin/owner. token_hash isn't readable.
+    const { data, error } = await ctx.supabase
+      .from("workspace_devices")
+      .select("id, user_id, device_name, created_at, last_seen_at, revoked_at")
+      .eq("account_id", ctx.accountId)
+      .order("created_at", { ascending: false })
+      .limit(500);
+    if (error) return workspaceDbError(error, "load devices");
+    return NextResponse.json({ devices: data ?? [] });
+  } catch (err) {
+    return toErrorResponse(err);
+  }
+}

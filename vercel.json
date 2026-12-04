@@ -31,6 +31,10 @@
     {
       "path": "/api/cron/bridge-reconcile",
       "schedule": "30 20 * * *"
+    },
+    {
+      "path": "/api/cron/workspace-retention",
+      "schedule": "0 21 * * *"
     }
   ]
 }

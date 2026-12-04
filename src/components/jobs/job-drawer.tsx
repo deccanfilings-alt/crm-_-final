@@ -33,6 +33,7 @@ import {
 } from "@/lib/jobs/stages";
 import { jobSyncState } from "@/lib/jobs/sync-state";
 import { clientLabel, orderLabel, type Job, type JobEvent, type TeamMember } from "@/lib/jobs/types";
+import { JobWorkspacePanel } from "@/components/workspace/job-workspace-panel";
 import { SyncBadge } from "./job-card";
 
 const SELECT_CLASS =
@@ -470,6 +471,8 @@ export function JobDrawer({ jobId, open, onOpenChange, members, canEdit, onChang
                 </div>
               )}
             </section>
+
+            <JobWorkspacePanel jobId={job.id} />
 
             {/* History */}
             <section className="space-y-2 px-4" aria-labelledby="job-history-heading">
