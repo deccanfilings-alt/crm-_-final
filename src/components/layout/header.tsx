@@ -34,6 +34,7 @@ import {
 import { ModeToggle } from "@/components/layout/mode-toggle";
 import { NotificationBell } from "@/components/layout/notification-bell";
 import { TimeTrackerHeaderPill } from "@/components/wam/time-tracker";
+import { WorkspaceAppMenu } from "@/components/workspace/workspace-app-menu";
 import { cn } from "@/lib/utils";
 import type { AgentStatus } from "@/types";
 
@@ -180,6 +181,9 @@ export function Header({ onOpenSidebar }: HeaderProps) {
         </button>
 
         <div className="flex items-center gap-2 sm:gap-3">
+          {/* Back into the Workspace desktop app (optionally a portal) */}
+          <WorkspaceAppMenu />
+
           {/* WAM: clock in / break / clock out */}
           <TimeTrackerHeaderPill />
 
