@@ -55,6 +55,8 @@ interface ContactSidebarProps {
   contact: Contact | null;
   conversation?: Conversation | null;
   onContactUpdate?: (updatedContact: Contact) => void;
+  /** Keeps the chat header and the conversation list in step after assigning here. */
+  onAssignChange?: (conversationId: string, assignedAgentId: string | null) => void;
 }
 
 interface ActionItem {
@@ -64,7 +66,7 @@ interface ActionItem {
   target_date: string;
 }
 
-export function ContactSidebar({ contact, conversation, onContactUpdate }: ContactSidebarProps) {
+export function ContactSidebar({ contact, conversation, onContactUpdate, onAssignChange }: ContactSidebarProps) {
   const { user, accountId, defaultCurrency } = useAuth();
   const [copied, setCopied] = useState(false);
   const [deals, setDeals] = useState<Deal[]>([]);
@@ -213,7 +215,8 @@ export function ContactSidebar({ contact, conversation, onContactUpdate }: Conta
 
     const supabase = createClient();
 
-    const [dealsRes, actionItemsRes, notesRes, tagsRes, profilesRes, quotesRes] = await Promise.all([
+    // Same order as the queries below: quotations 5th, profiles 6th.
+    const [dealsRes, actionItemsRes, notesRes, tagsRes, quotesRes, profilesRes] = await Promise.all([
       supabase
         .from("deals")
         .select("*, stage:pipeline_stages(*), pipeline:pipelines(*)")
@@ -329,9 +332,10 @@ export function ContactSidebar({ contact, conversation, onContactUpdate }: Conta
     if (error) {
       toast.error("Failed to update assignment");
     } else {
+      onAssignChange?.(conversation.id, userId);
       toast.success(userId ? "Conversation assigned" : "Conversation unassigned");
     }
-  }, [conversation]);
+  }, [conversation, onAssignChange]);
 
   const handleOpenDealDialog = useCallback(async () => {
     setIsDealDialogOpen(true);
