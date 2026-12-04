@@ -4,7 +4,7 @@
 > **Why:** productivity (time per job / client / portal / person) and security (one controlled place where client work happens).
 > **Approved scope (sv + Jay, 4 Dec 2026):** name "Deccan Filings Workspace"; **no search-term capture**; **no strict mode yet** (portals still open in normal Chrome — decide after pilot); written monitoring policy approved by Jay and signed by staff **before** install.
 > **Two codebases:**
-> | | New repo `deccanfilings-alt/df-workspace` (private) | CRM repo `deccanfilings-alt/crm-_-final` |
+> | | Repo `deccanfilings-alt/ERP_DCF` (private) | CRM repo `deccanfilings-alt/crm-_-final` |
 > |---|---|---|
 > | Builds | Electron app + Windows installer + auto-update | Activity API, tables, reports, "Open in Workspace" |
 > | Deploy | Installer on office PCs; updates from a URL on our server | Hostinger auto-deploys from `main` — **never push/merge to `main` without sv's yes** |
@@ -85,6 +85,7 @@ Turn events into **activity segments**:
 
 - `electron-builder` → NSIS installer (`DF-Workspace-Setup-x.y.z.exe`), per-machine install, desktop + Start Menu shortcuts, protocol `dfworkspace://` registered, auto-start at login (optional setting).
 - `electron-updater` with the **generic provider**: update files (`latest.yml` + installer) hosted on our server, e.g. `https://crm.deccanfilings.com/workspace/updates/` (CRM serves static files from a protected-but-public path) — confirm the path with sv.
+- **Status (Dec 2026): auto-update is OFF** (`AUTO_UPDATE = false` in the app) until code signing is decided. An unsigned feed would let whoever controls that URL push code to every PC. Until then, updates are installed by hand from the installer.
 - No code-signing certificate yet: document the SmartScreen "More info → Run anyway" step in `INSTALL.md`; leave signing config ready for later.
 
 ## 7. CRM changes (branch `feat/workspace-activity`)

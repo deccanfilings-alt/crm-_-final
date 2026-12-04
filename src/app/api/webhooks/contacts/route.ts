@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import { findExistingContact, isUniqueViolation, canonicalPhone } from '@/lib/contacts/dedupe'
 import { isValidBearer } from '@/lib/auth/bearer'
+import { loadBridgeContext } from '@/lib/bridge/account'
 
 export async function POST(req: Request) {
   try {
@@ -31,16 +32,15 @@ export async function POST(req: Request) {
       process.env.SUPABASE_SERVICE_ROLE_KEY!
     )
 
-    // 4. Get the primary account for Deccan Filings
-    const { data: accounts, error: accountError } = await supabaseAdmin
-      .from('accounts')
-      .select('id, owner_user_id')
-      .limit(1)
-      .single()
-
-    if (accountError || !accounts) {
-      return NextResponse.json({ error: 'Could not find a valid CRM account' }, { status: 500 })
+    // 4. The Deccan Filings account: BRIDGE_ACCOUNT_ID, the same account that
+    //    receives website orders. (It used to take "the first account" from an
+    //    unordered query, which could be any of the accounts on this CRM.)
+    const bridge = await loadBridgeContext(supabaseAdmin)
+    if (!bridge.ok) {
+      console.error('[webhooks/contacts] no CRM account:', bridge.error)
+      return NextResponse.json({ error: 'CRM account for website signups is not configured' }, { status: 503 })
     }
+    const accounts = { id: bridge.ctx.accountId, owner_user_id: bridge.ctx.ownerUserId }
 
     // 5. De-duplicate: check if contact already exists in this account
     const existing = await findExistingContact(supabaseAdmin, accounts.id, phone.trim())

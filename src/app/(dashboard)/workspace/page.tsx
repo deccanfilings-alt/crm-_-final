@@ -170,7 +170,7 @@ export default function WorkspacePage() {
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 p-4 md:p-6">
       <div>
         <h1 className="flex items-center gap-2 text-xl font-semibold">
-          <MonitorSmartphone className="h-5 w-5" /> Workspace
+          <MonitorSmartphone className="h-5 w-5" /> {report && !lead ? "Workspace: My time" : "Workspace"}
         </h1>
         <p className="text-sm text-muted-foreground">
           Time spent in the Deccan Filings Workspace app, per job and per portal.{" "}

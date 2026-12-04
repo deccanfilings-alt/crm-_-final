@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { canonicalPhone, findExistingContact, isUniqueViolation } from "@/lib/contacts/dedupe";
 import { todayIST } from "@/lib/dates";
+import { logTaskEvents } from "@/lib/tasks/events";
 import type { JobStage } from "@/lib/jobs/stages";
 import type { BridgeEvent, Customer, WhatsappSentEvent } from "./events";
 import { websiteStatusEffect } from "./website-status";
@@ -193,19 +194,17 @@ async function documentsUploaded(
       .select("id"),
     "complete tasks",
   )) ?? []) as Array<{ id: string }>;
-  if (completed.length > 0) {
-    await check(
-      ctx.admin.from("action_item_history").insert(
-        completed.map((t) => ({
-          action_item_id: t.id,
-          actor_id: null,
-          action: "completed_automatically_by_document_upload",
-          details: { order_id: ev.order_id, event_id: ev.event_id, completed_at: now },
-        })),
-      ),
-      "write task history",
-    );
-  }
+  // History line per task. Never fails the event: the jobs already moved.
+  await logTaskEvents(
+    ctx.admin,
+    completed.map((t) => ({
+      action_item_id: t.id,
+      account_id: ctx.accountId,
+      actor_id: null,
+      event: "completed_by_document_upload" as const,
+      to_value: `Order ${ev.order_id}`,
+    })),
+  );
   return { result: "processed", details: { jobs_moved: moved.length, tasks_completed: completed.length } };
 }
 

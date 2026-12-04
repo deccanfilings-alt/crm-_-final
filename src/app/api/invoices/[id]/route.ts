@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
+import { requireRole, toErrorResponse } from '@/lib/auth/account';
 import { calculateQuotationTotals } from '@/lib/quotations/calculations';
 import { invoiceStatusFor, isCommercialChange, recordRevision, round2, shouldBumpRevision } from '@/lib/billing/revisions';
 
@@ -203,17 +204,20 @@ export async function DELETE(
 ) {
   try {
     const { id } = await params;
-    const supabase = await createClient();
-    const { data: { user }, error: authError } = await supabase.auth.getUser();
-
-    if (authError || !user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    // Team Member and up (viewers are read-only; migration 088 enforces it too).
+    let ctx;
+    try {
+      ctx = await requireRole('agent');
+    } catch (e) {
+      return toErrorResponse(e);
     }
+    const supabase = ctx.supabase;
 
     const { error } = await supabase
       .from('invoices')
       .delete()
-      .eq('id', id);
+      .eq('id', id)
+      .eq('account_id', ctx.accountId);
 
     if (error) {
       return NextResponse.json({ error: error.message }, { status: 500 });

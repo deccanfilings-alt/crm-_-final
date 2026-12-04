@@ -2,6 +2,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/flows/admin-client';
 import { todayIST } from '@/lib/dates';
+import { logTaskEvents } from '@/lib/tasks/events';
 
 function verifyCronAuth(request: Request): NextResponse | null {
   const cronSecret = process.env.CRON_SECRET;
@@ -131,17 +132,16 @@ export async function POST(request: Request) {
         continue;
       }
 
-      // Record history
-      await admin.from('action_item_history').insert({
-        action_item_id: task.id,
-        actor_id: assigneeId,
-        action: 'created_from_quotation_followup',
-        details: {
-          quotation_id: quote.id,
-          quote_number: quote.quote_number,
-          sent_at: quote.sent_at,
+      // Why this task exists (system action: no actor).
+      await logTaskEvents(admin, [
+        {
+          action_item_id: task.id,
+          account_id: quote.account_id,
+          actor_id: null,
+          event: 'created_from_quotation_followup',
+          to_value: `Quote ${quote.quote_number}`,
         },
-      });
+      ]);
 
       generatedCount++;
     }

@@ -1,4 +1,6 @@
 import { createClient } from "@/lib/supabase/server";
+import { supabaseAdmin } from "@/lib/flows/admin-client";
+import { logTaskEvents } from "@/lib/tasks/events";
 import { NextResponse } from "next/server";
 
 export async function GET(
@@ -121,16 +123,16 @@ export async function POST(
 
     if (commentErr) throw commentErr;
 
-    // Record in audit history
-    await supabase.from("action_item_history").insert({
-      action_item_id: taskId,
-      actor_id: user.id,
-      action: "comment_added",
-      details: {
-        comment_id: comment.id,
-        snippet: body.slice(0, 100),
+    // Task history line (never fails the comment).
+    await logTaskEvents(supabaseAdmin(), [
+      {
+        action_item_id: taskId,
+        account_id: task.account_id,
+        actor_id: user.id,
+        event: "comment_added",
+        to_value: body.trim().slice(0, 100),
       },
-    });
+    ]);
 
     // Notify assignee and creator if distinct from author
     const recipients = new Set<string>();

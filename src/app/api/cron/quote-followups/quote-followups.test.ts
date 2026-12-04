@@ -36,7 +36,7 @@ vi.mock('@/lib/flows/admin-client', () => ({
           insert: mockActionItemsInsert,
         };
       }
-      if (table === 'action_item_history') {
+      if (table === 'action_item_events') {
         return {
           insert: mockHistoryInsert,
         };
@@ -124,16 +124,15 @@ describe('Quote Followups Cron Job', () => {
       })
     );
 
-    expect(mockHistoryInsert).toHaveBeenCalledWith(
+    expect(mockHistoryInsert).toHaveBeenCalledWith([
       expect.objectContaining({
         action_item_id: 'task-1',
-        action: 'created_from_quotation_followup',
-        details: expect.objectContaining({
-          quotation_id: 'quote-123',
-          quote_number: 'DF-QT-1001',
-        }),
-      })
-    );
+        account_id: 'acc-1',
+        actor_id: null,
+        event: 'created_from_quotation_followup',
+        to_value: 'Quote DF-QT-1001',
+      }),
+    ]);
   });
 
   it('skips generating task if follow-up task already exists', async () => {

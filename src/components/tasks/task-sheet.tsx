@@ -72,6 +72,26 @@ function renderEventLine(event: ActionItemEvent, taskTargetDate?: string) {
       description = `${actorName} changed title to "${event.to_value}"`;
       break;
     }
+    case 'comment_added': {
+      description = `${actorName} commented`;
+      break;
+    }
+    case 'created_from_order': {
+      description = `Created from a website order${event.to_value ? ` (${event.to_value})` : ''}`;
+      break;
+    }
+    case 'created_from_quotation_followup': {
+      description = `Created as a quotation follow-up${event.to_value ? ` (${event.to_value})` : ''}`;
+      break;
+    }
+    case 'created_from_recurrence': {
+      description = `Created by a recurring rule${event.to_value ? ` (${event.to_value})` : ''}`;
+      break;
+    }
+    case 'completed_by_document_upload': {
+      description = `Completed automatically: the client uploaded documents${event.to_value ? ` (${event.to_value})` : ''}`;
+      break;
+    }
     default:
       description = `${actorName} updated this task (${event.event})`;
   }

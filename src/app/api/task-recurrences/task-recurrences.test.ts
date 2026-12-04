@@ -75,7 +75,7 @@ vi.mock('@/lib/flows/admin-client', () => ({
           }),
         };
       }
-      if (table === 'action_item_history') {
+      if (table === 'action_item_events') {
         return {
           insert: vi.fn().mockResolvedValue({ error: null }),
         };

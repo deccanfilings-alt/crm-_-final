@@ -2,6 +2,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/flows/admin-client';
 import { todayIST } from '@/lib/dates';
+import { logTaskEvents } from '@/lib/tasks/events';
 import {
   computeNextDueDate,
   shouldGenerateRecurringTask,
@@ -97,17 +98,16 @@ export async function POST(request: Request) {
           continue;
         }
 
-        // Record history
-        await admin.from('action_item_history').insert({
-          action_item_id: task.id,
-          actor_id: rec.created_by,
-          action: 'created_from_recurrence',
-          details: {
-            recurrence_id: rec.id,
-            frequency: rec.frequency,
-            scheduled_due: rec.next_due_date,
+        // Why this task exists (system action: no actor).
+        await logTaskEvents(admin, [
+          {
+            action_item_id: task.id,
+            account_id: rec.account_id,
+            actor_id: null,
+            event: 'created_from_recurrence',
+            to_value: `${rec.frequency ?? 'recurring'}, due ${rec.next_due_date}`,
           },
-        });
+        ]);
 
         // Compute and advance next_due_date
         const nextDate = computeNextDueDate(
