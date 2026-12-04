@@ -9,6 +9,9 @@ export const PORTAL_LINKS = [
 
 export type PortalKey = (typeof PORTAL_LINKS)[number]["key"];
 
+/** Starts the desktop app (or brings it to the front) without picking a job. */
+export const WORKSPACE_OPEN_LINK = "dfworkspace://open";
+
 /** dfworkspace://job/<id>?portal=gst — handled by the desktop app. */
 export function workspaceJobLink(jobId: string, portal?: PortalKey): string {
   return `dfworkspace://job/${encodeURIComponent(jobId)}${portal ? `?portal=${portal}` : ""}`;

@@ -2,12 +2,12 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { Download, KeyRound, Loader2, MonitorSmartphone, RefreshCw, ShieldCheck } from "lucide-react";
+import { Download, ExternalLink, KeyRound, Loader2, MonitorSmartphone, RefreshCw, ShieldCheck } from "lucide-react";
 
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { todayIST } from "@/lib/dates";
-import { formatSeconds } from "@/lib/workspace/links";
+import { WORKSPACE_OPEN_LINK, formatSeconds } from "@/lib/workspace/links";
 
 interface Device {
   id: string;
@@ -168,14 +168,24 @@ export default function WorkspacePage() {
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 p-4 md:p-6">
-      <div>
-        <h1 className="flex items-center gap-2 text-xl font-semibold">
-          <MonitorSmartphone className="h-5 w-5" /> {report && !lead ? "Workspace: My time" : "Workspace"}
-        </h1>
-        <p className="text-sm text-muted-foreground">
-          Time spent in the Deccan Filings Workspace app, per job and per portal.{" "}
-          {lead ? "You can see everyone's time." : "You see your own time only."}
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="flex items-center gap-2 text-xl font-semibold">
+            <MonitorSmartphone className="h-5 w-5" /> {report && !lead ? "Workspace: My time" : "Workspace"}
+          </h1>
+          <p className="text-sm text-muted-foreground">
+            Time spent in the Deccan Filings Workspace app, per job and per portal.{" "}
+            {lead ? "You can see everyone's time." : "You see your own time only."}
+          </p>
+        </div>
+        <div className="flex flex-col items-end gap-1">
+          {/* Starts the installed app, or brings it to the front; it reopens
+              your last tabs and job. Already paired PCs don't need a code. */}
+          <a href={WORKSPACE_OPEN_LINK} className={buttonVariants({ size: "sm" })}>
+            <ExternalLink className="h-4 w-4" /> Open the Workspace app
+          </a>
+          <p className="text-xs text-muted-foreground">Your tabs and job from last time reopen. No new code needed.</p>
+        </div>
       </div>
 
       {/* Pairing + devices */}
