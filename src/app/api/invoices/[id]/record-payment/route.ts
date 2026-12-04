@@ -1,67 +1,120 @@
+// POST /api/invoices/:id/record-payment   (Team Member and up)
+//   { paid_amount?, payment_method, payment_reference, payment_notes, paid_at }
+//
+// Records ONE payment received now and adds it to what was already paid
+// (lib/billing/record-payment). A second partial payment no longer
+// overwrites the first; overpaying and re-using a UTR are refused.
+// Proforma: the tax invoice is created on the first payment and kept in
+// step on later payments (never a second tax invoice).
 import { NextResponse } from 'next/server';
 import { randomBytes } from 'node:crypto';
-import { createClient } from '@/lib/supabase/server';
+import { requireRole, toErrorResponse } from '@/lib/auth/account';
+import { applyPayment } from '@/lib/billing/record-payment';
 import { getQuotationSettings } from '@/lib/quotations/settings';
 import { allocateDocumentNumber, isDuplicateNumber } from '@/lib/quotations/next-number';
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function POST(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const ctx = await requireRole('agent');
+    const supabase = ctx.supabase;
+    const user = { id: ctx.userId };
     const { id } = await params;
-    const supabase = await createClient();
-    const { data: { user }, error: authError } = await supabase.auth.getUser();
+    if (!UUID.test(id)) return NextResponse.json({ error: 'Invalid invoice id' }, { status: 400 });
 
-    if (authError || !user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
-
-    const body = await request.json();
-    const paymentMethod = body.payment_method || 'upi';
-    const paymentReference = body.payment_reference || '';
-    const paymentNotes = body.payment_notes || '';
-    const paidAt = body.paid_at || new Date().toISOString();
+    const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
+    if (!body) return NextResponse.json({ error: 'Invalid request body' }, { status: 400 });
 
     // Fetch the target invoice
     const { data: invoice, error: fetchErr } = await supabase
       .from('invoices')
       .select('*, items:invoice_items(*)')
       .eq('id', id)
+      .eq('account_id', ctx.accountId)
       .single();
 
     if (fetchErr || !invoice) {
       return NextResponse.json({ error: 'Invoice not found' }, { status: 404 });
     }
 
-    const amountPaid = Number(body.paid_amount) || invoice.total_amount;
-    const remainingBalance = Math.max(0, invoice.total_amount - amountPaid);
-    const newStatus = remainingBalance === 0 ? 'paid' : 'partially_paid';
+    const pay = applyPayment(invoice, {
+      amount: body.paid_amount,
+      method: body.payment_method,
+      reference: body.payment_reference,
+      notes: body.payment_notes,
+      paidAt: body.paid_at,
+    });
+    if (!pay.ok) return NextResponse.json({ error: pay.error, code: pay.code }, { status: pay.status });
 
-    // 1. Mark existing invoice as paid
+    const newStatus = pay.status;
+    const amountPaid = pay.paidTotal;
+    const remainingBalance = pay.balance;
+    const paymentMethod = pay.update.payment_method as string;
+    const paymentReference = (pay.update.payment_reference as string | null) ?? '';
+    const paymentNotes = pay.update.payment_notes as string;
+    const paidAt = pay.update.paid_at as string;
+
+    // 1. Add the payment to the invoice. The paid amount we read must still
+    //    be current, so two people recording at once can't lose a payment.
     const { data: updatedOriginal, error: updateErr } = await supabase
       .from('invoices')
-      .update({
-        status: newStatus,
-        paid_amount: amountPaid,
-        balance_amount: remainingBalance,
-        payment_method: paymentMethod,
-        payment_reference: paymentReference,
-        payment_notes: paymentNotes,
-        paid_at: paidAt,
-        updated_at: new Date().toISOString(),
-      })
+      .update(pay.update)
       .eq('id', id)
+      .eq('account_id', ctx.accountId)
+      .eq('paid_amount', invoice.paid_amount ?? 0)
       .select('*, items:invoice_items(*)')
-      .single();
+      .maybeSingle();
 
     if (updateErr) {
-      return NextResponse.json({ error: updateErr.message }, { status: 500 });
+      console.error('[record-payment] update error:', updateErr);
+      return NextResponse.json({ error: 'Could not record the payment' }, { status: 500 });
+    }
+    if (!updatedOriginal) {
+      return NextResponse.json(
+        { error: 'Someone else changed this invoice just now. Reload and try again.', code: 'conflict' },
+        { status: 409 },
+      );
     }
 
     // 2. If this was a Proforma Invoice, generate the corresponding official Tax Invoice (DF-TI-...)
     let taxInvoice = null;
+    // A later payment on a proforma: keep its tax invoice in step instead of
+    // issuing another one.
+    let existingTi: { id: string } | null = null;
     if (invoice.invoice_type === 'proforma') {
+      const { data: tiRows, error: tiLookupErr } = await supabase
+        .from('invoices')
+        .select('id')
+        .eq('source_invoice_id', id)
+        .eq('invoice_type', 'tax_invoice')
+        .neq('status', 'cancelled')
+        .limit(1);
+      if (!tiLookupErr && tiRows && tiRows.length > 0) existingTi = tiRows[0] as { id: string };
+    }
+    if (existingTi) {
+      const { data: syncedTi, error: syncErr } = await supabase
+        .from('invoices')
+        .update({
+          status: newStatus,
+          paid_amount: amountPaid,
+          balance_amount: remainingBalance,
+          payment_method: paymentMethod,
+          payment_reference: paymentReference || null,
+          payment_notes: paymentNotes,
+          paid_at: paidAt,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', existingTi.id)
+        .eq('account_id', ctx.accountId)
+        .select()
+        .single();
+      if (syncErr) console.error('[record-payment] tax invoice update error:', syncErr);
+      taxInvoice = syncedTi ?? null;
+    } else if (invoice.invoice_type === 'proforma') {
       const settings = await getQuotationSettings(supabase, invoice.account_id);
       const taxInvoiceNumber = await allocateDocumentNumber(supabase, invoice.account_id, 'tax_invoice', settings);
 
@@ -75,7 +128,7 @@ export async function POST(
         deal_id: invoice.deal_id,
         conversation_id: invoice.conversation_id,
         created_by_user_id: user.id,
-        status: 'paid',
+        status: newStatus,
         issue_date: new Date().toISOString().slice(0, 10),
         currency: invoice.currency,
 
@@ -204,8 +257,7 @@ export async function POST(
       proformaInvoice: updatedOriginal,
       taxInvoice: taxInvoice || updatedOriginal,
     });
-  } catch (err: any) {
-    console.error('[record-payment] error:', err);
-    return NextResponse.json({ error: err.message || 'Internal server error' }, { status: 500 });
+  } catch (err) {
+    return toErrorResponse(err);
   }
 }

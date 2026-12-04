@@ -7,7 +7,7 @@ Plan: `docs/workspace.md`. Nothing has been pushed, merged or run on production.
 | | Location | State |
 |---|---|---|
 | CRM | branch `feat/workspace-activity` (from `main` 4eedf8a), uncommitted | typecheck ✅, lint ✅ (0 errors), tests ✅ 1,082 passed, `next build` ✅ |
-| Desktop app | `C:\df-workspace` (new local git repo, no commits, **not on GitHub yet**) | typecheck ✅, lint ✅, tests ✅ 39 passed, installer built |
+| Desktop app | `deccanfilings-alt/ERP_DCF` (private; local checkout `C:\df-workspace`) | typecheck ✅, lint ✅, tests ✅ 39 passed, installer built |
 | Installer | `C:\df-workspace\release\DF-Workspace-Setup-0.1.0.exe` (122 MB) + `latest.yml` | unsigned |
 
 ## CRM changes
@@ -77,13 +77,13 @@ Plan: `docs/workspace.md`. Nothing has been pushed, merged or run on production.
 4. **The "Time logged" total on a job is visible to all members** (totals only). Per-person time follows RLS (own rows, or everyone for leads).
 5. **Not tested end to end with the CRM.** That needs migration 087 on production, or a staging database.
 6. **DSC / portal checklist (§2) not done.** It needs a real office PC with DSC (week 2, with you).
-7. **The update URL isn't served yet.** `https://crm.deccanfilings.com/workspace/updates/` has to host `latest.yml` and the installer. Confirm the path and where the files live.
+7. **Auto-update is off until code signing is decided** (Dec 2026); updates are installed by hand. When it's turned on: **the update URL isn't served yet.** `https://crm.deccanfilings.com/workspace/updates/` has to host `latest.yml` and the installer. Confirm the path and where the files live.
 8. **No code signing.** SmartScreen will warn. `INSTALL.md` has the "More info → Run anyway" step.
 9. **Local network access:** to let portals reach emSigner on `localhost`, Chromium's private-network checks are off for the whole app. Re-check after the DSC test.
 
 ## Waiting on you
 
-- [ ] **Commit:** OK to commit the CRM branch and the app repo? I'll also need you to create the private GitHub repo `deccanfilings-alt/df-workspace`, or OK me to create it.
+- [x] **Commit:** both committed; the app is on GitHub as `deccanfilings-alt/ERP_DCF`.
 - [ ] **Migration 087:** after a fresh backup (`scripts/backup-prod.ts`), your yes, then run in the SQL Editor. Then merge `feat/workspace-activity` to `main` (your yes).
 - [ ] The monitoring policy is signed before any install. Choose the 2 pilot PCs.
 - [ ] Confirm the update path.

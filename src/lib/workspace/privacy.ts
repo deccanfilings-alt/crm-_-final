@@ -5,7 +5,7 @@
  * CRM applies them again on every batch it receives, so a buggy or old
  * app version can't store more than the rules allow.
  *
- * KEEP IN SYNC with df-workspace/src/shared/privacy.ts (same code).
+ * KEEP IN SYNC with ERP_DCF/src/shared/privacy.ts (same code).
  */
 
 export type Category = "portal" | "work" | "non_work" | "other";

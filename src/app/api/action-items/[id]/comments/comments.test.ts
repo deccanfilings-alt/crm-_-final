@@ -9,6 +9,23 @@ let mockInsertedComment: any = null;
 let mockInsertedNotification: any = null;
 let mockInsertedHistory: any = null;
 
+// Task history is written with the service-role client (no insert policy for users).
+vi.mock('@/lib/flows/admin-client', () => ({
+  supabaseAdmin: vi.fn(() => ({
+    from: vi.fn((table: string) => {
+      if (table === 'action_item_events') {
+        return {
+          insert: vi.fn().mockImplementation((payload) => {
+            mockInsertedHistory = payload;
+            return Promise.resolve({ error: null });
+          }),
+        };
+      }
+      return {};
+    }),
+  })),
+}));
+
 vi.mock('@/lib/supabase/server', () => ({
   createClient: vi.fn().mockImplementation(() => ({
     auth: {
@@ -59,14 +76,6 @@ vi.mock('@/lib/supabase/server', () => ({
                 }),
               }),
             };
-          }),
-        };
-      }
-      if (table === 'action_item_history') {
-        return {
-          insert: vi.fn().mockImplementation((payload) => {
-            mockInsertedHistory = payload;
-            return Promise.resolve({ error: null });
           }),
         };
       }
@@ -156,10 +165,14 @@ describe('Task Comments API', () => {
       author_id: 'user-author-1',
       body: 'Updated trial balance attached.',
     });
-    expect(mockInsertedHistory).toMatchObject({
-      action: 'comment_added',
-      action_item_id: 'task-1',
-    });
+    expect(mockInsertedHistory).toEqual([
+      expect.objectContaining({
+        event: 'comment_added',
+        action_item_id: 'task-1',
+        account_id: 'acc-1',
+        actor_id: 'user-author-1',
+      }),
+    ]);
     // Notifies both assignee-2 and creator-3
     expect(mockInsertedNotification).toHaveLength(2);
     expect(mockInsertedNotification[0].type).toBe('task_comment');

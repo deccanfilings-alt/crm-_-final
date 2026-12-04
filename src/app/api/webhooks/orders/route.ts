@@ -5,6 +5,8 @@ import { findExistingContact, canonicalPhone } from '@/lib/contacts/dedupe';
 import { isValidBearer } from '@/lib/auth/bearer';
 import { normalizeOrderRef, taskMatchesOrderRefs } from '@/lib/orders/order-task-match';
 import { processBridgeEvent } from '@/lib/bridge/process';
+import { loadBridgeContext } from '@/lib/bridge/account';
+import { logTaskEvents } from '@/lib/tasks/events';
 
 const OPEN_TASK_STATUSES = ['todo', 'in_progress', 'review'];
 // Open order tasks are few; this cap only guards against a runaway table.
@@ -96,6 +98,20 @@ export async function POST(req: Request) {
 
     const admin = supabaseAdmin();
 
+    // Website orders belong to one CRM account: BRIDGE_ACCOUNT_ID. A
+    // different account_id in the body is refused rather than trusted.
+    const bridge = await loadBridgeContext(admin);
+    if (!bridge.ok) {
+      return NextResponse.json(
+        { ok: false, code: 'not_ready', error: bridge.error, retryable: true },
+        { status: 503 }
+      );
+    }
+    const bridgeAccountId = bridge.ctx.accountId;
+    if (providedAccountId && providedAccountId !== bridgeAccountId) {
+      return NextResponse.json({ error: 'account_id does not match this CRM' }, { status: 400 });
+    }
+
     // ----------------------------------------------------
     // CASE A: Client uploaded documents -> Auto-complete task
     // ----------------------------------------------------
@@ -110,6 +126,7 @@ export async function POST(req: Request) {
       const { data: openOrderTasks, error: fetchErr } = await admin
         .from('action_items')
         .select('id, account_id, title, description')
+        .eq('account_id', bridgeAccountId)
         .eq('source', 'order')
         .in('status', OPEN_TASK_STATUSES)
         .limit(OPEN_ORDER_TASK_SCAN_LIMIT);
@@ -132,17 +149,15 @@ export async function POST(req: Request) {
           })
           .eq('id', t.id);
 
-        await admin.from('action_item_history').insert({
-          action_item_id: t.id,
-          actor_id: null,
-          action: 'completed_automatically_by_document_upload',
-          details: {
-            order_id,
-            order_number,
-            documents: documents || null,
-            completed_at: now,
+        await logTaskEvents(admin, [
+          {
+            action_item_id: t.id,
+            account_id: t.account_id,
+            actor_id: null,
+            event: 'completed_by_document_upload',
+            to_value: `Order ${order_number ?? order_id}`,
           },
-        });
+        ]);
 
         completedIds.push(t.id);
       }
@@ -164,24 +179,8 @@ export async function POST(req: Request) {
       action === 'action_required';
 
     if (isActionRequired) {
-      // 1. Resolve Account ID
-      let accountId = providedAccountId;
-      if (!accountId) {
-        const { data: acc } = await admin
-          .from('accounts')
-          .select('id')
-          .order('created_at', { ascending: true })
-          .limit(1)
-          .single();
-        accountId = acc?.id;
-      }
-
-      if (!accountId) {
-        return NextResponse.json(
-          { error: 'No account found to associate with order' },
-          { status: 400 }
-        );
-      }
+      // 1. Account: always BRIDGE_ACCOUNT_ID (checked above).
+      const accountId = bridgeAccountId;
 
       // 2. Resolve Contact ID
       let contactId: string | null = null;
@@ -268,18 +267,15 @@ export async function POST(req: Request) {
       if (createError) throw createError;
 
       // 6. Record History
-      await admin.from('action_item_history').insert({
-        action_item_id: task.id,
-        actor_id: assigneeId,
-        action: 'created_from_order',
-        details: {
-          order_id,
-          order_number,
-          service_name,
-          reason,
-          status: 'Action Required',
+      await logTaskEvents(admin, [
+        {
+          action_item_id: task.id,
+          account_id: accountId,
+          actor_id: null,
+          event: 'created_from_order',
+          to_value: [`Order ${order_number ?? order_id}`, service_name, reason].filter(Boolean).join(' · '),
         },
-      });
+      ]);
 
       return NextResponse.json({
         success: true,

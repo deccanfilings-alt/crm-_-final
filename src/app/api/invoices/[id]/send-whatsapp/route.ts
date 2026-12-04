@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { createClient } from '@/lib/supabase/server';
+import { requireRole, toErrorResponse } from '@/lib/auth/account';
 import { getQuotationSettings } from '@/lib/quotations/settings';
 
 export async function POST(
@@ -8,12 +8,14 @@ export async function POST(
 ) {
   try {
     const { id } = await params;
-    const supabase = await createClient();
-    const { data: { user }, error: authError } = await supabase.auth.getUser();
-
-    if (authError || !user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    // Sending to a client is Team Member and up (viewers are read-only).
+    let ctx;
+    try {
+      ctx = await requireRole('agent');
+    } catch (err) {
+      return toErrorResponse(err);
     }
+    const supabase = ctx.supabase;
 
     const { data: invoice, error } = await supabase
       .from('invoices')

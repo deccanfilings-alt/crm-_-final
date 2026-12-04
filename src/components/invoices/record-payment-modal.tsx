@@ -73,10 +73,13 @@ export function RecordPaymentModal({
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Failed to record payment");
 
+      const fullyPaid = data?.proformaInvoice?.status === "paid";
       toast.success(
-        invoice.invoice_type === "proforma"
-          ? "Payment recorded! Tax Invoice generated with PAID stamp."
-          : "Payment recorded successfully!"
+        fullyPaid
+          ? invoice.invoice_type === "proforma"
+            ? "Payment recorded. Fully paid; tax invoice is up to date."
+            : "Payment recorded. Fully paid."
+          : `Payment recorded. Balance INR ${Number(data?.proformaInvoice?.balance_amount ?? 0).toLocaleString("en-IN", { minimumFractionDigits: 2 })}.`
       );
       onPaymentRecorded(data.taxInvoice);
       onOpenChange(false);
@@ -112,6 +115,22 @@ export function RecordPaymentModal({
                 INR {Number(invoice.total_amount).toLocaleString("en-IN", { minimumFractionDigits: 2 })}
               </span>
             </div>
+            {Number(invoice.paid_amount) > 0 && (
+              <>
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Already paid:</span>
+                  <span className="font-semibold text-foreground">
+                    INR {Number(invoice.paid_amount).toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Balance:</span>
+                  <span className="font-bold text-foreground">
+                    INR {Number(invoice.balance_amount ?? Number(invoice.total_amount) - Number(invoice.paid_amount)).toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+                  </span>
+                </div>
+              </>
+            )}
           </div>
 
           <div className="grid grid-cols-2 gap-3">
@@ -160,7 +179,7 @@ export function RecordPaymentModal({
           </div>
 
           <div className="space-y-1.5">
-            <Label className="text-xs">Amount Received (INR)</Label>
+            <Label className="text-xs">Amount received now (INR)</Label>
             <Input
               type="number"
               step="0.01"

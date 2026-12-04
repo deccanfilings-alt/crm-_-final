@@ -3,24 +3,28 @@ import { POST } from './route';
 
 const mockInsert = vi.fn();
 const mockHistoryInsert = vi.fn().mockResolvedValue({ data: null, error: null });
+const BRIDGE = '00000000-0000-4000-8000-0000000000aa';
 const mockUpdate = vi.fn().mockReturnValue({
   eq: vi.fn().mockResolvedValue({ data: null, error: null }),
 });
 
 let mockExistingTasks: any[] = [];
 let mockOpenTasksForDocUpload: any[] = [];
+let seenAccountFilters: string[] = [];
 
 vi.mock('@/lib/flows/admin-client', () => ({
   supabaseAdmin: vi.fn(() => ({
     from: vi.fn((table: string) => {
       if (table === 'accounts') {
+        // loadBridgeContext: select -> eq(id, BRIDGE_ACCOUNT_ID) -> maybeSingle
         return {
           select: vi.fn().mockReturnValue({
-            order: vi.fn().mockReturnValue({
-              limit: vi.fn().mockReturnValue({
-                single: vi.fn().mockResolvedValue({ data: { id: 'acc-123' }, error: null }),
+            eq: vi.fn().mockImplementation((_c: string, v: string) => ({
+              maybeSingle: vi.fn().mockResolvedValue({
+                data: v === BRIDGE ? { id: BRIDGE, owner_user_id: 'user-owner' } : null,
+                error: null,
               }),
-            }),
+            })),
           }),
         };
       }
@@ -38,37 +42,31 @@ vi.mock('@/lib/flows/admin-client', () => ({
         };
       }
       if (table === 'action_items') {
-        // Two query shapes, both ending in .limit():
-        //   doc upload:   select -> eq(source) -> in(status) -> limit
-        //   idempotency:  select -> eq(account_id) -> eq(source) -> in(status) -> limit
+        // Both queries: select -> eq(account_id) -> eq(source) -> in(status) -> limit.
+        // The doc-upload scan also selects account_id; that tells them apart.
         return {
-          select: vi.fn().mockReturnValue({
-            eq: vi.fn().mockImplementation((col: string) => {
-              if (col === 'account_id') {
-                return {
-                  eq: vi.fn().mockReturnValue({
-                    in: vi.fn().mockReturnValue({
-                      limit: vi.fn().mockImplementation(() =>
-                        Promise.resolve({ data: mockExistingTasks, error: null }),
-                      ),
-                    }),
-                  }),
-                };
-              }
+          select: vi.fn().mockImplementation((cols: string) => ({
+            eq: vi.fn().mockImplementation((col: string, val: string) => {
+              if (col === 'account_id') seenAccountFilters.push(val);
               return {
-                in: vi.fn().mockReturnValue({
-                  limit: vi.fn().mockImplementation(() =>
-                    Promise.resolve({ data: mockOpenTasksForDocUpload, error: null }),
-                  ),
+                eq: vi.fn().mockReturnValue({
+                  in: vi.fn().mockReturnValue({
+                    limit: vi.fn().mockImplementation(() =>
+                      Promise.resolve({
+                        data: cols.includes('account_id') ? mockOpenTasksForDocUpload : mockExistingTasks,
+                        error: null,
+                      }),
+                    ),
+                  }),
                 }),
               };
             }),
-          }),
+          })),
           insert: mockInsert,
           update: mockUpdate,
         };
       }
-      if (table === 'action_item_history') {
+      if (table === 'action_item_events') {
         return {
           insert: mockHistoryInsert,
         };
@@ -87,6 +85,8 @@ describe('Orders Webhook', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     process.env.WEBHOOK_SECRET = 'test-secret';
+    process.env.BRIDGE_ACCOUNT_ID = BRIDGE;
+    seenAccountFilters = [];
     mockExistingTasks = [];
     mockOpenTasksForDocUpload = [];
   });
@@ -141,17 +141,19 @@ describe('Orders Webhook', () => {
       })
     );
 
-    expect(mockHistoryInsert).toHaveBeenCalledWith(
+    expect(mockInsert).toHaveBeenCalledWith(expect.objectContaining({ account_id: BRIDGE }));
+    expect(mockHistoryInsert).toHaveBeenCalledWith([
       expect.objectContaining({
         action_item_id: 'task-order-1',
-        action: 'created_from_order',
-      })
-    );
+        account_id: BRIDGE,
+        event: 'created_from_order',
+      }),
+    ]);
   });
 
   it('completes open order tasks automatically when client uploads documents', async () => {
     mockOpenTasksForDocUpload = [
-      { id: 'task-order-1', title: 'Action Required: Order #ORD-100' },
+      { id: 'task-order-1', account_id: BRIDGE, title: 'Action Required: Order #ORD-100' },
     ];
 
     const req = new Request('http://localhost/api/webhooks/orders', {
@@ -179,12 +181,30 @@ describe('Orders Webhook', () => {
       })
     );
 
-    expect(mockHistoryInsert).toHaveBeenCalledWith(
+    expect(mockHistoryInsert).toHaveBeenCalledWith([
       expect.objectContaining({
         action_item_id: 'task-order-1',
-        action: 'completed_automatically_by_document_upload',
-      })
-    );
+        event: 'completed_by_document_upload',
+      }),
+    ]);
+    // Only the CRM's own account is searched.
+    expect(seenAccountFilters).toEqual([BRIDGE]);
+  });
+
+  it('uses BRIDGE_ACCOUNT_ID, refuses another account, and waits when it is not set', async () => {
+    const send = (body: object) =>
+      POST(new Request('http://localhost/api/webhooks/orders', {
+        method: 'POST',
+        headers: { authorization: 'Bearer test-secret' },
+        body: JSON.stringify(body),
+      }));
+    const other = await send({ order_id: 'ord-1', status: 'Action Required', account_id: 'someone-else' });
+    expect(other.status).toBe(400);
+
+    delete process.env.BRIDGE_ACCOUNT_ID;
+    const notReady = await send({ order_id: 'ord-1', status: 'Action Required' });
+    expect(notReady.status).toBe(503);
+    expect(mockInsert).not.toHaveBeenCalled();
   });
 
   it('only completes tasks for the exact order, not ones that merely contain its number', async () => {
