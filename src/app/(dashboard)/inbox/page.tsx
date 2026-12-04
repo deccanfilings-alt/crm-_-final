@@ -723,6 +723,7 @@ export default function InboxPage() {
               contact={activeContact}
               conversation={activeConversation}
               onContactUpdate={handleContactUpdate}
+              onAssignChange={handleAssignChange}
             />
           </div>
         )}
