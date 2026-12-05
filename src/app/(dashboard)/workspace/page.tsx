@@ -97,6 +97,7 @@ export default function WorkspacePage() {
   const [everyone, setEveryone] = useState<Array<{ user_id: string; name: string }>>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [denied, setDenied] = useState(false);
 
   const [devices, setDevices] = useState<Device[]>([]);
   const [pairing, setPairing] = useState<{ code: string; expires_at: string } | null>(null);
@@ -114,6 +115,12 @@ export default function WorkspacePage() {
     setError(null);
     try {
       const res = await fetch(`/api/workspace/report?${query}`);
+      // Tracked time is owner-only: everyone else just pairs and uses the app.
+      if (res.status === 403) {
+        setDenied(true);
+        setReport(null);
+        return;
+      }
       if (!res.ok) throw new Error(await errorText(res, "Could not load the report"));
       const data = (await res.json()) as Report;
       setReport(data);
@@ -203,11 +210,12 @@ export default function WorkspacePage() {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="flex items-center gap-2 text-xl font-semibold">
-            <MonitorSmartphone className="h-5 w-5" /> {report && !lead ? "Workspace: My time" : "Workspace"}
+            <MonitorSmartphone className="h-5 w-5" /> Workspace
           </h1>
           <p className="text-sm text-muted-foreground">
-            Time spent in the Deccan Filings Workspace app, per job and per portal.{" "}
-            {lead ? "You can see everyone's time." : "You see your own time only."}
+            {denied
+              ? "Download the Deccan Filings Workspace app and pair it with your PC. Tracked time is visible to the owner only."
+              : "Time spent in the Deccan Filings Workspace app, per person, per site and per job. Only owners see this."}
           </p>
         </div>
         <div className="flex flex-col items-end gap-1">
@@ -287,6 +295,8 @@ export default function WorkspacePage() {
         </section>
       </div>
 
+      {!denied && (
+      <>
       {/* Filters */}
       <div className="flex flex-wrap items-end gap-2">
         <label className="text-xs text-muted-foreground">
@@ -493,6 +503,8 @@ export default function WorkspacePage() {
           </table>
         </div>
       </section>
+      </>
+      )}
     </div>
   );
 }

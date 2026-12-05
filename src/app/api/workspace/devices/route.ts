@@ -2,10 +2,11 @@
 //      { code: "ABCD-EFGH", device_name } -> { token, device_id, user: { name } }
 //      Uses up the pairing code; the token is returned once, only its hash is kept.
 // GET  /api/workspace/devices  (signed-in user)
-//      Your own devices; Team Leader / owner see every device in the account.
+//      Your own devices; the owner sees every device in the account.
 import { NextResponse } from "next/server";
 
 import { requireRole, toErrorResponse } from "@/lib/auth/account";
+import { canSeeWorkspaceTime } from "@/lib/auth/roles";
 import { supabaseAdmin } from "@/lib/flows/admin-client";
 import { checkRateLimit, rateLimitResponse } from "@/lib/rate-limit";
 import { clientIp, workspaceDbError } from "@/lib/workspace/http";
@@ -60,13 +61,16 @@ export async function POST(request: Request) {
 export async function GET() {
   try {
     const ctx = await requireRole("viewer");
-    // RLS: own rows, or every row for admin/owner. token_hash isn't readable.
-    const { data, error } = await ctx.supabase
+    // Own devices only; owners see everyone's (last seen is tracking data).
+    // RLS says the same from migration 091. token_hash isn't readable.
+    let q = ctx.supabase
       .from("workspace_devices")
       .select("id, user_id, device_name, created_at, last_seen_at, revoked_at")
       .eq("account_id", ctx.accountId)
       .order("created_at", { ascending: false })
       .limit(500);
+    if (!canSeeWorkspaceTime(ctx.role)) q = q.eq("user_id", ctx.userId);
+    const { data, error } = await q;
     if (error) return workspaceDbError(error, "load devices");
     return NextResponse.json({ devices: data ?? [] });
   } catch (err) {

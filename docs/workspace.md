@@ -94,16 +94,16 @@ Turn events into **activity segments**:
 1. **Migration (next number, with undo file):**
    - `workspace_devices` (id, account_id, user_id, device_name, token_hash, created_at, last_seen_at, revoked_at)
    - `workspace_activity` (id uuid PK — idempotent, account_id, user_id, device_id, job_id null, domain, path null, title null, category, started_at, ended_at, active_seconds, idle_seconds, created_at). Indexes on (account_id, user_id, started_at), (job_id).
-   - RLS: a user reads own rows; admin/owner (and team leads, if roles allow) read all in the account; inserts only via the API (service role).
+   - RLS: only owners read activity rows (everyone's); Team Leaders and staff read none, not even their own (migration 091, 5 Dec 2026, sv's decision). Devices: each person reads their own; owners read all. Inserts only via the API (service role).
 2. **API:**
    - `POST /api/workspace/pair` (logged-in user) → one-time pairing code (10 min) ; `POST /api/workspace/devices` (app, with code) → device token (store hash only).
    - `POST /api/workspace/activity` (device token) → batch insert, max 500 rows, idempotent on `id`, server re-applies masking/stripping as a second safety net.
    - `GET /api/workspace/jobs` (device token) → the user's open jobs for the job picker.
    - Admin: list/revoke devices.
 3. **UI:**
-   - Job card: **"Open in Workspace"** button (deep link) + **"Time logged"** (total active minutes, by portal).
-   - **Workspace report** (admin/owner/team leads): per person per day — active time on portals, work, non-work, other, idle; per person per site (known portals named, e.g. all `*.gst.gov.in` addresses = "GST portal"; time opened in Chrome kept apart; breaks left out); per job/client totals; date filters; CSV export (per day, and per site with `view=sites`).
-   - Staff see **their own** report ("My time").
+   - Job card: **"Open in Workspace"** button (deep link) + **"Time logged"** (total active minutes, by portal; owners only).
+   - **Workspace report** (owners only): per person per day — active time on portals, work, non-work, other, idle; per person per site (known portals named, e.g. all `*.gst.gov.in` addresses = "GST portal"; time opened in Chrome kept apart; breaks left out); per job/client totals; date filters; CSV export (per day, and per site with `view=sites`).
+   - Team Leaders and staff see only the download, pairing and their own devices on the Workspace page; no tracked time.
 4. **Daily report hook:** add Workspace totals per person to the daily report when it's built.
 5. **Retention:** scheduled job deletes `workspace_activity` older than 90 days (add to the scheduler's job list; off until sv enables).
 

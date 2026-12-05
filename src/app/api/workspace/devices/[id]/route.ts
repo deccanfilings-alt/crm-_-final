@@ -1,9 +1,9 @@
 // DELETE /api/workspace/devices/:id  revoke a device (your own, or any
-// in the account for Team Leader / owner). The app has to be paired again.
+// in the account for the owner). The app has to be paired again.
 import { NextResponse } from "next/server";
 
 import { requireRole, toErrorResponse } from "@/lib/auth/account";
-import { hasMinRole } from "@/lib/auth/roles";
+import { canSeeWorkspaceTime } from "@/lib/auth/roles";
 import { supabaseAdmin } from "@/lib/flows/admin-client";
 import { UUID_RE } from "@/lib/jobs/api";
 import { workspaceDbError } from "@/lib/workspace/http";
@@ -23,8 +23,8 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
       .maybeSingle();
     if (error) return workspaceDbError(error, "load the device");
     if (!device) return NextResponse.json({ error: "Device not found" }, { status: 404 });
-    if (device.user_id !== ctx.userId && !hasMinRole(ctx.role, "admin")) {
-      return NextResponse.json({ error: "Only a Team Leader or the owner can revoke someone else's device" }, { status: 403 });
+    if (device.user_id !== ctx.userId && !canSeeWorkspaceTime(ctx.role)) {
+      return NextResponse.json({ error: "Only the owner can revoke someone else's device" }, { status: 403 });
     }
     if (device.revoked_at) return NextResponse.json({ ok: true, already: true });
 
