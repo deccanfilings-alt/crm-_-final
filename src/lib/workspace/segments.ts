@@ -5,7 +5,8 @@ import { categorize, cleanTitle, maskSensitive, type CategoryRules, DEFAULT_RULE
  * re-applies the privacy rules (the server's second safety net):
  * category comes from the server's rules, path and title only survive
  * for portal domains, both masked, and a path never keeps a query
- * string or fragment.
+ * string or fragment. Clicks are a plain count (never where or what),
+ * capped at 10 per second of the segment; missing = 0 (older apps).
  */
 
 export const MAX_BATCH = 500;
@@ -29,7 +30,11 @@ export interface ActivityRow {
   ended_at: string;
   active_seconds: number;
   idle_seconds: number;
+  /** Mouse-button presses in the portal tab during the segment. Count only. */
+  clicks: number;
 }
+
+export const MAX_CLICKS_PER_SECOND = 10;
 
 export type SegmentCheck = { ok: true; row: ActivityRow } | { ok: false; id: string | null; error: string };
 
@@ -72,6 +77,13 @@ export function checkSegment(raw: unknown, now: number, rules: CategoryRules = D
   // A little slack for rounding on the app's side.
   if (active + idle > span + 60) return fail("more seconds than the segment lasted");
 
+  let clicks = 0;
+  if (s.clicks !== undefined && s.clicks !== null) {
+    const c = int(s.clicks);
+    if (c === null) return fail("clicks must be a whole number");
+    clicks = Math.min(c, Math.max(span, 1) * MAX_CLICKS_PER_SECOND);
+  }
+
   let jobId: string | null = null;
   if (s.job_id !== undefined && s.job_id !== null && s.job_id !== "") {
     if (typeof s.job_id !== "string" || !UUID_RE.test(s.job_id)) return fail("job_id must be a UUID");
@@ -89,7 +101,7 @@ export function checkSegment(raw: unknown, now: number, rules: CategoryRules = D
     // Duration only: no site, no job.
     return {
       ok: true,
-      row: { ...base, job_id: null, domain: "break", path: null, title: null, category: "break", active_seconds: Math.min(active + idle, span), idle_seconds: 0 },
+      row: { ...base, job_id: null, domain: "break", path: null, title: null, category: "break", active_seconds: Math.min(active + idle, span), idle_seconds: 0, clicks: 0 },
     };
   }
 
@@ -109,6 +121,7 @@ export function checkSegment(raw: unknown, now: number, rules: CategoryRules = D
       category,
       active_seconds: active,
       idle_seconds: idle,
+      clicks: s.category === "external" ? 0 : clicks,
     },
   };
 }

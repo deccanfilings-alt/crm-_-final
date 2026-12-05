@@ -1,10 +1,11 @@
-// GET /api/workspace/job-time?job_id=<uuid>  (any member)
+// GET /api/workspace/job-time?job_id=<uuid>  (owner only)
 // Total Workspace time logged on one job, everyone together, and per
-// portal. Totals only: no per-person split, so staff can see it too.
+// portal. Owners only, like the rest of the tracking (403 otherwise).
 // -> { active_seconds, portal_seconds, domains: [{ domain, seconds }] }
 import { NextResponse } from "next/server";
 
 import { requireRole, toErrorResponse } from "@/lib/auth/account";
+import { canSeeWorkspaceTime } from "@/lib/auth/roles";
 import { supabaseAdmin } from "@/lib/flows/admin-client";
 import { UUID_RE } from "@/lib/jobs/api";
 import { workspaceDbError } from "@/lib/workspace/http";
@@ -15,6 +16,9 @@ const PAGE = 1000;
 export async function GET(request: Request) {
   try {
     const ctx = await requireRole("viewer");
+    if (!canSeeWorkspaceTime(ctx.role)) {
+      return NextResponse.json({ error: "Only owners can see Workspace time" }, { status: 403 });
+    }
     const jobId = new URL(request.url).searchParams.get("job_id") ?? "";
     if (!UUID_RE.test(jobId)) return NextResponse.json({ error: "Invalid job" }, { status: 400 });
 

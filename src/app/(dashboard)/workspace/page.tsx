@@ -29,6 +29,8 @@ interface Day {
   external: number;
   idle: number;
   break: number;
+  /** Mouse clicks in portal tabs (count only; 0 from older app versions). */
+  clicks?: number;
 }
 
 interface JobRow {
@@ -39,12 +41,32 @@ interface JobRow {
   job: { service_name: string; website_order_id: string; client: string | null } | null;
 }
 
+interface SiteRow {
+  user_id: string;
+  site: string;
+  category: string;
+  active: number;
+  idle: number;
+  clicks: number;
+  domains: string[];
+}
+
+const CATEGORY_LABEL: Record<string, string> = {
+  portal: "Portal",
+  work: "Work",
+  non_work: "Non-work",
+  other: "Other",
+  external: "Opened in Chrome",
+};
+
 interface Report {
   from: string;
   to: string;
   can_see_everyone: boolean;
   people: Array<{ user_id: string; name: string }>;
   days: Day[];
+  /** Absent from an older server build. */
+  sites?: SiteRow[];
   jobs: JobRow[];
   truncated: boolean;
 }
@@ -75,6 +97,7 @@ export default function WorkspacePage() {
   const [everyone, setEveryone] = useState<Array<{ user_id: string; name: string }>>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [denied, setDenied] = useState(false);
 
   const [devices, setDevices] = useState<Device[]>([]);
   const [pairing, setPairing] = useState<{ code: string; expires_at: string } | null>(null);
@@ -92,6 +115,12 @@ export default function WorkspacePage() {
     setError(null);
     try {
       const res = await fetch(`/api/workspace/report?${query}`);
+      // Tracked time is owner-only: everyone else just pairs and uses the app.
+      if (res.status === 403) {
+        setDenied(true);
+        setReport(null);
+        return;
+      }
       if (!res.ok) throw new Error(await errorText(res, "Could not load the report"));
       const data = (await res.json()) as Report;
       setReport(data);
@@ -160,7 +189,7 @@ export default function WorkspacePage() {
     everyone.find((p) => p.user_id === id)?.name ?? report?.people.find((p) => p.user_id === id)?.name ?? "Unknown";
 
   const totals = useMemo(() => {
-    const t = { active: 0, portal: 0, work: 0, non_work: 0, other: 0, idle: 0, break: 0 };
+    const t = { active: 0, portal: 0, work: 0, non_work: 0, other: 0, idle: 0, break: 0, clicks: 0 };
     for (const d of report?.days ?? []) {
       t.active += d.active;
       t.portal += d.portal;
@@ -169,6 +198,7 @@ export default function WorkspacePage() {
       t.other += d.other + d.external;
       t.idle += d.idle;
       t.break += d.break;
+      t.clicks += d.clicks ?? 0;
     }
     return t;
   }, [report]);
@@ -180,11 +210,12 @@ export default function WorkspacePage() {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="flex items-center gap-2 text-xl font-semibold">
-            <MonitorSmartphone className="h-5 w-5" /> {report && !lead ? "Workspace: My time" : "Workspace"}
+            <MonitorSmartphone className="h-5 w-5" /> Workspace
           </h1>
           <p className="text-sm text-muted-foreground">
-            Time spent in the Deccan Filings Workspace app, per job and per portal.{" "}
-            {lead ? "You can see everyone's time." : "You see your own time only."}
+            {denied
+              ? "Download the Deccan Filings Workspace app and pair it with your PC. Tracked time is visible to the owner only."
+              : "Time spent in the Deccan Filings Workspace app, per person, per site and per job. Only owners see this."}
           </p>
         </div>
         <div className="flex flex-col items-end gap-1">
@@ -264,6 +295,8 @@ export default function WorkspacePage() {
         </section>
       </div>
 
+      {!denied && (
+      <>
       {/* Filters */}
       <div className="flex flex-wrap items-end gap-2">
         <label className="text-xs text-muted-foreground">
@@ -296,6 +329,12 @@ export default function WorkspacePage() {
         >
           <Download className="h-4 w-4" /> CSV
         </a>
+        <a
+          href={`/api/workspace/report?${query}&format=csv&view=sites`}
+          className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border px-3 text-sm hover:bg-muted"
+        >
+          <Download className="h-4 w-4" /> Sites CSV
+        </a>
       </div>
 
       {error && <p role="alert" className="rounded-md border border-red-500/40 bg-red-500/10 p-3 text-sm text-red-700 dark:text-red-300">{error}</p>}
@@ -304,7 +343,7 @@ export default function WorkspacePage() {
       )}
 
       {/* Totals */}
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-8">
         {(
           [
             ["Active", totals.active],
@@ -321,6 +360,10 @@ export default function WorkspacePage() {
             <p className="text-lg font-semibold">{formatSeconds(s)}</p>
           </div>
         ))}
+        <div className="rounded-lg border border-border bg-card p-3" title="Mouse clicks in the app's website tabs (not the CRM pane). Only the number is recorded.">
+          <p className="text-xs text-muted-foreground">Clicks</p>
+          <p className="text-lg font-semibold">{totals.clicks.toLocaleString("en-IN")}</p>
+        </div>
       </div>
 
       {/* Per person per day */}
@@ -339,18 +382,19 @@ export default function WorkspacePage() {
                 <th className="px-3 py-2 text-right">Other</th>
                 <th className="px-3 py-2 text-right">Idle</th>
                 <th className="px-3 py-2 text-right">Breaks</th>
+                <th className="px-3 py-2 text-right" title="Mouse clicks in the app's website tabs (count only)">Clicks</th>
               </tr>
             </thead>
             <tbody>
               {loading && !report ? (
                 <tr>
-                  <td colSpan={9} className="px-3 py-6 text-center text-muted-foreground">
+                  <td colSpan={10} className="px-3 py-6 text-center text-muted-foreground">
                     <Loader2 className="mx-auto h-5 w-5 animate-spin" />
                   </td>
                 </tr>
               ) : (report?.days.length ?? 0) === 0 ? (
                 <tr>
-                  <td colSpan={9} className="px-3 py-6 text-center text-muted-foreground">
+                  <td colSpan={10} className="px-3 py-6 text-center text-muted-foreground">
                     No Workspace time in this range.
                   </td>
                 </tr>
@@ -366,6 +410,53 @@ export default function WorkspacePage() {
                     <td className="px-3 py-2 text-right">{formatSeconds(d.other + d.external)}</td>
                     <td className="px-3 py-2 text-right">{formatSeconds(d.idle)}</td>
                     <td className="px-3 py-2 text-right">{formatSeconds(d.break)}</td>
+                    <td className="px-3 py-2 text-right tabular-nums">{(d.clicks ?? 0).toLocaleString("en-IN")}</td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {/* Per person per site */}
+      <section className="space-y-2">
+        <h2 className="text-sm font-semibold">By site</h2>
+        <div className="overflow-x-auto rounded-xl border border-border">
+          <table className="w-full text-sm">
+            <thead className="bg-muted/50 text-left text-xs text-muted-foreground">
+              <tr>
+                {lead && <th className="px-3 py-2">Person</th>}
+                <th className="px-3 py-2">Site</th>
+                <th className="px-3 py-2">Type</th>
+                <th className="px-3 py-2 text-right">Time</th>
+                <th className="px-3 py-2 text-right">Idle</th>
+                <th className="px-3 py-2 text-right" title="Mouse clicks in the app's website tabs (count only)">Clicks</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(report?.sites?.length ?? 0) === 0 ? (
+                <tr>
+                  <td colSpan={lead ? 6 : 5} className="px-3 py-6 text-center text-muted-foreground">
+                    No site time in this range.
+                  </td>
+                </tr>
+              ) : (
+                report!.sites!.map((s) => (
+                  <tr key={`${s.user_id}-${s.site}-${s.category}`} className="border-t border-border">
+                    {lead && <td className="px-3 py-2">{nameOf(s.user_id)}</td>}
+                    <td className="px-3 py-2" title={s.domains.join(", ")}>
+                      {s.site}
+                      {s.domains.length > 0 && s.domains[0] !== s.site && (
+                        <span className="ml-1.5 text-xs text-muted-foreground">
+                          {s.domains.length === 1 ? s.domains[0] : `${s.domains.length} addresses`}
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-3 py-2 text-xs text-muted-foreground">{CATEGORY_LABEL[s.category] ?? s.category}</td>
+                    <td className="px-3 py-2 text-right font-medium">{formatSeconds(s.active)}</td>
+                    <td className="px-3 py-2 text-right">{formatSeconds(s.idle)}</td>
+                    <td className="px-3 py-2 text-right tabular-nums">{s.clicks.toLocaleString("en-IN")}</td>
                   </tr>
                 ))
               )}
@@ -412,6 +503,8 @@ export default function WorkspacePage() {
           </table>
         </div>
       </section>
+      </>
+      )}
     </div>
   );
 }

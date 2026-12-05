@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // Tiny in-memory Supabase: enough of the query builder for these routes.
 // ---------------------------------------------------------------
 type Row = Record<string, unknown>;
-const db = vi.hoisted(() => ({ tables: {} as Record<string, Row[]> }));
+const db = vi.hoisted(() => ({ tables: {} as Record<string, Row[]>, noClicksColumn: false, role: "agent" as string }));
 
 function query(table: string) {
   const filters: Array<(r: Row) => boolean> = [];
@@ -12,13 +12,16 @@ function query(table: string) {
   let payload: Row | Row[] | null = null;
   let ignoreDup = false;
   const rows = () => (db.tables[table] ??= []);
-  const run = (): { data: unknown; error: null } => {
+  const run = (): { data: unknown; error: null | { code: string; message: string } } => {
     if (op === "insert") {
       const list = (Array.isArray(payload) ? payload : [payload!]).map((r) => ({ id: crypto.randomUUID(), ...r }));
       rows().push(...list);
       return { data: list, error: null };
     }
     if (op === "upsert") {
+      if (db.noClicksColumn && (payload as Row[]).some((r) => "clicks" in r)) {
+        return { data: null, error: { code: "PGRST204", message: "Could not find the 'clicks' column" } };
+      }
       for (const r of payload as Row[]) {
         if (rows().some((x) => x.id === r.id)) {
           if (!ignoreDup) Object.assign(rows().find((x) => x.id === r.id)!, r);
@@ -38,6 +41,9 @@ function query(table: string) {
     eq: (c: string, v: unknown) => (filters.push((r) => r[c] === v), b),
     is: (c: string, v: unknown) => (filters.push((r) => (r[c] ?? null) === v), b),
     gt: (c: string, v: string) => (filters.push((r) => String(r[c]) > v), b),
+    gte: () => b,
+    lt: () => b,
+    range: () => b,
     in: (c: string, v: unknown[]) => (filters.push((r) => v.includes(r[c])), b),
     order: () => b,
     limit: () => b,
@@ -56,7 +62,7 @@ function query(table: string) {
 
 vi.mock("@/lib/flows/admin-client", () => ({ supabaseAdmin: () => ({ from: (t: string) => query(t) }) }));
 vi.mock("@/lib/auth/account", () => ({
-  requireRole: async () => ({ userId: "user-1", accountId: "acc-1", role: "agent", supabase: { from: (t: string) => query(t) } }),
+  requireRole: async () => ({ userId: "user-1", accountId: "acc-1", role: db.role, supabase: { from: (t: string) => query(t) } }),
   toErrorResponse: () => new Response("err", { status: 500 }),
 }));
 
@@ -64,6 +70,9 @@ import { POST as pair } from "./pair/route";
 import { POST as registerDevice } from "./devices/route";
 import { POST as sendActivity } from "./activity/route";
 import { GET as listJobs } from "./jobs/route";
+import { GET as report } from "./report/route";
+import { GET as jobTime } from "./job-time/route";
+import { GET as listDevices } from "./devices/route";
 import { __resetRateLimitForTests } from "@/lib/rate-limit";
 
 const JOB_MINE = "11111111-1111-4111-8111-111111111111";
@@ -71,6 +80,7 @@ const JOB_OTHER_ACCOUNT = "22222222-2222-4222-8222-222222222222";
 
 beforeEach(() => {
   __resetRateLimitForTests();
+  db.role = "agent";
   db.tables = {
     profiles: [{ user_id: "user-1", account_id: "acc-1", full_name: "Asha" }],
     jobs: [
@@ -160,6 +170,28 @@ describe("activity", () => {
     expect(db.tables.workspace_activity).toHaveLength(2);
   });
 
+  it("stores the click count", async () => {
+    const token = await pairDevice();
+    const a = segment({ clicks: 85 });
+    const out = await (await sendActivity(post("http://x", { segments: [a] }, token))).json();
+    expect(out.accepted).toEqual([a.id]);
+    expect(db.tables.workspace_activity[0].clicks).toBe(85);
+  });
+
+  it("still stores the time before migration 090 (no clicks column)", async () => {
+    db.noClicksColumn = true;
+    try {
+      const token = await pairDevice();
+      const a = segment({ clicks: 85 });
+      const out = await (await sendActivity(post("http://x", { segments: [a] }, token))).json();
+      expect(out.accepted).toEqual([a.id]);
+      expect(db.tables.workspace_activity).toHaveLength(1);
+      expect("clicks" in db.tables.workspace_activity[0]).toBe(false);
+    } finally {
+      db.noClicksColumn = false;
+    }
+  });
+
   it("refuses batches over 500", async () => {
     const token = await pairDevice();
     const res = await sendActivity(post("http://x", { segments: Array.from({ length: 501 }, () => segment()) }, token));
@@ -174,5 +206,40 @@ describe("jobs for the picker", () => {
       new Request(`http://x/api/workspace/jobs?id=${JOB_OTHER_ACCOUNT}`, { headers: { authorization: `Bearer ${token}` } }),
     );
     expect((await res.json()).jobs).toEqual([]);
+  });
+});
+
+describe("tracked time is owner-only", () => {
+  const get = (url: string) => new Request(url);
+  it("refuses the report and job time to staff and Team Leaders", async () => {
+    for (const role of ["viewer", "agent", "admin"]) {
+      db.role = role;
+      expect((await report(get("http://x/api/workspace/report"))).status).toBe(403);
+      expect((await report(get("http://x/api/workspace/report?format=csv&view=sites"))).status).toBe(403);
+      expect((await jobTime(get(`http://x/api/workspace/job-time?job_id=${JOB_MINE}`))).status).toBe(403);
+    }
+  });
+
+  it("lets the owner see everyone's time", async () => {
+    db.role = "owner";
+    db.tables.workspace_activity = [
+      { user_id: "user-2", account_id: "acc-1", job_id: JOB_MINE, domain: "services.gst.gov.in", category: "portal", started_at: "2026-12-04T05:00:00Z", active_seconds: 600, idle_seconds: 0 },
+    ];
+    const res = await report(get("http://x/api/workspace/report"));
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.sites[0]).toMatchObject({ user_id: "user-2", site: "GST portal", active: 600 });
+    expect((await jobTime(get(`http://x/api/workspace/job-time?job_id=${JOB_MINE}`))).status).toBe(200);
+  });
+
+  it("shows staff and Team Leaders only their own devices", async () => {
+    db.tables.workspace_devices = [
+      { id: "d1", user_id: "user-1", account_id: "acc-1", device_name: "Mine" },
+      { id: "d2", user_id: "user-2", account_id: "acc-1", device_name: "Theirs" },
+    ];
+    db.role = "admin";
+    expect((await (await listDevices()).json()).devices.map((d: Row) => d.id)).toEqual(["d1"]);
+    db.role = "owner";
+    expect((await (await listDevices()).json()).devices).toHaveLength(2);
   });
 });

@@ -122,3 +122,13 @@ export function canDeleteAccount(role: AccountRole): boolean {
 export function canTransferOwnership(role: AccountRole): boolean {
   return role === "owner";
 }
+
+/**
+ * Workspace tracking (time per person, per site, per job; device last-seen)
+ * is for owners only. Team Leaders and staff can pair and use the app but
+ * can't see anyone's tracked time, their own included. Migration 091 applies
+ * the same rule in RLS.
+ */
+export function canSeeWorkspaceTime(role: AccountRole): boolean {
+  return role === "owner";
+}
