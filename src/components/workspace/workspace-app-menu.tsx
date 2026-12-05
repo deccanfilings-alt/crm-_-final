@@ -5,7 +5,7 @@
 // it to the front); the app reopens your last tabs and job.
 
 import { useRouter } from "next/navigation";
-import { ChevronDown, Clock, MonitorSmartphone } from "lucide-react";
+import { ChevronDown, Clock, Download, MonitorSmartphone } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -48,8 +48,11 @@ export function WorkspaceAppMenu() {
         <DropdownMenuItem onClick={() => router.push("/workspace")} className="cursor-pointer">
           <Clock className="size-4" /> My time and pairing
         </DropdownMenuItem>
+        <DropdownMenuItem onClick={() => go("/api/workspace/installer/download")} className="cursor-pointer">
+          <Download className="size-4" /> Download the app (Windows)
+        </DropdownMenuItem>
         <div className="px-2 pb-1.5 pt-0.5 text-[11px] text-muted-foreground">
-          Nothing happens? The app isn&apos;t installed on this PC yet. Ask your Team Leader for the installer.
+          Nothing happens when you open it? The app isn&apos;t installed on this PC yet: download it above, install, then pair.
         </div>
       </DropdownMenuContent>
     </DropdownMenu>

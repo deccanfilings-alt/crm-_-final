@@ -115,6 +115,15 @@ export default function WorkspacePage() {
     void loadDevices();
   }, [loadDevices]);
 
+  // The installer staff can download (null = none uploaded yet).
+  const [installer, setInstaller] = useState<{ version: string; size: number; download_url: string } | null>(null);
+  useEffect(() => {
+    void fetch("/api/workspace/installer")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => setInstaller(j))
+      .catch(() => setInstaller(null));
+  }, []);
+
   // Countdown for the pairing code.
   useEffect(() => {
     if (!pairing) return;
@@ -185,6 +194,15 @@ export default function WorkspacePage() {
             <ExternalLink className="h-4 w-4" /> Open the Workspace app
           </a>
           <p className="text-xs text-muted-foreground">Your tabs and job from last time reopen. No new code needed.</p>
+          {installer && (
+            <a
+              href={installer.download_url}
+              className={buttonVariants({ size: "sm", variant: "outline" })}
+              title="Windows installer for this PC. Install once, then pair with a code below."
+            >
+              <Download className="h-4 w-4" /> Download the app (v{installer.version}, {Math.round(installer.size / 1048576)} MB)
+            </a>
+          )}
         </div>
       </div>
 
