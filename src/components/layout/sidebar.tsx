@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/hooks/use-auth";
 import { useTotalUnread } from "@/hooks/use-total-unread";
@@ -13,6 +13,7 @@ import {
   Bot,
   BrainCircuit,
   CheckSquare,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Clock,
@@ -64,6 +65,7 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import { SortableNavItem, type NavItem } from "./sortable-nav-item";
+import { FIXED_FIRST, buildNavGroups, canReorder } from "@/lib/nav/sidebar-groups";
 
 // Per-role chip metadata used in the sidebar's account strip + the
 // Members tab roster. Keeping this near both consumers in a single
@@ -162,7 +164,7 @@ export function Sidebar({ open = false, onClose, isCollapsed = false, onToggleCo
 
   const handleDragEnd = (event: DragEndEvent) => {
     const { active, over } = event;
-    if (over && active.id !== over.id) {
+    if (over && canReorder(String(active.id), String(over.id), pinned)) {
       reorder(String(active.id), String(over.id));
       const activeItem = customizableNavMap.get(String(active.id));
       if (activeItem) {
@@ -183,19 +185,50 @@ export function Sidebar({ open = false, onClose, isCollapsed = false, onToggleCo
     }
   };
 
-  // Reorder items according to preferences order, filtering by role permissions
-  const visibleCustomizableItems = useMemo(() => {
-    const items: NavItem[] = [];
-    for (const href of order) {
-      const item = customizableNavMap.get(href);
-      if (!item) continue;
-      if (item.href === "/team-action-items" && accountRole !== "admin" && accountRole !== "owner") {
-        continue;
-      }
-      items.push(item);
+  // Categories (lib/nav/sidebar-groups), in the person's saved order, by role.
+  const navGroups = useMemo(() => {
+    const isVisible = (href: string) => {
+      if (href === FIXED_FIRST) return true;
+      if (!customizableNavMap.has(href)) return false;
+      if (href === "/team-action-items" && accountRole !== "admin" && accountRole !== "owner") return false;
+      return true;
+    };
+    return buildNavGroups(order, pinned, isVisible);
+  }, [order, pinned, accountRole]);
+
+  // Categories the person has closed (kept per person in this browser).
+  const groupsKey = user?.id ? `wacrm_sidebar_groups_${user.id}` : null;
+  // Read once per person; afterwards the state below is the source.
+  const [stored, setStored] = useState<{ key: string | null; list: string[] }>({ key: null, list: [] });
+  const closedGroups = useMemo(() => {
+    if (stored.key === groupsKey) return stored.list;
+    if (!groupsKey || typeof window === "undefined") return [];
+    try {
+      const v = JSON.parse(localStorage.getItem(groupsKey) ?? "[]");
+      return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+    } catch {
+      return [];
     }
-    return items;
-  }, [order, accountRole]);
+  }, [stored, groupsKey]);
+  const toggleGroup = useCallback(
+    (id: string) => {
+      const next = closedGroups.includes(id) ? closedGroups.filter((g) => g !== id) : [...closedGroups, id];
+      setStored({ key: groupsKey, list: next });
+      if (groupsKey) {
+        try {
+          localStorage.setItem(groupsKey, JSON.stringify(next));
+        } catch {
+          /* private mode: not remembered */
+        }
+      }
+    },
+    [closedGroups, groupsKey],
+  );
+
+  const isItemActive = (item: NavItem) =>
+    item.activePrefixes
+      ? item.activePrefixes.some((p) => pathname === p || pathname.startsWith(`${p}/`))
+      : pathname === item.href || (item.href !== "/dashboard" && pathname.startsWith(item.href));
 
   const showAccountStrip =
     !profileLoading &&
@@ -344,7 +377,7 @@ export function Sidebar({ open = false, onClose, isCollapsed = false, onToggleCo
         {/* Main navigation */}
         <nav className="flex-1 overflow-y-auto overflow-x-hidden px-3 py-4">
           <TooltipProvider delay={0}>
-            {/* Top Fixed Anchors: Dashboard & Inbox */}
+            {/* Top: Dashboard (Inbox is first under Communication) */}
             <ul className="flex flex-col gap-1 mb-2">
               <li>
                 {isCollapsed ? (
@@ -356,74 +389,45 @@ export function Sidebar({ open = false, onClose, isCollapsed = false, onToggleCo
                   dashboardLinkContent
                 )}
               </li>
-              <li>
-                {isCollapsed ? (
-                  <Tooltip>
-                    <TooltipTrigger className="w-full">{inboxLinkContent}</TooltipTrigger>
-                    <TooltipContent side="right">
-                      <div className="flex items-center gap-1.5">
-                        <span>Inbox</span>
-                        {totalUnread > 0 && (
-                          <span className="rounded-full bg-primary/20 px-1.5 text-[10px] font-semibold text-primary">
-                            {totalUnread}
-                          </span>
-                        )}
-                      </div>
-                    </TooltipContent>
-                  </Tooltip>
-                ) : (
-                  inboxLinkContent
-                )}
-              </li>
             </ul>
 
             {/* Customization header */}
             {!isCollapsed && (
-              <div className="flex items-center justify-between px-2.5 pt-2 pb-1.5 text-[11px] font-semibold tracking-wider uppercase text-muted-foreground/60 select-none">
-                <span className="flex items-center gap-1.5">
-                  Menu
-                  {pinned.length > 0 && (
-                    <span className="text-[10px] text-amber-500 font-normal lowercase">
-                      ({pinned.length} pinned)
-                    </span>
-                  )}
-                </span>
-                <div className="flex items-center gap-1">
-                  {hasCustomization && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        resetToDefault();
-                        toast.info("Menu reset to default order");
-                      }}
-                      className="text-[10px] text-muted-foreground/70 hover:text-foreground hover:underline transition-colors capitalize font-normal px-1 py-0.5"
-                      title="Reset menu order to default"
-                    >
-                      Reset
-                    </button>
-                  )}
+              <div className="flex items-center justify-end gap-1 px-2.5 pt-1 pb-1 text-[11px] select-none">
+                {hasCustomization && (
                   <button
                     type="button"
-                    onClick={() => setIsCustomizing((prev) => !prev)}
-                    className={cn(
-                      "flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-medium transition-colors border",
-                      isCustomizing
-                        ? "bg-primary/20 text-primary border-primary/30 font-semibold"
-                        : "hover:bg-muted text-muted-foreground hover:text-foreground border-transparent"
-                    )}
-                    title={isCustomizing ? "Done customizing" : "Toggle drag handles on all items"}
+                    onClick={() => {
+                      resetToDefault();
+                      toast.info("Menu reset to default order");
+                    }}
+                    className="text-[10px] text-muted-foreground/70 hover:text-foreground hover:underline transition-colors font-normal px-1 py-0.5"
+                    title="Reset menu order to default"
                   >
-                    <SlidersHorizontal className="h-3 w-3" />
-                    <span>{isCustomizing ? "Done" : "Reorder"}</span>
+                    Reset
                   </button>
-                </div>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setIsCustomizing((prev) => !prev)}
+                  className={cn(
+                    "flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-medium transition-colors border",
+                    isCustomizing
+                      ? "bg-primary/20 text-primary border-primary/30 font-semibold"
+                      : "text-muted-foreground/70 hover:bg-muted hover:text-foreground border-transparent"
+                  )}
+                  title={isCustomizing ? "Done customizing" : "Reorder items within a category, or pin favourites"}
+                >
+                  <SlidersHorizontal className="h-3 w-3" />
+                  <span>{isCustomizing ? "Done" : "Reorder"}</span>
+                </button>
               </div>
             )}
 
             {/* Visual hint banner when customizing */}
             {!isCollapsed && isCustomizing && (
               <div className="mx-1 mb-2 px-2.5 py-1.5 rounded-lg bg-primary/10 border border-primary/20 text-[11px] text-primary flex items-center justify-between">
-                <span>Drag items to reorder, or click pin to favorite.</span>
+                <span>Drag to reorder within a category, or pin to favourite.</span>
                 <button
                   type="button"
                   onClick={() => setIsCustomizing(false)}
@@ -434,42 +438,85 @@ export function Sidebar({ open = false, onClose, isCollapsed = false, onToggleCo
               </div>
             )}
 
-            {/* Customizable & Pinnable items list */}
-            <DndContext
-              sensors={sensors}
-              collisionDetection={closestCenter}
-              onDragEnd={handleDragEnd}
-            >
-              <SortableContext
-                items={visibleCustomizableItems.map((item) => item.href)}
-                strategy={verticalListSortingStrategy}
-              >
-                <ul className="flex flex-col gap-1">
-                  {visibleCustomizableItems.map((item) => {
-                    const isActive = item.activePrefixes
-                      ? item.activePrefixes.some((p) => pathname === p || pathname.startsWith(`${p}/`))
-                      : pathname === item.href ||
-                        (item.href !== "/dashboard" && pathname.startsWith(item.href));
-                    const showUnreadDot =
-                      item.href === "/inbox" && totalUnread > 0 && !isActive;
-                    const isPinned = pinned.includes(item.href);
-
-                    return (
-                      <SortableNavItem
-                        key={item.href}
-                        item={item}
-                        isActive={isActive}
-                        isCollapsed={isCollapsed}
-                        isPinned={isPinned}
-                        isCustomizing={isCustomizing}
-                        showUnreadDot={showUnreadDot}
-                        totalUnread={totalUnread}
-                        onTogglePin={handleTogglePin}
-                      />
-                    );
-                  })}
-                </ul>
-              </SortableContext>
+            {/* Pinned, then the categories (lib/nav/sidebar-groups). */}
+            <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
+              {[
+                ...(navGroups.pinned.length > 0 ? [{ id: "pinned", label: "Pinned", hrefs: navGroups.pinned }] : []),
+                ...navGroups.groups,
+              ].map((group, gi) => {
+                const items = group.hrefs
+                  .map((h) => customizableNavMap.get(h))
+                  .filter((i): i is NavItem => !!i);
+                const hasInbox = group.hrefs.includes(FIXED_FIRST);
+                const closed = !isCollapsed && closedGroups.includes(group.id);
+                const inboxActive = hasInbox && isInboxActive;
+                // A closed category still shows the page you're on.
+                const shown = closed ? items.filter(isItemActive) : items;
+                const showInbox = hasInbox && (!closed || inboxActive);
+                return (
+                  <div key={group.id} className={cn(gi > 0 && "mt-2")}>
+                    {isCollapsed ? (
+                      gi > 0 && <div className="mx-3 mb-2 border-t border-border/70" aria-hidden />
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => toggleGroup(group.id)}
+                        aria-expanded={!closed}
+                        className="flex w-full items-center justify-between rounded-md px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/60 transition-colors hover:text-foreground select-none cursor-pointer"
+                      >
+                        <span>
+                          {group.label}
+                          {group.id === "pinned" && <span className="ml-1 font-normal normal-case text-amber-500">({items.length})</span>}
+                          {closed && hasInbox && totalUnread > 0 && !inboxActive && (
+                            <span className="ml-1.5 rounded-full bg-primary/20 px-1.5 text-[10px] font-semibold normal-case text-primary">
+                              {totalUnread > 99 ? "99+" : totalUnread}
+                            </span>
+                          )}
+                        </span>
+                        <ChevronDown className={cn("h-3.5 w-3.5 transition-transform", closed && "-rotate-90")} />
+                      </button>
+                    )}
+                    <SortableContext items={shown.map((i) => i.href)} strategy={verticalListSortingStrategy}>
+                      <ul className="flex flex-col gap-1">
+                        {showInbox && (
+                          <li>
+                            {isCollapsed ? (
+                              <Tooltip>
+                                <TooltipTrigger className="w-full">{inboxLinkContent}</TooltipTrigger>
+                                <TooltipContent side="right">
+                                  <div className="flex items-center gap-1.5">
+                                    <span>Inbox</span>
+                                    {totalUnread > 0 && (
+                                      <span className="rounded-full bg-primary/20 px-1.5 text-[10px] font-semibold text-primary">
+                                        {totalUnread}
+                                      </span>
+                                    )}
+                                  </div>
+                                </TooltipContent>
+                              </Tooltip>
+                            ) : (
+                              inboxLinkContent
+                            )}
+                          </li>
+                        )}
+                        {shown.map((item) => (
+                          <SortableNavItem
+                            key={item.href}
+                            item={item}
+                            isActive={isItemActive(item)}
+                            isCollapsed={isCollapsed}
+                            isPinned={pinned.includes(item.href)}
+                            isCustomizing={isCustomizing}
+                            showUnreadDot={false}
+                            totalUnread={totalUnread}
+                            onTogglePin={handleTogglePin}
+                          />
+                        ))}
+                      </ul>
+                    </SortableContext>
+                  </div>
+                );
+              })}
             </DndContext>
           </TooltipProvider>
 
