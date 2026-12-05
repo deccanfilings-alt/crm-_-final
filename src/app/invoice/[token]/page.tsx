@@ -63,7 +63,7 @@ export default function PublicInvoicePage({
 
   const isTaxInvoice = invoice.invoice_type === "tax_invoice";
   const isPaid = invoice.status === "paid";
-  const docTitle = isTaxInvoice ? "TAX INVOICE" : "PROFORMA INVOICE";
+  const docTitle = isTaxInvoice ? "INVOICE" : "PROFORMA INVOICE";
 
   const effectiveCompanyPhone = invoice.company_phone || settings.company_phone;
 
