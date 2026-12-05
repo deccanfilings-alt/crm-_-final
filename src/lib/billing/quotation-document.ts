@@ -261,6 +261,7 @@ export interface RenderOptions {
 
 export function renderQuotationDocumentHtml(doc: QuotationDocument, opts: RenderOptions = {}): string {
   const to = doc.to;
+  const fromAddress = [doc.from.address, doc.from.state].filter(Boolean).join(", ");
   const toAddress = [to.address, to.city, to.state, to.pincode].filter(Boolean).join(", ");
   const cols = doc.show;
 
@@ -334,10 +335,16 @@ export function renderQuotationDocumentHtml(doc: QuotationDocument, opts: Render
   .k { color: #6b7280; width: 92px; vertical-align: top; padding: 1px 8px 1px 0; }
   .r { text-align: right; } .c { text-align: center; } .mono { font-family: ui-monospace, Menlo, monospace; }
   .muted { color: #6b7280; } .small { font-size: 11px; } .strong { font-weight: 600; }
-  .head h1 { margin: 0 0 10px; font-size: 24px; letter-spacing: .08em; }
-  .meta td { padding: 1px 0; } .meta td:first-child { color: #6b7280; width: 110px; }
-  .parties { margin: 16px 0; } .parties > tbody > tr > td { width: 50%; vertical-align: top; border: 1px solid #e5e7eb; padding: 10px 12px; }
-  .label { font-size: 10.5px; font-weight: 700; letter-spacing: .08em; color: #6b7280; margin-bottom: 4px; }
+  .head td { vertical-align: top; }
+  .co { font-size: 17px; font-weight: 700; margin-bottom: 2px; }
+  .title { font-size: 24px; font-weight: 800; letter-spacing: .12em; }
+  .no { margin-top: 4px; font-size: 13px; }
+  .rule { border: 0; border-top: 2px solid #111827; margin: 14px 0; }
+  .parties { margin: 0 0 16px; } .parties > tbody > tr > td { width: 50%; vertical-align: top; border: 1px solid #e5e7eb; padding: 10px 12px; }
+  .parties .k { width: 110px; }
+  .label { font-size: 10.5px; font-weight: 700; letter-spacing: .08em; color: #6b7280; margin-bottom: 6px; }
+  .amount { margin-top: 10px; background: #111827; color: #fff; border-radius: 6px; padding: 10px 14px; display: flex; justify-content: space-between; align-items: center; }
+  .amount span { font-size: 11px; letter-spacing: .08em; opacity: .8; } .amount b { font-size: 20px; }
   .items th { background: #f3f4f6; font-size: 10.5px; text-transform: uppercase; letter-spacing: .04em; color: #374151; text-align: left; padding: 7px 8px; border-bottom: 1px solid #d1d5db; }
   .items th.r { text-align: right; } .items th.c { text-align: center; }
   .items td { padding: 8px; border-bottom: 1px solid #e5e7eb; vertical-align: top; }
@@ -350,7 +357,7 @@ export function renderQuotationDocumentHtml(doc: QuotationDocument, opts: Render
   .watermark { position: absolute; top: 280px; left: 0; right: 0; text-align: center; font-size: 96px; font-weight: 800; color: rgba(220, 38, 38, .08); transform: rotate(-20deg); pointer-events: none; }
   .bar { max-width: 820px; margin: 0 auto 16px; display: flex; justify-content: space-between; align-items: center; background: #f3f4f6; border: 1px solid #d1d5db; border-radius: 6px; padding: 10px 14px; }
   .bar button { background: #111827; color: #fff; border: 0; border-radius: 5px; padding: 7px 16px; font-weight: 600; cursor: pointer; }
-  @media print { body { padding: 0; } .bar { display: none !important; } }
+  @media print { body { padding: 0; } .bar { display: none !important; } .amount { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
   @media (max-width: 640px) { body { padding: 12px; } .parties > tbody > tr > td { display: block; width: 100%; } }
 </style>
 </head>
@@ -360,38 +367,28 @@ ${opts.printBar ? `<div class="bar"><strong>${e(docName)} ${e(doc.number)}</stro
   ${watermark ? `<div class="watermark">${watermark}</div>` : ""}
   ${paidStamp ? `<div class="paid">PAID</div>` : ""}
   <table class="head"><tr>
-    <td style="vertical-align:top">
-      <h1>${title}</h1>
-      <table class="meta" style="width:auto">
-        <tr><td>${noun} No</td><td class="strong">${e(doc.number)}${doc.revision > 0 ? ` <span style="color:#b45309">(Rev ${doc.revision})</span>` : ""}</td></tr>
-        ${doc.date ? `<tr><td>${noun} Date</td><td>${dmy(doc.date)}</td></tr>` : ""}
-        ${doc.validUntil ? `<tr><td>Valid Until</td><td>${dmy(doc.validUntil)}</td></tr>` : ""}
-        ${doc.dueDate ? `<tr><td>Due Date</td><td>${dmy(doc.dueDate)}</td></tr>` : ""}
-        ${doc.placeOfSupply ? `<tr><td>Place of Supply</td><td>${e(doc.placeOfSupply)}</td></tr>` : ""}
-      </table>
+    <td>
+      ${logo ? `<img src="${logo}" alt="" style="max-height:64px;max-width:200px;margin-bottom:8px"><br>` : ""}
+      <div class="co">${e(doc.from.name)}</div>
+      ${fromAddress ? `<div>${e(fromAddress)}</div>` : ""}
+      ${doc.from.gstin ? `<div><span class="muted">GSTIN:</span> ${e(doc.from.gstin)}</div>` : ""}
+      ${doc.from.pan ? `<div><span class="muted">PAN:</span> ${e(doc.from.pan)}</div>` : ""}
+      ${doc.from.cin ? `<div><span class="muted">CIN:</span> ${e(doc.from.cin)}</div>` : ""}
+      ${doc.from.phone ? `<div><span class="muted">Phone:</span> ${e(doc.from.phone)}</div>` : ""}
+      ${doc.from.email ? `<div><span class="muted">Email:</span> ${e(doc.from.email)}</div>` : ""}
     </td>
-    <td style="vertical-align:top;text-align:right">${logo ? `<img src="${logo}" alt="" style="max-height:70px;max-width:200px">` : ""}</td>
+    <td class="r" style="width:280px">
+      <div class="title">${title}</div>
+      <div class="no">No. <span class="strong">${e(doc.number)}</span>${doc.revision > 0 ? ` <span style="color:#b45309">(Rev ${doc.revision})</span>` : ""}</div>
+    </td>
   </tr></table>
-
-  ${doc.subject ? `<div style="margin-top:10px"><span class="muted">Subject:</span> <span class="strong">${e(doc.subject)}</span></div>` : ""}
+  <hr class="rule">
 
   <table class="parties"><tr>
     <td>
-      <div class="label">ISSUED BY</div>
-      <div class="strong" style="font-size:13.5px">${e(doc.from.name)}</div>
-      <table>${partyRows([
-        ["Address", [doc.from.address, doc.from.state].filter(Boolean).join(", ")],
-        ["Phone", doc.from.phone],
-        ["Email", doc.from.email],
-        ["GSTIN", doc.from.gstin],
-        ["PAN", doc.from.pan],
-        ["CIN", doc.from.cin],
-      ])}</table>
-    </td>
-    <td>
       <div class="label">BILLED TO</div>
-      <div class="strong" style="font-size:13.5px">${e(to.name)}</div>
       <table>${partyRows([
+        ["Name", to.name],
         ["Attn", to.contact_name],
         ["Address", toAddress],
         ["Phone", to.phone],
@@ -400,6 +397,17 @@ ${opts.printBar ? `<div class="bar"><strong>${e(docName)} ${e(doc.number)}</stro
         ["PAN", to.pan],
         ["CIN", to.cin],
       ])}</table>
+    </td>
+    <td>
+      <div class="label">${noun.toUpperCase()} DETAILS</div>
+      <table>${partyRows([
+        [`${noun} Date`, dmy(doc.date)],
+        ["Valid Until", dmy(doc.validUntil)],
+        ["Due Date", dmy(doc.dueDate)],
+        ["Place of Supply", doc.placeOfSupply],
+        ["Subject", doc.subject],
+      ])}</table>
+      <div class="amount"><span>GRAND TOTAL</span><b>₹${money(t.grand)}</b></div>
     </td>
   </tr></table>
 
