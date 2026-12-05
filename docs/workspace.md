@@ -102,7 +102,7 @@ Turn events into **activity segments**:
    - Admin: list/revoke devices.
 3. **UI:**
    - Job card: **"Open in Workspace"** button (deep link) + **"Time logged"** (total active minutes, by portal).
-   - **Workspace report** (admin/owner/team leads): per person per day — active time on portals, work, non-work, other, idle; per job/client totals; date filters; CSV export.
+   - **Workspace report** (admin/owner/team leads): per person per day — active time on portals, work, non-work, other, idle; per person per site (known portals named, e.g. all `*.gst.gov.in` addresses = "GST portal"; time opened in Chrome kept apart; breaks left out); per job/client totals; date filters; CSV export (per day, and per site with `view=sites`).
    - Staff see **their own** report ("My time").
 4. **Daily report hook:** add Workspace totals per person to the daily report when it's built.
 5. **Retention:** scheduled job deletes `workspace_activity` older than 90 days (add to the scheduler's job list; off until sv enables).

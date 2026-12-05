@@ -41,12 +41,32 @@ interface JobRow {
   job: { service_name: string; website_order_id: string; client: string | null } | null;
 }
 
+interface SiteRow {
+  user_id: string;
+  site: string;
+  category: string;
+  active: number;
+  idle: number;
+  clicks: number;
+  domains: string[];
+}
+
+const CATEGORY_LABEL: Record<string, string> = {
+  portal: "Portal",
+  work: "Work",
+  non_work: "Non-work",
+  other: "Other",
+  external: "Opened in Chrome",
+};
+
 interface Report {
   from: string;
   to: string;
   can_see_everyone: boolean;
   people: Array<{ user_id: string; name: string }>;
   days: Day[];
+  /** Absent from an older server build. */
+  sites?: SiteRow[];
   jobs: JobRow[];
   truncated: boolean;
 }
@@ -299,6 +319,12 @@ export default function WorkspacePage() {
         >
           <Download className="h-4 w-4" /> CSV
         </a>
+        <a
+          href={`/api/workspace/report?${query}&format=csv&view=sites`}
+          className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border px-3 text-sm hover:bg-muted"
+        >
+          <Download className="h-4 w-4" /> Sites CSV
+        </a>
       </div>
 
       {error && <p role="alert" className="rounded-md border border-red-500/40 bg-red-500/10 p-3 text-sm text-red-700 dark:text-red-300">{error}</p>}
@@ -375,6 +401,52 @@ export default function WorkspacePage() {
                     <td className="px-3 py-2 text-right">{formatSeconds(d.idle)}</td>
                     <td className="px-3 py-2 text-right">{formatSeconds(d.break)}</td>
                     <td className="px-3 py-2 text-right tabular-nums">{(d.clicks ?? 0).toLocaleString("en-IN")}</td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {/* Per person per site */}
+      <section className="space-y-2">
+        <h2 className="text-sm font-semibold">By site</h2>
+        <div className="overflow-x-auto rounded-xl border border-border">
+          <table className="w-full text-sm">
+            <thead className="bg-muted/50 text-left text-xs text-muted-foreground">
+              <tr>
+                {lead && <th className="px-3 py-2">Person</th>}
+                <th className="px-3 py-2">Site</th>
+                <th className="px-3 py-2">Type</th>
+                <th className="px-3 py-2 text-right">Time</th>
+                <th className="px-3 py-2 text-right">Idle</th>
+                <th className="px-3 py-2 text-right" title="Mouse clicks in the app's website tabs (count only)">Clicks</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(report?.sites?.length ?? 0) === 0 ? (
+                <tr>
+                  <td colSpan={lead ? 6 : 5} className="px-3 py-6 text-center text-muted-foreground">
+                    No site time in this range.
+                  </td>
+                </tr>
+              ) : (
+                report!.sites!.map((s) => (
+                  <tr key={`${s.user_id}-${s.site}-${s.category}`} className="border-t border-border">
+                    {lead && <td className="px-3 py-2">{nameOf(s.user_id)}</td>}
+                    <td className="px-3 py-2" title={s.domains.join(", ")}>
+                      {s.site}
+                      {s.domains.length > 0 && s.domains[0] !== s.site && (
+                        <span className="ml-1.5 text-xs text-muted-foreground">
+                          {s.domains.length === 1 ? s.domains[0] : `${s.domains.length} addresses`}
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-3 py-2 text-xs text-muted-foreground">{CATEGORY_LABEL[s.category] ?? s.category}</td>
+                    <td className="px-3 py-2 text-right font-medium">{formatSeconds(s.active)}</td>
+                    <td className="px-3 py-2 text-right">{formatSeconds(s.idle)}</td>
+                    <td className="px-3 py-2 text-right tabular-nums">{s.clicks.toLocaleString("en-IN")}</td>
                   </tr>
                 ))
               )}

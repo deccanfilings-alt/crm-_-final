@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { jobTotals, personDays, personDaysCsv, type ReportRow } from "./report";
+import { jobTotals, personDays, personDaysCsv, siteName, siteTotals, siteTotalsCsv, type ReportRow } from "./report";
 import { normalizePairingCode, newPairingCode, newDeviceToken } from "./tokens";
 
 const row = (over: Partial<ReportRow>): ReportRow => ({
@@ -65,6 +65,42 @@ describe("personDaysCsv", () => {
     const lines = personDaysCsv(days, { u1: "Ravi" }).split("\n");
     expect(lines[0].endsWith(",clicks")).toBe(true);
     expect(lines[1].endsWith(",42")).toBe(true);
+  });
+});
+
+describe("siteTotals", () => {
+  it("names known portals and leaves other domains as they are", () => {
+    expect(siteName("services.gst.gov.in")).toBe("GST portal");
+    expect(siteName("payment.gst.gov.in")).toBe("GST portal");
+    expect(siteName("eportal.incometax.gov.in")).toBe("Income Tax portal");
+    expect(siteName("www.example.com")).toBe("example.com");
+    expect(siteName("notgst.gov.in")).toBe("notgst.gov.in");
+  });
+
+  it("adds up time per person per site, leaving out breaks", () => {
+    const t = siteTotals([
+      row({ active_seconds: 600, clicks: 20 }),
+      row({ domain: "payment.gst.gov.in", active_seconds: 300, idle_seconds: 60, clicks: 5 }),
+      row({ domain: "eportal.incometax.gov.in", active_seconds: 1200 }),
+      row({ category: "external", active_seconds: 100 }),
+      row({ category: "break", domain: "break", active_seconds: 900 }),
+      row({ user_id: "u2", active_seconds: 50 }),
+    ]);
+    const u1 = t.filter((x) => x.user_id === "u1");
+    expect(u1.map((x) => [x.site, x.category, x.active])).toEqual([
+      ["Income Tax portal", "portal", 1200],
+      ["GST portal", "portal", 900],
+      ["GST portal", "external", 100],
+    ]);
+    expect(u1[1]).toMatchObject({ idle: 60, clicks: 25, domains: ["payment.gst.gov.in", "services.gst.gov.in"] });
+    expect(t.find((x) => x.user_id === "u2")?.active).toBe(50);
+    expect(t.some((x) => x.category === "break")).toBe(false);
+  });
+
+  it("writes a CSV row per person per site", () => {
+    const lines = siteTotalsCsv(siteTotals([row({ active_seconds: 90, clicks: 3 })]), { u1: "Ravi" }).split("\n");
+    expect(lines[0]).toBe("person,site,category,active_min,idle_min,clicks,domains");
+    expect(lines[1]).toBe("Ravi,GST portal,portal,1.5,0.0,3,services.gst.gov.in");
   });
 });
 

@@ -2,9 +2,10 @@
 //     ?from=YYYY-MM-DD&to=YYYY-MM-DD   India dates, up to 93 days (default: last 7)
 //     ?user_id=<uuid>                  one person (Team Leader / owner only)
 //     ?format=csv                      per person per day as CSV
+//     ?format=csv&view=sites           per person per site as CSV
 // Staff get their own time only; Team Leader / owner get everyone's
 // (RLS on workspace_activity enforces the same).
-// -> { from, to, people: [{ user_id, name }], days: PersonDay[], jobs: JobTotal[] (with labels), truncated }
+// -> { from, to, people: [{ user_id, name }], days: PersonDay[], sites: SiteTotal[], jobs: JobTotal[] (with labels), truncated }
 import { NextResponse } from "next/server";
 
 import { requireRole, toErrorResponse } from "@/lib/auth/account";
@@ -12,7 +13,7 @@ import { hasMinRole } from "@/lib/auth/roles";
 import { todayIST } from "@/lib/dates";
 import { DATE_RE, UUID_RE } from "@/lib/jobs/api";
 import { workspaceDbError } from "@/lib/workspace/http";
-import { jobTotals, personDays, personDaysCsv, type ReportRow } from "@/lib/workspace/report";
+import { jobTotals, personDays, personDaysCsv, siteTotals, siteTotalsCsv, type ReportRow } from "@/lib/workspace/report";
 
 const MAX_DAYS = 93;
 const PAGE = 1000;
@@ -88,10 +89,11 @@ export async function GET(request: Request) {
 
     const days = personDays(rows);
     if (url.searchParams.get("format") === "csv") {
-      return new NextResponse(personDaysCsv(days, names), {
+      const bySite = url.searchParams.get("view") === "sites";
+      return new NextResponse(bySite ? siteTotalsCsv(siteTotals(rows), names) : personDaysCsv(days, names), {
         headers: {
           "Content-Type": "text/csv; charset=utf-8",
-          "Content-Disposition": `attachment; filename="workspace-${from}-to-${to}.csv"`,
+          "Content-Disposition": `attachment; filename="workspace-${bySite ? "sites-" : ""}${from}-to-${to}.csv"`,
           "Cache-Control": "no-store",
         },
       });
@@ -122,6 +124,7 @@ export async function GET(request: Request) {
       can_see_everyone: lead,
       people,
       days,
+      sites: siteTotals(rows).slice(0, 1000),
       jobs: totals.map((t) => ({ ...t, job: labels[t.job_id] ?? null })),
       truncated,
     });

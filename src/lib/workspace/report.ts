@@ -100,6 +100,71 @@ export function jobTotals(rows: ReportRow[]): JobTotal[] {
     .sort((a, b) => b.active - a.active);
 }
 
+/** Friendly names for known sites; a domain matches itself or any subdomain. */
+const SITE_NAMES: ReadonlyArray<readonly [string, string]> = [
+  ["gst.gov.in", "GST portal"],
+  ["incometax.gov.in", "Income Tax portal"],
+  ["mca.gov.in", "MCA portal"],
+  ["tdscpc.gov.in", "TRACES"],
+  ["tin-nsdl.com", "NSDL (TIN)"],
+  ["protean-tinpan.com", "Protean (TIN / PAN)"],
+  ["epfindia.gov.in", "EPFO portal"],
+  ["esic.gov.in", "ESIC portal"],
+  ["udyamregistration.gov.in", "Udyam portal"],
+  ["fssai.gov.in", "FSSAI portal"],
+  ["ipindia.gov.in", "IP India portal"],
+  ["dgft.gov.in", "DGFT portal"],
+  ["drive.google.com", "Google Drive"],
+  ["docs.google.com", "Google Docs"],
+  ["mail.google.com", "Gmail"],
+  ["web.whatsapp.com", "WhatsApp Web"],
+];
+
+/** "services.gst.gov.in" -> "GST portal"; unknown domains stay as they are. */
+export function siteName(domain: string): string {
+  const d = domain.toLowerCase();
+  for (const [suffix, name] of SITE_NAMES) {
+    if (d === suffix || d.endsWith(`.${suffix}`)) return name;
+  }
+  return d.replace(/^www\./, "");
+}
+
+export interface SiteTotal {
+  user_id: string;
+  site: string;
+  category: string;
+  /** Active seconds on the site. */
+  active: number;
+  idle: number;
+  clicks: number;
+  /** Domains folded into this site, A-Z. */
+  domains: string[];
+}
+
+/** Time per person per site (breaks left out), largest first within each person. */
+export function siteTotals(rows: ReportRow[]): SiteTotal[] {
+  const map = new Map<string, SiteTotal & { set: Set<string> }>();
+  for (const r of rows) {
+    if (r.category === "break") continue;
+    const site = siteName(r.domain);
+    // "Opened in Chrome" time stays apart from time in the app.
+    const key = `${r.user_id}|${site}|${r.category}`;
+    let t = map.get(key);
+    if (!t) {
+      t = { user_id: r.user_id, site, category: r.category, active: 0, idle: 0, clicks: 0, domains: [], set: new Set() };
+      map.set(key, t);
+    }
+    t.active += r.active_seconds;
+    t.idle += r.idle_seconds;
+    t.clicks += Number(r.clicks) || 0;
+    t.set.add(r.domain);
+  }
+  return [...map.values()]
+    .map(({ set, ...t }) => ({ ...t, domains: [...set].sort() }))
+    .filter((t) => t.active > 0 || t.idle > 0)
+    .sort((a, b) => (a.user_id === b.user_id ? b.active - a.active : a.user_id.localeCompare(b.user_id)));
+}
+
 const minutes = (s: number) => (s / 60).toFixed(1);
 
 function csvCell(v: string): string {
@@ -124,6 +189,16 @@ export function personDaysCsv(days: PersonDay[], names: Record<string, string>):
       minutes(d.break),
       String(d.clicks),
     ]
+      .map(csvCell)
+      .join(","),
+  );
+  return [head.join(","), ...lines].join("\n") + "\n";
+}
+
+export function siteTotalsCsv(sites: SiteTotal[], names: Record<string, string>): string {
+  const head = ["person", "site", "category", "active_min", "idle_min", "clicks", "domains"];
+  const lines = sites.map((s) =>
+    [names[s.user_id] ?? s.user_id, s.site, s.category, minutes(s.active), minutes(s.idle), String(s.clicks), s.domains.join(" ")]
       .map(csvCell)
       .join(","),
   );
