@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { invoiceWhatsAppMessage } from '@/lib/billing/invoice-whatsapp';
 import { requireRole, toErrorResponse } from '@/lib/auth/account';
 import { getQuotationSettings } from '@/lib/quotations/settings';
 
@@ -31,36 +32,7 @@ export async function POST(
     const protocol = host.includes('localhost') ? 'http' : 'https';
     const invoiceUrl = `${protocol}://${host}/invoice/${invoice.public_token}`;
 
-    const isPaid = invoice.status === 'paid';
-    const isTaxInvoice = invoice.invoice_type === 'tax_invoice';
-
-    const message = isPaid || isTaxInvoice
-      ? `*TAX INVOICE & PAYMENT RECEIPT*
-
-Hello ${invoice.client_name},
-
-Thank you for your payment! Here is your official Tax Invoice and Payment Receipt (${invoice.invoice_number}) for ${invoice.title}.
-
-Total Paid: INR ${Number(invoice.paid_amount || invoice.total_amount).toLocaleString('en-IN')}
-Balance Due: INR 0.00
-
-View & Download Tax Invoice:
-${invoiceUrl}
-
-Thank you for choosing ${invoice.company_name || 'Deccan Filings'}!`
-      : `*PROFORMA INVOICE*
-
-Hello ${invoice.client_name},
-
-Here is your Proforma Invoice (${invoice.invoice_number}) for ${invoice.title}.
-
-Amount Payable: INR ${Number(invoice.total_amount).toLocaleString('en-IN')}
-
-You can view bank details and pay instantly via UPI QR Code here:
-${invoiceUrl}
-
-Regards,
-${invoice.company_name || 'Deccan Filings'}`;
+    const message = invoiceWhatsAppMessage(invoice, invoiceUrl);
 
     // Mark sent_at
     await supabase

@@ -136,13 +136,13 @@ describe('2-Stage Invoicing System', () => {
 
     const html = renderInvoiceHtml(taxInvoice, mockSettings);
 
-    expect(html).toContain('TAX INVOICE');
+    expect(html).toContain('<h1>INVOICE</h1>');
     expect(html).toContain('DF-TI-1001');
     expect(html).toContain('PAID');
     expect(html).toContain('UTR428910293812');
     expect(html).toContain('Payment received:');
     expect(html).toContain('Remaining Amount');
-    expect(html).toContain('₹ 0.00');
+    expect(html).toContain('INR 0.00');
     expect(html).toContain('Certified that the particulars given above are true and correct');
   });
 });

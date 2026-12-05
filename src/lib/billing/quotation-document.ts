@@ -247,118 +247,140 @@ const dmy = (d: string | null) => (d ? d.slice(0, 10).split("-").reverse().join(
 const safeUrl = (u: string | null | undefined) => (u && /^https?:\/\//i.test(u) ? e(u) : null);
 const nl2br = (s: string) => e(s).replace(/\n/g, "<br>");
 
-function partyRows(rows: Array<[string, string | null | undefined]>): string {
-  return rows
-    .filter(([, v]) => v)
-    .map(([k, v]) => `<tr><td class="k">${e(k)}</td><td>${e(v)}</td></tr>`)
-    .join("");
-}
-
 export interface RenderOptions {
   /** Show the "Print / Save PDF" bar (stand-alone page). */
   printBar?: boolean;
 }
 
 export function renderQuotationDocumentHtml(doc: QuotationDocument, opts: RenderOptions = {}): string {
+  // Layout follows the office invoice format (INV24726-27): centred title;
+  // number/dates left, logo right; ISSUED BY | BILLED TO; black-header item
+  // table; UPI QR + bank details | totals box with the amount in words;
+  // company name, stamp and signature at the foot.
   const to = doc.to;
-  const fromAddress = [doc.from.address, doc.from.state].filter(Boolean).join(", ");
-  const toAddress = [to.address, to.city, to.state, to.pincode].filter(Boolean).join(", ");
+  const from = doc.from;
   const cols = doc.show;
+  const inr = (v: number) => `INR ${money(v)}`;
+  const isQuote = doc.kind === "quotation";
+  const noun = isQuote ? "Quotation" : "Invoice";
+  // Office format: tax invoices are titled plain "INVOICE".
+  const title = doc.kind === "tax_invoice" ? "INVOICE" : doc.kind === "proforma" ? "PROFORMA INVOICE" : "QUOTATION";
+  const docName = doc.kind === "tax_invoice" ? "Invoice" : doc.kind === "proforma" ? "Proforma Invoice" : "Quotation";
 
   const head = [
-    `<th class="c" style="width:28px">#</th>`,
-    `<th>Particulars</th>`,
+    `<th class="c" style="width:34px">#</th>`,
+    `<th>Service Name</th>`,
+    `<th>Description</th>`,
     cols.sac ? `<th style="width:70px">SAC</th>` : "",
     cols.qty ? `<th class="r" style="width:44px">Qty</th>` : "",
-    `<th class="r" style="width:90px">${cols.qty ? "Rate" : "Amount"}</th>`,
-    cols.discount ? `<th class="r" style="width:80px">Discount</th>` : "",
-    doc.taxed ? `<th class="r" style="width:60px">GST</th>` : "",
-    `<th class="r" style="width:100px">Sub Total</th>`,
+    `<th style="width:110px">${cols.qty ? "Rate" : "Amount"} ( INR )</th>`,
+    cols.discount ? `<th class="r" style="width:90px">Discount</th>` : "",
+    doc.taxed ? `<th class="c" style="width:70px">Tax<br>Percent</th>` : "",
+    `<th class="r" style="width:120px">Sub Total ( INR )</th>`,
   ].join("");
 
   const body = doc.items
     .map(
       (it, i) => `<tr>
-      <td class="c muted">${i + 1}</td>
-      <td><div class="strong">${e(it.title)}</div>${it.service ? `<div class="small muted">${e(it.service)}</div>` : ""}${
-        it.description ? `<div class="small">${nl2br(it.description)}</div>` : ""
-      }</td>
-      ${cols.sac ? `<td class="mono small">${e(it.sac ?? "")}</td>` : ""}
+      <td class="c">${i + 1}</td>
+      <td class="strong">${e(it.title)}${it.service && it.service !== it.title ? `<div class="small muted" style="font-weight:400">${e(it.service)}</div>` : ""}</td>
+      <td>${it.description ? nl2br(it.description) : ""}</td>
+      ${cols.sac ? `<td class="small">${e(it.sac ?? "")}</td>` : ""}
       ${cols.qty ? `<td class="r">${it.qty}</td>` : ""}
-      <td class="r">${money(it.rate)}</td>
-      ${cols.discount ? `<td class="r">${it.discount ? `${money(it.discount)}${it.discountLabel ? `<div class="small muted">(${e(it.discountLabel)})</div>` : ""}` : "—"}</td>` : ""}
-      ${doc.taxed ? `<td class="r">${it.gstRate}%</td>` : ""}
-      <td class="r strong">${money(doc.taxed ? it.taxable : it.lineTotal)}</td>
+      <td>${inr(it.rate)}</td>
+      ${cols.discount ? `<td class="r">${it.discount ? `${inr(it.discount)}${it.discountLabel ? `<div class="small muted">(${e(it.discountLabel)})</div>` : ""}` : "—"}</td>` : ""}
+      ${doc.taxed ? `<td class="c">${it.gstRate} %</td>` : ""}
+      <td class="r strong">${inr(doc.taxed ? it.taxable : it.lineTotal)}</td>
     </tr>`,
     )
     .join("");
 
   const t = doc.totals;
+  const row = (k: string, v: string, cls = "") => `<tr${cls ? ` class="${cls}"` : ""}><td>${e(k)} :</td><td class="r strong">${v}</td></tr>`;
+  const showBalance = !isQuote && doc.status !== "cancelled";
   const totalRows = [
-    `<tr><td>Net Total</td><td class="r">${money(t.net)}</td></tr>`,
-    doc.taxed && t.igst ? `<tr><td>IGST</td><td class="r">${money(t.igst)}</td></tr>` : "",
-    doc.taxed && !t.igst ? `<tr><td>CGST</td><td class="r">${money(t.cgst)}</td></tr><tr><td>SGST</td><td class="r">${money(t.sgst)}</td></tr>` : "",
-    ...t.ledgers.map((l) => `<tr><td>${e(l.name)}</td><td class="r">${money(l.amount)}</td></tr>`),
-    t.docDiscount ? `<tr><td>Discount</td><td class="r">-${money(t.docDiscount)}</td></tr>` : "",
-    t.roundOff ? `<tr><td>Round Off</td><td class="r">${t.roundOff > 0 ? "+" : ""}${money(t.roundOff)}</td></tr>` : "",
-    `<tr class="grand"><td>Grand Total</td><td class="r">₹ ${money(t.grand)}</td></tr>`,
-    doc.kind !== "quotation" && doc.paid > 0 ? `<tr><td>Paid</td><td class="r">${money(doc.paid)}</td></tr>` : "",
-    doc.kind !== "quotation" && doc.status !== "cancelled"
-      ? `<tr><td class="strong">Remaining Amount</td><td class="r strong">₹ ${money(doc.balance)}</td></tr>`
-      : "",
+    row("Net Total", inr(t.net)),
+    doc.taxed && t.igst ? row("IGST", inr(t.igst)) : "",
+    doc.taxed && !t.igst ? row("CGST", inr(t.cgst)) + row("SGST", inr(t.sgst)) : "",
+    ...t.ledgers.map((l) => row(l.name, inr(l.amount))),
+    row("Discount", inr(t.docDiscount)),
+    row("Round Off", `${t.roundOff > 0 ? "+" : ""}${inr(t.roundOff)}`),
+    row("Grand Total", inr(t.grand), "grand"),
+    !isQuote && doc.paid > 0 ? row("Paid", inr(doc.paid), "sep") : "",
+    showBalance ? row("Remaining Amount", inr(doc.balance), doc.paid > 0 ? "" : "sep") : "",
   ].join("");
 
   const bank = doc.bank;
-  const hasBank = bank.accountNo || bank.upiId;
+  const hasBank = bank.name || bank.accountNo || bank.ifsc || bank.upiId;
   const qr = safeUrl(doc.upiQrUrl);
-  const logo = safeUrl(doc.from.logo_url);
+  const logo = safeUrl(from.logo_url);
   const stamp = safeUrl(doc.stampUrl);
   const signature = safeUrl(doc.signatureUrl);
   const watermark = doc.status === "cancelled" ? "CANCELLED" : doc.status === "draft" ? "DRAFT" : null;
-  const title = doc.kind === "tax_invoice" ? "TAX INVOICE" : doc.kind === "proforma" ? "PROFORMA INVOICE" : "QUOTATION";
-  const noun = doc.kind === "quotation" ? "Quotation" : "Invoice";
-  const docName = doc.kind === "tax_invoice" ? "Tax Invoice" : doc.kind === "proforma" ? "Proforma Invoice" : "Quotation";
-  const paidStamp = doc.kind !== "quotation" && doc.status === "paid";
+  const paidStamp = !isQuote && doc.status === "paid";
+  const toAddress = [to.address, to.city, to.state, to.pincode].filter(Boolean).join(", ");
+  const fromAddress = [from.address, from.state].filter(Boolean).join(", ");
+
+  const meta = [
+    [`${noun} No.`, `${e(doc.number)}${doc.revision > 0 ? ` <span style="color:#b45309">(Rev ${doc.revision})</span>` : ""}`],
+    [`${noun} Date`, dmy(doc.date)],
+    ["Valid Until", dmy(doc.validUntil)],
+    ["Due Date", dmy(doc.dueDate)],
+    ["Place of Supply", e(doc.placeOfSupply ?? "")],
+  ]
+    .filter(([, v]) => v)
+    .map(([k, v]) => `<tr><td class="mk">${e(k)}</td><td>${v}</td></tr>`)
+    .join("");
+
+  const party = (rows: Array<[string, string | null | undefined]>) =>
+    rows
+      .filter(([, v]) => v)
+      .map(([k, v]) => `<tr><td class="pk">${e(k)}</td><td>${e(v)}</td></tr>`)
+      .join("");
 
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${e(docName)} ${e(doc.number)} - ${e(doc.from.name)}</title>
+<title>${e(docName)} ${e(doc.number)} - ${e(from.name)}</title>
 <style>
   @page { size: A4 portrait; margin: 12mm; }
   * { box-sizing: border-box; }
-  body { font-family: Arial, "Segoe UI", Roboto, sans-serif; color: #111827; background: #fff; margin: 0; padding: 24px; font-size: 12.5px; line-height: 1.45; }
+  body { font-family: Inter, "Segoe UI", Roboto, Arial, sans-serif; color: #1f2937; background: #fff; margin: 0; padding: 24px; font-size: 12.5px; line-height: 1.5; }
   .page { max-width: 820px; margin: 0 auto; position: relative; }
   table { width: 100%; border-collapse: collapse; }
-  .k { color: #6b7280; width: 92px; vertical-align: top; padding: 1px 8px 1px 0; }
-  .r { text-align: right; } .c { text-align: center; } .mono { font-family: ui-monospace, Menlo, monospace; }
+  .r { text-align: right; } .c { text-align: center; }
   .muted { color: #6b7280; } .small { font-size: 11px; } .strong { font-weight: 600; }
-  .head td { vertical-align: top; }
-  .co { font-size: 17px; font-weight: 700; margin-bottom: 2px; }
-  .title { font-size: 24px; font-weight: 800; letter-spacing: .12em; }
-  .no { margin-top: 4px; font-size: 13px; }
-  .rule { border: 0; border-top: 2px solid #111827; margin: 14px 0; }
-  .parties { margin: 0 0 16px; } .parties > tbody > tr > td { width: 50%; vertical-align: top; border: 1px solid #e5e7eb; padding: 10px 12px; }
-  .parties .k { width: 110px; }
-  .label { font-size: 10.5px; font-weight: 700; letter-spacing: .08em; color: #6b7280; margin-bottom: 6px; }
-  .amount { margin-top: 10px; background: #111827; color: #fff; border-radius: 6px; padding: 10px 14px; display: flex; justify-content: space-between; align-items: center; }
-  .amount span { font-size: 11px; letter-spacing: .08em; opacity: .8; } .amount b { font-size: 20px; }
-  .items th { background: #f3f4f6; font-size: 10.5px; text-transform: uppercase; letter-spacing: .04em; color: #374151; text-align: left; padding: 7px 8px; border-bottom: 1px solid #d1d5db; }
+  h1 { text-align: center; margin: 0 0 10px; font-size: 20px; font-weight: 700; letter-spacing: .02em; color: #111827; }
+  .mk { color: #374151; width: 108px; padding: 2px 0; }
+  .rule { border: 0; border-top: 2px solid #111827; margin: 10px 0 18px; }
+  .cols > tbody > tr > td { vertical-align: top; }
+  .ph { font-size: 14px; font-weight: 700; color: #111827; padding-bottom: 6px; border-bottom: 1.5px solid #111827; margin-bottom: 8px; }
+  .pk { font-weight: 600; color: #4b5563; width: 108px; padding: 3px 8px 3px 0; vertical-align: top; white-space: nowrap; }
+  .cols td td { padding-top: 3px; padding-bottom: 3px; vertical-align: top; }
+  .items { margin-top: 18px; }
+  .items th { background: #000; color: #fff; font-weight: 600; text-align: left; padding: 8px; font-size: 12px; line-height: 1.25; }
   .items th.r { text-align: right; } .items th.c { text-align: center; }
-  .items td { padding: 8px; border-bottom: 1px solid #e5e7eb; vertical-align: top; }
-  .bottom { margin-top: 14px; } .bottom > tbody > tr > td { vertical-align: top; }
-  .totals td { padding: 3px 0; } .totals .grand td { border-top: 2px solid #111827; padding-top: 6px; font-size: 15px; font-weight: 700; }
-  .words { margin-top: 10px; padding: 8px 10px; background: #f9fafb; border: 1px solid #e5e7eb; font-size: 12px; }
-  .section { margin-top: 14px; } .section h3 { font-size: 11px; letter-spacing: .08em; color: #6b7280; margin: 0 0 4px; }
-  .sign { margin-top: 26px; text-align: right; } .sign img { max-height: 70px; max-width: 160px; }
-  .paid { position: absolute; top: 18px; right: 230px; border: 3px solid #16a34a; color: #16a34a; font-size: 26px; font-weight: 800; letter-spacing: .12em; padding: 4px 14px; border-radius: 6px; transform: rotate(-8deg); opacity: .85; }
+  .items td { padding: 9px 8px; border-bottom: 1px solid #e5e7eb; vertical-align: top; }
+  .bottom { margin-top: 16px; } .bottom > tbody > tr > td { vertical-align: top; }
+  .bank td { padding: 2px 0; } .bank .bk { font-weight: 600; color: #111827; white-space: nowrap; padding-right: 6px; }
+  .tbox { border: 1px solid #e5e7eb; border-radius: 6px; padding: 10px 14px; }
+  .tbox td { padding: 4px 0; color: #4b5563; } .tbox td.r { color: #111827; }
+  .tbox .grand td { border-top: 1px solid #e5e7eb; padding-top: 8px; font-weight: 700; color: #111827; }
+  .tbox .sep td { border-top: 1px solid #e5e7eb; padding-top: 8px; }
+  .words { text-align: right; font-size: 10.5px; color: #4b5563; margin-top: 2px; }
+  .section { margin-top: 14px; } .section h3 { font-size: 11px; letter-spacing: .06em; color: #4b5563; margin: 0 0 4px; }
+  .foot { margin-top: 70px; border-top: 1.5px solid #d1d5db; padding-top: 12px; text-align: right; }
+  .foot .co { font-weight: 700; color: #111827; max-width: 200px; margin-left: auto; }
+  .foot .imgs { min-height: 70px; margin: 10px 0 6px; display: flex; justify-content: flex-end; align-items: flex-end; gap: 40px; }
+  .foot img { max-height: 70px; max-width: 160px; }
+  .paid { position: absolute; top: 40px; left: 300px; border: 3px solid #16a34a; color: #16a34a; font-size: 26px; font-weight: 800; letter-spacing: .12em; padding: 4px 14px; border-radius: 6px; transform: rotate(-8deg); opacity: .85; }
   .watermark { position: absolute; top: 280px; left: 0; right: 0; text-align: center; font-size: 96px; font-weight: 800; color: rgba(220, 38, 38, .08); transform: rotate(-20deg); pointer-events: none; }
   .bar { max-width: 820px; margin: 0 auto 16px; display: flex; justify-content: space-between; align-items: center; background: #f3f4f6; border: 1px solid #d1d5db; border-radius: 6px; padding: 10px 14px; }
   .bar button { background: #111827; color: #fff; border: 0; border-radius: 5px; padding: 7px 16px; font-weight: 600; cursor: pointer; }
-  @media print { body { padding: 0; } .bar { display: none !important; } .amount { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
-  @media (max-width: 640px) { body { padding: 12px; } .parties > tbody > tr > td { display: block; width: 100%; } }
+  @media print { body { padding: 0; } .bar { display: none !important; } .items th { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
+  @media (max-width: 640px) { body { padding: 12px; } .cols > tbody > tr > td, .bottom > tbody > tr > td { display: block; width: 100% !important; padding: 0 0 12px !important; } }
 </style>
 </head>
 <body>
@@ -366,87 +388,81 @@ ${opts.printBar ? `<div class="bar"><strong>${e(docName)} ${e(doc.number)}</stro
 <div class="page">
   ${watermark ? `<div class="watermark">${watermark}</div>` : ""}
   ${paidStamp ? `<div class="paid">PAID</div>` : ""}
-  <table class="head"><tr>
-    <td>
-      ${logo ? `<img src="${logo}" alt="" style="max-height:64px;max-width:200px;margin-bottom:8px"><br>` : ""}
-      <div class="co">${e(doc.from.name)}</div>
-      ${fromAddress ? `<div>${e(fromAddress)}</div>` : ""}
-      ${doc.from.gstin ? `<div><span class="muted">GSTIN:</span> ${e(doc.from.gstin)}</div>` : ""}
-      ${doc.from.pan ? `<div><span class="muted">PAN:</span> ${e(doc.from.pan)}</div>` : ""}
-      ${doc.from.cin ? `<div><span class="muted">CIN:</span> ${e(doc.from.cin)}</div>` : ""}
-      ${doc.from.phone ? `<div><span class="muted">Phone:</span> ${e(doc.from.phone)}</div>` : ""}
-      ${doc.from.email ? `<div><span class="muted">Email:</span> ${e(doc.from.email)}</div>` : ""}
-    </td>
-    <td class="r" style="width:280px">
-      <div class="title">${title}</div>
-      <div class="no">No. <span class="strong">${e(doc.number)}</span>${doc.revision > 0 ? ` <span style="color:#b45309">(Rev ${doc.revision})</span>` : ""}</div>
-    </td>
+  <h1>${title}</h1>
+  <table><tr>
+    <td style="vertical-align:top"><table style="width:auto">${meta}</table></td>
+    <td style="vertical-align:top;text-align:right">${logo ? `<img src="${logo}" alt="" style="max-height:64px;max-width:200px">` : ""}</td>
   </tr></table>
   <hr class="rule">
 
-  <table class="parties"><tr>
-    <td>
-      <div class="label">BILLED TO</div>
-      <table>${partyRows([
-        ["Name", to.name],
+  ${doc.subject ? `<div style="margin:-6px 0 14px"><span class="muted">Subject:</span> <span class="strong">${e(doc.subject)}</span></div>` : ""}
+
+  <table class="cols"><tr>
+    <td style="width:45%;padding-right:20px">
+      <div class="ph">ISSUED BY</div>
+      <table>${party([
+        ["Billed From", from.name],
+        ["Address", fromAddress],
+        ["Phone No.", from.phone],
+        ["Email ID", from.email],
+        ["GST IN", from.gstin],
+        ["PAN", from.pan],
+        ["CIN", from.cin],
+      ])}</table>
+    </td>
+    <td style="width:10%"></td>
+    <td style="width:45%">
+      <div class="ph">BILLED TO</div>
+      <table>${party([
+        ["Billed To", to.name],
         ["Attn", to.contact_name],
         ["Address", toAddress],
-        ["Phone", to.phone],
-        ["Email", to.email],
-        ["GSTIN", to.gstin],
+        ["Phone No.", to.phone],
+        ["Email ID", to.email],
+        ["GST IN", to.gstin],
         ["PAN", to.pan],
         ["CIN", to.cin],
       ])}</table>
-    </td>
-    <td>
-      <div class="label">${noun.toUpperCase()} DETAILS</div>
-      <table>${partyRows([
-        [`${noun} Date`, dmy(doc.date)],
-        ["Valid Until", dmy(doc.validUntil)],
-        ["Due Date", dmy(doc.dueDate)],
-        ["Place of Supply", doc.placeOfSupply],
-        ["Subject", doc.subject],
-      ])}</table>
-      <div class="amount"><span>GRAND TOTAL</span><b>₹${money(t.grand)}</b></div>
     </td>
   </tr></table>
 
   <table class="items"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>
 
   <table class="bottom"><tr>
-    <td style="width:55%;padding-right:18px">
+    <td style="width:62%;padding-right:18px">
       ${
         hasBank
           ? `<table><tr>
-        ${qr ? `<td style="width:150px;vertical-align:top"><img src="${qr}" alt="UPI QR" style="width:130px;height:130px;border:1px solid #e5e7eb;padding:4px"><div class="small muted c">UPI scan to pay</div></td>` : ""}
-        <td style="vertical-align:top">
-          <div class="label">BANK DETAILS</div>
-          <table>${[
-            ["Bank Name", bank.name],
-            ["A/c No", bank.accountNo],
-            ["IFSC", bank.ifsc],
-            ["UPI Id", bank.upiId],
-            ["Name", bank.holder],
-          ]
-            .filter(([, v]) => v)
-            .map(([k, v]) => `<tr><td class="k">${e(k)}</td><td>${e(v)}</td></tr>`)
-            .join("")}</table>
-        </td></tr></table>`
+        ${qr ? `<td style="width:118px;vertical-align:top"><img src="${qr}" alt="UPI QR" style="width:104px;height:104px"><div class="small strong muted c" style="margin-top:2px">UPI scan to pay</div></td>` : ""}
+        <td style="vertical-align:top"><table class="bank">${[
+          ["Bank Name", bank.name],
+          ["Bank A/c No", bank.accountNo],
+          ["IFSC Code", bank.ifsc],
+          ["UPI Id", bank.upiId],
+          ["Name", bank.holder],
+        ]
+          .filter(([, v]) => v)
+          .map(([k, v]) => `<tr><td><span class="bk">${e(k)} :</span> ${e(v)}</td></tr>`)
+          .join("")}</table></td>
+      </tr></table>`
           : ""
       }
     </td>
-    <td style="width:45%"><table class="totals">${totalRows}</table></td>
+    <td style="width:38%">
+      <div class="tbox">
+        <table>${totalRows}</table>
+        <div class="words">${e(t.words)}</div>
+      </div>
+    </td>
   </tr></table>
 
-  <div class="words"><span class="muted">Amount in words:</span> <span class="strong">${e(t.words)}</span></div>
   ${
     doc.payment
-      ? `<div class="small" style="margin-top:6px"><span class="muted">Payment received:</span> ₹ ${money(doc.paid)}${
+      ? `<div class="small" style="margin-top:10px"><span class="muted">Payment received:</span> ${inr(doc.paid)}${
           doc.payment.method ? ` via ${e(doc.payment.method.replace("_", " ").toUpperCase())}` : ""
         }${doc.payment.reference ? ` · Ref ${e(doc.payment.reference)}` : ""}${doc.payment.paidAt ? ` · ${dmy(doc.payment.paidAt)}` : ""}</div>`
       : ""
   }
-
   ${doc.notes ? `<div class="section"><h3>NOTES</h3><div>${nl2br(doc.notes)}</div></div>` : ""}
   ${doc.terms ? `<div class="section"><h3>TERMS &amp; CONDITIONS</h3><div class="small">${nl2br(doc.terms)}</div></div>` : ""}
   ${
@@ -457,10 +473,10 @@ ${opts.printBar ? `<div class="bar"><strong>${e(docName)} ${e(doc.number)}</stro
         : ""
   }
 
-  <div class="sign">
-    <div class="strong">For ${e(doc.from.name)}</div>
-    <div style="min-height:72px;margin:6px 0">${stamp ? `<img src="${stamp}" alt="Stamp">` : ""}${signature ? `<img src="${signature}" alt="Signature" style="margin-left:8px">` : ""}</div>
-    <div class="muted small">Authorized Signature</div>
+  <div class="foot">
+    <div class="co">${e(from.name)}</div>
+    <div class="imgs">${stamp ? `<img src="${stamp}" alt="Stamp">` : ""}${signature ? `<img src="${signature}" alt="Signature">` : ""}</div>
+    <div>Authorized Signature</div>
   </div>
 </div>
 </body>
