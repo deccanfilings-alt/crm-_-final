@@ -49,10 +49,12 @@ export async function GET(request: Request) {
 
     const rows: ReportRow[] = [];
     let truncated = false;
+    // Click counts arrive with migration 090; until then read without them.
+    let cols = "user_id, job_id, domain, category, started_at, active_seconds, idle_seconds, clicks";
     for (let offset = 0; ; offset += PAGE) {
       let q = ctx.supabase
         .from("workspace_activity")
-        .select("user_id, job_id, domain, category, started_at, active_seconds, idle_seconds")
+        .select(cols)
         .eq("account_id", ctx.accountId)
         .gte("started_at", startIso)
         .lt("started_at", endIso)
@@ -61,8 +63,13 @@ export async function GET(request: Request) {
         .range(offset, offset + PAGE - 1);
       if (userId) q = q.eq("user_id", userId);
       const { data, error } = await q;
+      if (error && cols.endsWith(", clicks") && (error.code === "42703" || error.code === "PGRST204")) {
+        cols = cols.replace(", clicks", "");
+        offset -= PAGE;
+        continue;
+      }
       if (error) return workspaceDbError(error, "load activity");
-      rows.push(...((data ?? []) as ReportRow[]));
+      rows.push(...((data ?? []) as unknown as ReportRow[]));
       if (!data || data.length < PAGE) break;
       if (rows.length >= MAX_ROWS) {
         truncated = true;

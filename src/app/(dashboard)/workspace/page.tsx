@@ -29,6 +29,8 @@ interface Day {
   external: number;
   idle: number;
   break: number;
+  /** Mouse clicks in portal tabs (count only; 0 from older app versions). */
+  clicks?: number;
 }
 
 interface JobRow {
@@ -160,7 +162,7 @@ export default function WorkspacePage() {
     everyone.find((p) => p.user_id === id)?.name ?? report?.people.find((p) => p.user_id === id)?.name ?? "Unknown";
 
   const totals = useMemo(() => {
-    const t = { active: 0, portal: 0, work: 0, non_work: 0, other: 0, idle: 0, break: 0 };
+    const t = { active: 0, portal: 0, work: 0, non_work: 0, other: 0, idle: 0, break: 0, clicks: 0 };
     for (const d of report?.days ?? []) {
       t.active += d.active;
       t.portal += d.portal;
@@ -169,6 +171,7 @@ export default function WorkspacePage() {
       t.other += d.other + d.external;
       t.idle += d.idle;
       t.break += d.break;
+      t.clicks += d.clicks ?? 0;
     }
     return t;
   }, [report]);
@@ -304,7 +307,7 @@ export default function WorkspacePage() {
       )}
 
       {/* Totals */}
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-8">
         {(
           [
             ["Active", totals.active],
@@ -321,6 +324,10 @@ export default function WorkspacePage() {
             <p className="text-lg font-semibold">{formatSeconds(s)}</p>
           </div>
         ))}
+        <div className="rounded-lg border border-border bg-card p-3" title="Mouse clicks in the app's website tabs (not the CRM pane). Only the number is recorded.">
+          <p className="text-xs text-muted-foreground">Clicks</p>
+          <p className="text-lg font-semibold">{totals.clicks.toLocaleString("en-IN")}</p>
+        </div>
       </div>
 
       {/* Per person per day */}
@@ -339,18 +346,19 @@ export default function WorkspacePage() {
                 <th className="px-3 py-2 text-right">Other</th>
                 <th className="px-3 py-2 text-right">Idle</th>
                 <th className="px-3 py-2 text-right">Breaks</th>
+                <th className="px-3 py-2 text-right" title="Mouse clicks in the app's website tabs (count only)">Clicks</th>
               </tr>
             </thead>
             <tbody>
               {loading && !report ? (
                 <tr>
-                  <td colSpan={9} className="px-3 py-6 text-center text-muted-foreground">
+                  <td colSpan={10} className="px-3 py-6 text-center text-muted-foreground">
                     <Loader2 className="mx-auto h-5 w-5 animate-spin" />
                   </td>
                 </tr>
               ) : (report?.days.length ?? 0) === 0 ? (
                 <tr>
-                  <td colSpan={9} className="px-3 py-6 text-center text-muted-foreground">
+                  <td colSpan={10} className="px-3 py-6 text-center text-muted-foreground">
                     No Workspace time in this range.
                   </td>
                 </tr>
@@ -366,6 +374,7 @@ export default function WorkspacePage() {
                     <td className="px-3 py-2 text-right">{formatSeconds(d.other + d.external)}</td>
                     <td className="px-3 py-2 text-right">{formatSeconds(d.idle)}</td>
                     <td className="px-3 py-2 text-right">{formatSeconds(d.break)}</td>
+                    <td className="px-3 py-2 text-right tabular-nums">{(d.clicks ?? 0).toLocaleString("en-IN")}</td>
                   </tr>
                 ))
               )}

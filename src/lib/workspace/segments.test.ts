@@ -64,3 +64,28 @@ describe("checkSegment", () => {
     expect(c.ok && c.row.job_id).toBe(null);
   });
 });
+
+describe("checkSegment clicks", () => {
+  const ok = (over: Record<string, unknown>) => {
+    const c = checkSegment(seg(over), NOW);
+    if (!c.ok) throw new Error(c.error);
+    return c.row;
+  };
+  it("keeps the count; older apps without it store 0", () => {
+    expect(ok({ clicks: 85 }).clicks).toBe(85);
+    expect(ok({}).clicks).toBe(0);
+    expect(ok({ clicks: null }).clicks).toBe(0);
+  });
+  it("caps at 10 per second of the segment", () => {
+    expect(ok({ clicks: 999_999 }).clicks).toBe(300 * 10);
+  });
+  it("refuses junk", () => {
+    expect(checkSegment(seg({ clicks: -1 }), NOW).ok).toBe(false);
+    expect(checkSegment(seg({ clicks: 2.5 }), NOW).ok).toBe(false);
+    expect(checkSegment(seg({ clicks: "5" }), NOW).ok).toBe(false);
+  });
+  it("breaks and Open in Chrome never carry clicks", () => {
+    expect(ok({ category: "break", clicks: 40 }).clicks).toBe(0);
+    expect(ok({ category: "external", clicks: 40 }).clicks).toBe(0);
+  });
+});

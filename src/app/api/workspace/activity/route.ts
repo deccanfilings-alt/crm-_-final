@@ -6,6 +6,8 @@
 // ids already stored count as accepted so the app can delete them
 // locally. The privacy rules are re-applied here (lib/workspace/segments).
 // A job id that isn't in the device's account is dropped (row kept, no job).
+// Click counts are saved once migration 090 is in; before that they're
+// left out so the time is still stored.
 import { NextResponse } from "next/server";
 
 import { supabaseAdmin } from "@/lib/flows/admin-client";
@@ -58,10 +60,15 @@ export async function POST(request: Request) {
   }
 
   if (rows.length > 0) {
-    const { error } = await admin.from("workspace_activity").upsert(
-      rows.map((r) => ({ ...r, account_id: device.account_id, user_id: device.user_id, device_id: device.id })),
-      { onConflict: "id", ignoreDuplicates: true },
-    );
+    const full = rows.map((r) => ({ ...r, account_id: device.account_id, user_id: device.user_id, device_id: device.id }));
+    let { error } = await admin.from("workspace_activity").upsert(full, { onConflict: "id", ignoreDuplicates: true });
+    if (error && (error.code === "PGRST204" || error.code === "42703")) {
+      // No clicks column yet (090 not applied).
+      ({ error } = await admin.from("workspace_activity").upsert(
+        full.map(({ clicks: _clicks, ...rest }) => rest),
+        { onConflict: "id", ignoreDuplicates: true },
+      ));
+    }
     if (error) return workspaceDbError(error, "save activity");
   }
 

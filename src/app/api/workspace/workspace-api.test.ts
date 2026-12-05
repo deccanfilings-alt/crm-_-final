@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // Tiny in-memory Supabase: enough of the query builder for these routes.
 // ---------------------------------------------------------------
 type Row = Record<string, unknown>;
-const db = vi.hoisted(() => ({ tables: {} as Record<string, Row[]> }));
+const db = vi.hoisted(() => ({ tables: {} as Record<string, Row[]>, noClicksColumn: false }));
 
 function query(table: string) {
   const filters: Array<(r: Row) => boolean> = [];
@@ -12,13 +12,16 @@ function query(table: string) {
   let payload: Row | Row[] | null = null;
   let ignoreDup = false;
   const rows = () => (db.tables[table] ??= []);
-  const run = (): { data: unknown; error: null } => {
+  const run = (): { data: unknown; error: null | { code: string; message: string } } => {
     if (op === "insert") {
       const list = (Array.isArray(payload) ? payload : [payload!]).map((r) => ({ id: crypto.randomUUID(), ...r }));
       rows().push(...list);
       return { data: list, error: null };
     }
     if (op === "upsert") {
+      if (db.noClicksColumn && (payload as Row[]).some((r) => "clicks" in r)) {
+        return { data: null, error: { code: "PGRST204", message: "Could not find the 'clicks' column" } };
+      }
       for (const r of payload as Row[]) {
         if (rows().some((x) => x.id === r.id)) {
           if (!ignoreDup) Object.assign(rows().find((x) => x.id === r.id)!, r);
@@ -158,6 +161,28 @@ describe("activity", () => {
     const again = await (await sendActivity(post("http://x", { segments: [a, b] }, token))).json();
     expect(again.accepted).toEqual([a.id, b.id]);
     expect(db.tables.workspace_activity).toHaveLength(2);
+  });
+
+  it("stores the click count", async () => {
+    const token = await pairDevice();
+    const a = segment({ clicks: 85 });
+    const out = await (await sendActivity(post("http://x", { segments: [a] }, token))).json();
+    expect(out.accepted).toEqual([a.id]);
+    expect(db.tables.workspace_activity[0].clicks).toBe(85);
+  });
+
+  it("still stores the time before migration 090 (no clicks column)", async () => {
+    db.noClicksColumn = true;
+    try {
+      const token = await pairDevice();
+      const a = segment({ clicks: 85 });
+      const out = await (await sendActivity(post("http://x", { segments: [a] }, token))).json();
+      expect(out.accepted).toEqual([a.id]);
+      expect(db.tables.workspace_activity).toHaveLength(1);
+      expect("clicks" in db.tables.workspace_activity[0]).toBe(false);
+    } finally {
+      db.noClicksColumn = false;
+    }
   });
 
   it("refuses batches over 500", async () => {

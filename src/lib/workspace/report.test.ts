@@ -57,7 +57,14 @@ describe("jobTotals", () => {
 describe("personDaysCsv", () => {
   it("writes minutes and guards formula cells", () => {
     const csv = personDaysCsv(personDays([row({ active_seconds: 90 })]), { u1: "=HYPERLINK(1)" });
-    expect(csv.split("\n")[1]).toBe("2026-12-04,'=HYPERLINK(1),1.5,1.5,0.0,0.0,0.0,0.0,0.0,0.0");
+    expect(csv.split("\n")[1]).toBe("2026-12-04,'=HYPERLINK(1),1.5,1.5,0.0,0.0,0.0,0.0,0.0,0.0,0");
+  });
+  it("adds up clicks per person per day (missing = 0)", () => {
+    const days = personDays([row({ clicks: 12 }), row({ clicks: 30 }), row({ clicks: null }), row({})]);
+    expect(days[0].clicks).toBe(42);
+    const lines = personDaysCsv(days, { u1: "Ravi" }).split("\n");
+    expect(lines[0].endsWith(",clicks")).toBe(true);
+    expect(lines[1].endsWith(",42")).toBe(true);
   });
 });
 

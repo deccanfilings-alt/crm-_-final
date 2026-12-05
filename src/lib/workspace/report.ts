@@ -13,6 +13,8 @@ export interface ReportRow {
   started_at: string;
   active_seconds: number;
   idle_seconds: number;
+  /** Count only; absent before migration 090. */
+  clicks?: number | null;
 }
 
 export interface Buckets {
@@ -23,9 +25,11 @@ export interface Buckets {
   external: number;
   idle: number;
   break: number;
+  /** Mouse clicks in portal tabs (count only). */
+  clicks: number;
 }
 
-const empty = (): Buckets => ({ portal: 0, work: 0, non_work: 0, other: 0, external: 0, idle: 0, break: 0 });
+const empty = (): Buckets => ({ portal: 0, work: 0, non_work: 0, other: 0, external: 0, idle: 0, break: 0, clicks: 0 });
 
 /** Active seconds in a bucket (break time is kept apart, never "active"). */
 export function addRow(b: Buckets, r: ReportRow): void {
@@ -36,6 +40,7 @@ export function addRow(b: Buckets, r: ReportRow): void {
   const key = (["portal", "work", "non_work", "other", "external"] as const).find((k) => k === r.category) ?? "other";
   b[key] += r.active_seconds;
   b.idle += r.idle_seconds;
+  b.clicks += Number(r.clicks) || 0;
 }
 
 export interface PersonDay extends Buckets {
@@ -104,7 +109,7 @@ function csvCell(v: string): string {
 }
 
 export function personDaysCsv(days: PersonDay[], names: Record<string, string>): string {
-  const head = ["date", "person", "active_min", "portal_min", "work_min", "non_work_min", "other_min", "external_min", "idle_min", "break_min"];
+  const head = ["date", "person", "active_min", "portal_min", "work_min", "non_work_min", "other_min", "external_min", "idle_min", "break_min", "clicks"];
   const lines = days.map((d) =>
     [
       d.day,
@@ -117,6 +122,7 @@ export function personDaysCsv(days: PersonDay[], names: Record<string, string>):
       minutes(d.external),
       minutes(d.idle),
       minutes(d.break),
+      String(d.clicks),
     ]
       .map(csvCell)
       .join(","),

@@ -60,7 +60,7 @@ Turn events into **activity segments**:
 { id (uuid), user_id, device_id, job_id | null,
   domain, path (sanitized, see §4), title (sanitized),
   category: 'portal' | 'work' | 'non_work' | 'other',
-  started_at, ended_at, active_seconds, idle_seconds }
+  started_at, ended_at, active_seconds, idle_seconds, clicks }
 ```
 - A segment closes on tab change, navigation to a different domain, job change, idle start, app blur > 60 s, or every 5 min (cap).
 - **Category rules (config):** portal domains (gst.gov.in, incometax.gov.in, mca.gov.in, tdscpc.gov.in, …) → `portal`; allow-list of work sites → `work`; known non-work (youtube.com, facebook.com, instagram.com, netflix…) → `non_work`; else `other`.
@@ -70,6 +70,7 @@ Turn events into **activity segments**:
 ## 4. Privacy rules (hard requirements)
 
 - **Never** capture: keystrokes, form field values, passwords, page contents, screenshots, clipboard, cookies, or **search terms**.
+- **Clicks (added 5 Dec 2026, approved by sv):** a **count** of mouse-button presses in portal-pane tabs per segment, taken in the main process (`webContents` `input-event`, nothing injected into pages). **Never** the position, the element, its text or the URL it leads to. Not counted in the CRM pane, on a private break, or while idle. Staff must be told (monitoring policy and the app's INSTALL table) before an app version that counts clicks is installed.
 - **URLs:** store **domain + path only**; drop query strings and fragments entirely. For non-portal domains store **domain only** (no path).
 - **Titles:** mask PAN (`[A-Z]{5}[0-9]{4}[A-Z]`), Aadhaar (12 digits, with/without spaces), phone numbers (10 digits / +91), emails, GSTIN (`\d{2}[A-Z]{5}\d{4}[A-Z][A-Z\d]Z[A-Z\d]`) → `[PAN]`, `[AADHAAR]`, `[PHONE]`, `[EMAIL]`, `[GSTIN]`. For non-portal domains, drop titles entirely.
 - **Downloads:** log file **name** (masked as above) and size only; never upload contents (auto-upload is a later, separate feature).
