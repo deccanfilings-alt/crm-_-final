@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import { Loader2 } from "lucide-react";
 import { InvoiceList } from "@/components/billing/invoice-list/invoice-list";
 
-// /billing/invoices?type=proforma|tax_invoice — WebLedger-style invoice list.
+// /billing/invoices — tax invoices plus the old proformas (labelled).
 export default function BillingInvoicesPage() {
   return (
     <Suspense

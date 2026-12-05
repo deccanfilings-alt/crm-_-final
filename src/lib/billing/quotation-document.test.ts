@@ -64,8 +64,11 @@ describe("renderQuotationDocumentHtml", () => {
     const html = renderQuotationDocumentHtml(buildQuotationDocument(quote, settings), { printBar: true });
     expect(html).toContain("DF-QT-1027");
     expect(html).toContain("(Rev 1)");
-    expect(html).toContain("ISSUED BY");
+    // Receipt-style layout: issuer in the header, Billed To + details boxes, dark total box.
+    expect(html).toContain('<div class="co">');
     expect(html).toContain("BILLED TO");
+    expect(html).toContain("QUOTATION DETAILS");
+    expect(html).toContain("GRAND TOTAL");
     expect(html).toContain("CGST");
     expect(html).toContain("Government Fees");
     expect(html).toContain("Print / Save PDF");

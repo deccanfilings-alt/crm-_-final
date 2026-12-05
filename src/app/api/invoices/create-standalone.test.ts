@@ -87,19 +87,26 @@ beforeEach(() => {
   state.updated = [];
   state.itemsError = null;
   state.settingsUpdates = [];
-  state.rpcNumbers = ["DF-PI-1001", "DF-PI-1002"];
+  state.rpcNumbers = ["DF-TI-1001", "DF-TI-1002"];
   state.rpcCalls = [];
   state.dupFirstInsert = false;
 });
 
 describe("POST /api/invoices — created directly, no quotation", () => {
-  it("creates an unpaid proforma with its own number", async () => {
-    const res = await post({ ...base, invoice_type: "proforma", due_date: "2026-11-20" });
+  it("no longer issues proformas", async () => {
+    const res = await post({ ...base, invoice_type: "proforma" });
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toMatch(/no longer issued/);
+    expect(state.inserted).toHaveLength(0);
+  });
+
+  it("creates an unpaid tax invoice with its own number", async () => {
+    const res = await post({ ...base, payment_received: false, due_date: "2026-11-20" });
     expect(res.status).toBe(201);
     const row = invoiceRow();
     expect(row).toMatchObject({
       quotation_id: null,
-      invoice_type: "proforma",
+      invoice_type: "tax_invoice",
       invoice_number: expect.stringContaining("1001"),
       status: "unpaid",
       total_amount: 2360,
@@ -109,7 +116,7 @@ describe("POST /api/invoices — created directly, no quotation", () => {
       paid_at: null,
     });
     // Number comes from the database (migration 075), not a client-side counter write.
-    expect(state.rpcCalls).toEqual([{ fn: "next_document_number", args: { p_kind: "proforma" } }]);
+    expect(state.rpcCalls).toEqual([{ fn: "next_document_number", args: { p_kind: "tax_invoice" } }]);
     expect(state.settingsUpdates).toHaveLength(0);
   });
 
@@ -143,7 +150,7 @@ describe("POST /api/invoices — created directly, no quotation", () => {
 
   it("removes the invoice if its line items fail to save (number not used up)", async () => {
     state.itemsError = { message: "boom" };
-    const res = await post({ ...base, invoice_type: "proforma" });
+    const res = await post({ ...base, invoice_type: "tax_invoice" });
     expect(res.status).toBe(500);
     // RLS only lets drafts be deleted: it must be flipped to draft first.
     expect(state.updated).toEqual([{ id: "inv-1", status: "draft" }]);
@@ -155,16 +162,16 @@ describe("POST /api/invoices — created directly, no quotation", () => {
 describe("document numbering", () => {
   it("retries with the next number if the number was already taken", async () => {
     state.dupFirstInsert = true;
-    const res = await post({ ...base, invoice_type: "proforma" });
+    const res = await post({ ...base, invoice_type: "tax_invoice" });
     expect(res.status).toBe(201);
     const numbers = state.inserted.filter((i) => i.table === "invoices").map((i) => (i.row as { invoice_number: string }).invoice_number);
-    expect(numbers).toEqual(["DF-PI-1001", "DF-PI-1002"]);
+    expect(numbers).toEqual(["DF-TI-1001", "DF-TI-1002"]);
   });
   it("falls back to the settings counter until migration 075 is applied", async () => {
     state.rpcNumbers = null;
-    const res = await post({ ...base, invoice_type: "proforma" });
+    const res = await post({ ...base, invoice_type: "tax_invoice" });
     expect(res.status).toBe(201);
-    expect(invoiceRow().invoice_number).toBe("DF-PI-1001");
-    expect(state.settingsUpdates[0]).toMatchObject({ next_proforma_number: 1002 });
+    expect(invoiceRow().invoice_number).toBe("DF-TI-2001");
+    expect(state.settingsUpdates[0]).toMatchObject({ next_tax_invoice_number: 2002 });
   });
 });

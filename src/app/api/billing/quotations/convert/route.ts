@@ -1,6 +1,7 @@
 // POST /api/billing/quotations/convert
-//   { ids: string[], invoice_type, invoice_date, due_days, payment_received? }
-// Bulk "Convert To Invoice": one invoice per quotation. Each one is
+//   { ids: string[], invoice_date, due_days, payment_received? }
+// Bulk "Convert To Invoice": one tax invoice per quotation (proformas are
+// no longer issued; invoice_type is ignored). Each one is
 // independent — a failure on one doesn't stop the rest.
 import { NextResponse } from "next/server";
 import { requireRole, toErrorResponse } from "@/lib/auth/account";
@@ -21,7 +22,7 @@ export async function POST(request: Request) {
     if (dueDays !== null && (!Number.isInteger(dueDays) || dueDays < 0 || dueDays > 3650)) {
       return NextResponse.json({ error: "Due days must be a whole number" }, { status: 400 });
     }
-    const invoiceType = body.invoice_type === "tax_invoice" ? "tax_invoice" : "proforma";
+    const invoiceType = "tax_invoice" as const;
 
     // Sequential: numbers come out in order and nothing races.
     const results: Array<{ id: string; ok: boolean; invoice_number?: string; error?: string }> = [];
