@@ -1,6 +1,7 @@
 import { QuotationForm } from "@/components/billing/quotation-form/quotation-form";
 
-// /billing/invoices/new?type=proforma|tax_invoice&contact=<id>&conversation=<id>
+// /billing/invoices/new?contact=<id>&conversation=<id>  a new tax invoice.
+// Proformas are no longer issued, so ?type=proforma opens a tax invoice too.
 export default async function NewInvoicePage({
   searchParams,
 }: {
@@ -8,7 +9,7 @@ export default async function NewInvoicePage({
 }) {
   const sp = await searchParams;
   const one = (v: string | string[] | undefined) => (typeof v === "string" ? v : null);
-  const kind = one(sp.type) === "tax_invoice" ? "tax_invoice" : "proforma";
+  const kind = "tax_invoice" as const;
   return (
     <QuotationForm
       key={kind}

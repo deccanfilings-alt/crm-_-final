@@ -98,10 +98,10 @@ export async function POST(request: Request) {
     }
 
     const body = await request.json();
-    if (body.invoice_type && body.invoice_type !== 'proforma' && body.invoice_type !== 'tax_invoice') {
-      return NextResponse.json({ error: 'invoice_type must be proforma or tax_invoice' }, { status: 400 });
+    if (body.invoice_type && body.invoice_type !== 'tax_invoice') {
+      return NextResponse.json({ error: 'Proforma invoices are no longer issued. Make a tax invoice instead.' }, { status: 400 });
     }
-    const invoiceType = (body.invoice_type || 'proforma') as 'proforma' | 'tax_invoice';
+    const invoiceType = 'tax_invoice' as 'proforma' | 'tax_invoice';
     if (typeof body.client_name !== 'string' || !body.client_name.trim()) {
       return NextResponse.json({ error: 'Client name is required' }, { status: 400 });
     }

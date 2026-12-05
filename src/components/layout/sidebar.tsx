@@ -107,7 +107,7 @@ const customizableNavItems: NavItem[] = [
   { href: "/contacts", label: "Contacts", icon: Users },
   { href: "/pipelines", label: "Pipelines", icon: GitBranch },
   { href: "/jobs", label: "Jobs", icon: Briefcase },
-  // One item: the billing page has Quotations / Proforma / Tax Invoices tabs.
+  // One item: the billing pages have Quotations / Invoices / Receipts tabs.
   { href: "/billing", label: "Billing", icon: Receipt, target: "/billing/quotations", activePrefixes: ["/billing", "/quotations"] },
   { href: "/broadcasts", label: "Broadcasts", icon: Megaphone },
   { href: "/action-items", label: "My Action Items", icon: CheckSquare },

@@ -102,7 +102,7 @@ export function QuotationForm({ kind = "quotation", quotationId, invoiceId, init
   const docId = isInvoice ? invoiceId : quotationId;
   const isEdit = !!docId;
   const L = DOC[kind];
-  const listHref = isInvoice ? `/billing/invoices?type=${kind}` : "/billing/quotations";
+  const listHref = isInvoice ? "/billing/invoices" : "/billing/quotations";
 
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -135,7 +135,8 @@ export function QuotationForm({ kind = "quotation", quotationId, invoiceId, init
   } | null>(null);
 
   // New tax invoice: payment already received?
-  const [paymentReceived, setPaymentReceived] = useState(true);
+  // A new tax invoice usually asks for payment; tick this if it's already in.
+  const [paymentReceived, setPaymentReceived] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState("upi");
   const [paymentRef, setPaymentRef] = useState("");
   const [paidOn, setPaidOn] = useState(todayIST());

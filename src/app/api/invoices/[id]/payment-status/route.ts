@@ -13,6 +13,7 @@
 import { NextResponse } from "next/server";
 import { requireRole, toErrorResponse } from "@/lib/auth/account";
 import { isPaymentStatus, paymentStatusUpdate } from "@/lib/billing/payment-status";
+import { issuedReceiptsFor } from "@/lib/billing/receipts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -63,6 +64,16 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const amount = body.paid_amount == null || body.paid_amount === "" ? null : Number(body.paid_amount);
     const result = paymentStatusUpdate(inv, body.status, amount);
     if (!result.ok) return NextResponse.json({ error: result.error }, { status: 400 });
+
+    // Receipts can't cover more than what's recorded as paid.
+    const receipts = await issuedReceiptsFor(ctx.supabase, [id]);
+    const receipted = receipts.byInvoice[id] ?? 0;
+    if (receipted > 0 && Number(result.update.paid_amount ?? 0) < receipted - 0.005) {
+      return NextResponse.json(
+        { error: `Receipt ${receipts.numbers.join(", ")} covers ₹${receipted.toLocaleString("en-IN")} of this invoice. Cancel the receipt first.`, code: "has_receipt" },
+        { status: 409 },
+      );
+    }
 
     const { data: updated, error: updErr } = await ctx.supabase
       .from("invoices")

@@ -47,6 +47,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
+import { BillingTabs } from "@/components/billing/billing-tabs";
 import { StatusPill } from "./status-pill";
 import { ConvertDialog } from "./convert-dialog";
 import { FilterDrawer } from "./filter-drawer";
@@ -236,15 +237,7 @@ export function QuotationList() {
   // ---------------- render ----------------
   return (
     <div className="mx-auto max-w-7xl space-y-4">
-      <nav className="flex gap-1 border-b text-sm" aria-label="Billing documents">
-        <span className="-mb-px border-b-2 border-primary px-3 py-2 font-medium">Quotations</span>
-        <Link href="/billing/invoices?type=proforma" className="-mb-px border-b-2 border-transparent px-3 py-2 text-muted-foreground hover:text-foreground">
-          Proforma Invoices
-        </Link>
-        <Link href="/billing/invoices?type=tax_invoice" className="-mb-px border-b-2 border-transparent px-3 py-2 text-muted-foreground hover:text-foreground">
-          Tax Invoices
-        </Link>
-      </nav>
+      <BillingTabs active="quotations" />
       <div className="flex flex-wrap items-center justify-between gap-3">
         {/* Status view (title dropdown) */}
         <DropdownMenu>

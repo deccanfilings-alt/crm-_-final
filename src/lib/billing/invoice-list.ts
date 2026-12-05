@@ -4,7 +4,8 @@ export const INVOICE_STATUSES = ["draft", "unpaid", "partially_paid", "paid", "c
 export type InvoiceListStatus = (typeof INVOICE_STATUSES)[number] | "all";
 
 export interface InvoiceListFilters {
-  type: "proforma" | "tax_invoice";
+  /** "all" (default): tax invoices and the old proformas together. */
+  type: "all" | "proforma" | "tax_invoice";
   status: InvoiceListStatus;
   q: string | null;
   clientId: string | null;
@@ -33,7 +34,7 @@ export function parseInvoiceListFilters(sp: URLSearchParams): InvoiceListFilters
   const status = sp.get("status");
   const size = Math.floor(Number(sp.get("page_size")) || 25);
   return {
-    type: sp.get("type") === "tax_invoice" ? "tax_invoice" : "proforma",
+    type: sp.get("type") === "tax_invoice" ? "tax_invoice" : sp.get("type") === "proforma" ? "proforma" : "all",
     status: (INVOICE_STATUSES as readonly string[]).includes(status ?? "") ? (status as InvoiceListStatus) : "all",
     q: (sp.get("q") ?? "").replace(/[%,()*]/g, "").trim().slice(0, 100) || null,
     clientId: id("client"),

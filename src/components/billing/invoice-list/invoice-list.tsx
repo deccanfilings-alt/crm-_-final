@@ -1,8 +1,9 @@
 "use client";
 
 // ============================================================
-// Proforma / Tax Invoice list — WebLedger style, same pattern as the
-// quotation list. ?type=proforma|tax_invoice picks the tab.
+// Invoice list — WebLedger style, same pattern as the quotation list.
+// Tax invoices, plus the old proformas (labelled "Old proforma"; new
+// ones are no longer issued). ?type=tax_invoice|proforma narrows it.
 //   Title dropdown: All / Draft / Unpaid / Partially Paid / Paid / Cancelled
 //   Columns: INV NO ✓✓ · CLIENT · CLIENT NO · INV DATE · DUE DATE ·
 //            AMOUNT · DUE AMOUNT · STATUS (payment dropdown) · ⋯
@@ -27,6 +28,7 @@ import {
   MoreHorizontal,
   Pencil,
   Plus,
+  ReceiptText,
   Search,
   Send,
   Share2,
@@ -51,9 +53,12 @@ import { RevertStageDialog, type RevertTarget } from "@/components/invoices/reve
 import { FilterDrawer } from "@/components/billing/quotation-list/filter-drawer";
 import { EmailDialog } from "@/components/billing/quotation-list/email-dialog";
 import type { ListFilters } from "@/components/billing/quotation-list/types";
+import { BillingTabs } from "@/components/billing/billing-tabs";
+import { MakeReceiptDialog, type ReceiptableInvoice } from "@/components/billing/receipts/make-receipt-dialog";
+import { receiptableAmount } from "@/lib/billing/receipts";
 import type { Invoice } from "@/types";
 
-type InvType = "proforma" | "tax_invoice";
+type InvType = "all" | "proforma" | "tax_invoice";
 type InvStatus = "draft" | "unpaid" | "partially_paid" | "paid" | "cancelled";
 
 interface Row extends Invoice {
@@ -62,6 +67,8 @@ interface Row extends Invoice {
   billed_to: { name?: string; contact_name?: string | null; phone?: string | null } | null;
   sent_whatsapp_at?: string | null;
   sent_email_at?: string | null;
+  /** What issued receipts already cover (0 before migration 089). */
+  receipted_amount?: number;
 }
 
 const STATUS_LABEL: Record<InvStatus | "all", string> = {
@@ -74,7 +81,7 @@ const STATUS_LABEL: Record<InvStatus | "all", string> = {
 };
 const STATUSES: Array<InvStatus | "all"> = ["all", "unpaid", "partially_paid", "paid", "draft", "cancelled"];
 
-const TYPE_LABEL: Record<InvType, string> = { proforma: "Proforma Invoices", tax_invoice: "Tax Invoices" };
+const TYPE_LABEL: Record<InvType, string> = { all: "Invoices", proforma: "Old Proformas", tax_invoice: "Tax Invoices" };
 
 const fmtDate = (d: string | null | undefined) => (d ? d.slice(0, 10).split("-").reverse().join("/") : "—");
 const fmtINR = (n: number) => `₹${Number(n || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -91,7 +98,7 @@ export function InvoiceList() {
   const router = useRouter();
   const pathname = usePathname();
   const sp = useSearchParams();
-  const type: InvType = sp.get("type") === "tax_invoice" ? "tax_invoice" : "proforma";
+  const type: InvType = sp.get("type") === "tax_invoice" ? "tax_invoice" : sp.get("type") === "proforma" ? "proforma" : "all";
   const status = (STATUSES as string[]).includes(sp.get("status") ?? "") ? (sp.get("status") as InvStatus) : "all";
   const page = Math.max(1, Number(sp.get("page")) || 1);
   const q = sp.get("q") ?? "";
@@ -119,6 +126,7 @@ export function InvoiceList() {
   const [payFor, setPayFor] = useState<Invoice | null>(null);
   const [revert, setRevert] = useState<{ inv: Invoice; to: RevertTarget } | null>(null);
   const [emailFor, setEmailFor] = useState<Row | null>(null);
+  const [receiptFor, setReceiptFor] = useState<ReceiptableInvoice | null>(null);
   const pageSize = 25;
 
   const setParams = useCallback(
@@ -198,6 +206,20 @@ export function InvoiceList() {
     window.open(`https://wa.me/${phone}?text=${encodeURIComponent(text)}`, "_blank", "noopener");
   };
 
+  const toReceiptable = (r: Row): ReceiptableInvoice => ({
+    id: r.id,
+    invoice_number: r.invoice_number,
+    total_amount: r.total_amount,
+    paid_amount: r.paid_amount,
+    receipted_amount: r.receipted_amount ?? 0,
+    paid_at: r.paid_at,
+    payment_method: r.payment_method,
+    payment_reference: r.payment_reference,
+    client: clientLabel(r),
+  });
+  const canReceipt = (r: Row) =>
+    r.invoice_type === "tax_invoice" && r.status !== "cancelled" && r.status !== "draft" && receiptableAmount(r, r.receipted_amount ?? 0) > 0;
+
   const deleteDraft = async (r: Row) => {
     if (!window.confirm(`Delete draft ${r.invoice_number}?`)) return;
     const res = await fetch(`/api/billing/invoices/${r.id}`, { method: "DELETE" });
@@ -212,22 +234,7 @@ export function InvoiceList() {
 
   return (
     <div className="mx-auto max-w-7xl space-y-4">
-      <nav className="flex gap-1 border-b text-sm" aria-label="Billing documents">
-        <Link href="/billing/quotations" className="-mb-px border-b-2 border-transparent px-3 py-2 text-muted-foreground hover:text-foreground">
-          Quotations
-        </Link>
-        {(["proforma", "tax_invoice"] as const).map((t) =>
-          t === type ? (
-            <span key={t} className="-mb-px border-b-2 border-primary px-3 py-2 font-medium">
-              {TYPE_LABEL[t]}
-            </span>
-          ) : (
-            <Link key={t} href={`/billing/invoices?type=${t}`} className="-mb-px border-b-2 border-transparent px-3 py-2 text-muted-foreground hover:text-foreground">
-              {TYPE_LABEL[t]}
-            </Link>
-          ),
-        )}
-      </nav>
+      <BillingTabs active="invoices" />
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <DropdownMenu>
@@ -258,8 +265,8 @@ export function InvoiceList() {
             <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
             <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search inv no., client, mobile, UTR" className="h-9 pl-8" />
           </div>
-          <Link href={`/billing/invoices/new?type=${type}`} className={buttonVariants({ size: "sm" })}>
-            <Plus className="mr-1 h-4 w-4" /> {type === "tax_invoice" ? "Tax Invoice" : "Proforma"}
+          <Link href="/billing/invoices/new" className={buttonVariants({ size: "sm" })}>
+            <Plus className="mr-1 h-4 w-4" /> Invoice
           </Link>
         </div>
       </div>
@@ -311,6 +318,11 @@ export function InvoiceList() {
                       </Link>
                       {sent && <CheckCheck className="ml-1 inline h-3.5 w-3.5 text-sky-500" aria-label="Sent to client" />}
                       {(r.revision ?? 0) > 0 && <span className="ml-1 text-[10px] text-muted-foreground">Rev {r.revision}</span>}
+                      {r.invoice_type === "proforma" && (
+                        <Badge variant="outline" className="ml-1 h-4 px-1 text-[9px] font-normal text-muted-foreground">
+                          Old proforma
+                        </Badge>
+                      )}
                       <div className="text-[10px] text-muted-foreground">{r.quotation?.quote_number ? `From ${r.quotation.quote_number}` : "Direct"}</div>
                     </td>
                     <td className="max-w-[220px] px-3 py-2">
@@ -336,11 +348,11 @@ export function InvoiceList() {
                         <PaymentStatusMenu
                           invoice={r}
                           onChanged={() => load()}
-                          emphasizePaid={type === "tax_invoice"}
+                          emphasizePaid={r.invoice_type === "tax_invoice"}
                           onNeedsRevert={(tiId) => {
                             const ti = rows.find((x) => x.id === tiId);
                             if (ti) setRevert({ inv: ti, to: "proforma" });
-                            else toast.info("Open the Tax Invoices tab and use “Move back to Proforma” on it.");
+                            else toast.info("Find its tax invoice in this list and use “Move back to Proforma” on it.");
                           }}
                         />
                       )}
@@ -364,6 +376,11 @@ export function InvoiceList() {
                           {!cancelled && (r.status === "unpaid" || r.status === "partially_paid") && (
                             <DropdownMenuItem onClick={() => setPayFor(r)}>
                               <CheckCircle2 className="mr-2 h-3.5 w-3.5" /> Record Payment
+                            </DropdownMenuItem>
+                          )}
+                          {canReceipt(r) && (
+                            <DropdownMenuItem onClick={() => setReceiptFor(toReceiptable(r))}>
+                              <ReceiptText className="mr-2 h-3.5 w-3.5" /> Make receipt
                             </DropdownMenuItem>
                           )}
                           {!cancelled && (
@@ -393,7 +410,8 @@ export function InvoiceList() {
                               <DropdownMenuItem onClick={() => router.push(`/billing/invoices/${r.id}/edit`)}>
                                 <Pencil className="mr-2 h-3.5 w-3.5" /> Edit
                               </DropdownMenuItem>
-                              {r.status !== "draft" && type === "tax_invoice" && (
+                              {/* Only old tax invoices that came from a proforma can go back to it. */}
+                              {r.status !== "draft" && r.invoice_type === "tax_invoice" && !!r.source_invoice_id && (
                                 <DropdownMenuItem onClick={() => setRevert({ inv: r, to: "proforma" })}>
                                   <Undo2 className="mr-2 h-3.5 w-3.5" /> Move back to Proforma
                                 </DropdownMenuItem>
@@ -458,7 +476,28 @@ export function InvoiceList() {
           })
         }
       />
-      <RecordPaymentModal invoice={payFor} open={!!payFor} onOpenChange={(o) => !o && setPayFor(null)} onPaymentRecorded={() => load()} />
+      <RecordPaymentModal
+        invoice={payFor}
+        open={!!payFor}
+        onOpenChange={(o) => !o && setPayFor(null)}
+        onPaymentRecorded={(ti) => {
+          void load();
+          // Offer the receipt for the tax invoice that now holds the payment.
+          const target = ti && ti.invoice_type === "tax_invoice" ? ti : null;
+          if (!target) return;
+          const prev = rows.find((x) => x.id === target.id);
+          const receipted = prev?.receipted_amount ?? 0;
+          if (receiptableAmount(target, receipted) <= 0) return;
+          toast("Payment recorded", {
+            description: `Make a receipt for ${target.invoice_number}?`,
+            action: {
+              label: "Make receipt",
+              onClick: () => setReceiptFor(toReceiptable({ ...(target as Row), billed_to: prev?.billed_to ?? (target as Row).billed_to ?? null, receipted_amount: receipted })),
+            },
+          });
+        }}
+      />
+      <MakeReceiptDialog invoice={receiptFor} onOpenChange={(o) => !o && setReceiptFor(null)} onDone={load} />
       <RevertStageDialog
         invoice={revert?.inv ?? null}
         to={revert?.to ?? "quotation"}
@@ -468,7 +507,6 @@ export function InvoiceList() {
         onOpenChange={(o) => !o && setRevert(null)}
         onDone={(r) => {
           if (r.target_type === "quotation") router.push("/billing/quotations");
-          else if (type !== "proforma") router.push("/billing/invoices?type=proforma");
           else void load();
         }}
       />

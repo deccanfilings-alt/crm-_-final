@@ -1,9 +1,8 @@
 import { redirect } from "next/navigation";
 
 // The old billing hub. Its pages now live under /billing:
-//   ?tab=tax_invoice -> /billing/invoices?type=tax_invoice
 //   ?tab=quotes      -> /billing/quotations
-//   otherwise        -> /billing/invoices?type=proforma
+//   otherwise        -> /billing/invoices
 export default async function OldBillingHub({
   searchParams,
 }: {
@@ -11,5 +10,5 @@ export default async function OldBillingHub({
 }) {
   const tab = (await searchParams).tab;
   if (tab === "quotes" || tab === "quotations") redirect("/billing/quotations");
-  redirect(`/billing/invoices?type=${tab === "tax_invoice" ? "tax_invoice" : "proforma"}`);
+  redirect("/billing/invoices");
 }

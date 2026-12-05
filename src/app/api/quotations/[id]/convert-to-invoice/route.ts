@@ -13,7 +13,8 @@ export async function POST(
     const ctx = await requireRole('agent');
     const { id } = await params;
     const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
-    const invoiceType = body.invoice_type === 'tax_invoice' ? 'tax_invoice' : 'proforma';
+    // Proformas are no longer issued.
+    const invoiceType = 'tax_invoice' as const;
 
     const result = await convertQuotationToInvoice(ctx.supabase, ctx.userId, id, {
       invoiceType,

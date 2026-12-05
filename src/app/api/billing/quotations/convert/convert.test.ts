@@ -41,7 +41,8 @@ describe("POST /api/billing/quotations/convert", () => {
     const json = await res.json();
     expect(res.status).toBe(200);
     expect(state.calls.map((c) => c.id)).toEqual([A, B]); // de-duplicated
-    expect(state.calls[0].opts).toMatchObject({ invoiceType: "proforma", invoiceDate: "2026-11-13", dueDays: 7 });
+    // Always a tax invoice now, whatever the client sends.
+    expect(state.calls[0].opts).toMatchObject({ invoiceType: "tax_invoice", invoiceDate: "2026-11-13", dueDays: 7 });
     expect(json).toMatchObject({ converted: 1, failed: 1 });
     expect(json.results[1]).toEqual({ id: B, ok: false, error: "DF-QT-1002 is already invoiced" });
   });
