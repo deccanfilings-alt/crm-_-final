@@ -1,5 +1,6 @@
 import { createClient } from "@/lib/supabase/server";
 import { supabaseAdmin } from "@/lib/flows/admin-client";
+import { claimClientIfUnhandled } from "@/lib/contacts/handled-by";
 import { NextResponse } from "next/server";
 
 const ALLOWED_UPDATE_FIELDS = new Set([
@@ -293,6 +294,12 @@ export async function PATCH(
       .single();
 
     if (error) throw error;
+
+    // Handed to someone else for a new client: they now handle the client.
+    const taskContactId = (data as { contact_id?: string | null } | null)?.contact_id;
+    if (isReassigned && updates.assignee_id !== user.id && taskContactId) {
+      await claimClientIfUnhandled(supabaseAdmin(), existing.account_id, taskContactId, updates.assignee_id as string);
+    }
 
     if (isReassigned) {
       try {

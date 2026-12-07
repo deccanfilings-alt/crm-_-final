@@ -20,6 +20,7 @@ import {
   Crown,
   GitBranch,
   Briefcase,
+  Inbox,
   LayoutDashboard,
   LogOut,
   MonitorSmartphone,
@@ -106,6 +107,7 @@ const customizableNavItems: NavItem[] = [
   { href: "/team-chat", label: "Team Chat", icon: UsersRound },
   { href: "/contacts", label: "Contacts", icon: Users },
   { href: "/pipelines", label: "Pipelines", icon: GitBranch },
+  { href: "/to-assign", label: "To assign", icon: Inbox },
   { href: "/jobs", label: "Jobs", icon: Briefcase },
   // One item: the billing pages have Quotations / Invoices / Receipts tabs.
   { href: "/billing", label: "Billing", icon: Receipt, target: "/billing/quotations", activePrefixes: ["/billing", "/quotations"] },

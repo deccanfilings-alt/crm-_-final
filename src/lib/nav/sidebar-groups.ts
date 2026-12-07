@@ -4,7 +4,7 @@
 //   (top)            Dashboard
 //   Communication    Inbox, Team Chat, Broadcasts
 //   Clients & Sales  Contacts, Pipelines, Billing
-//   Work             Jobs, My Action Items, Team Action Items (leads)
+//   Work             To assign, Jobs, My Action Items, Team Action Items (leads)
 //   Productivity     Attendance, Workspace
 //   Automation       Automations, Flows, Knowledge
 //   (bottom)         Settings
@@ -21,7 +21,7 @@ export interface NavGroupDef {
 export const NAV_GROUPS: readonly NavGroupDef[] = [
   { id: "communication", label: "Communication", hrefs: ["/inbox", "/team-chat", "/broadcasts"] },
   { id: "clients", label: "Clients & Sales", hrefs: ["/contacts", "/pipelines", "/billing"] },
-  { id: "work", label: "Work", hrefs: ["/jobs", "/action-items", "/team-action-items"] },
+  { id: "work", label: "Work", hrefs: ["/to-assign", "/jobs", "/action-items", "/team-action-items"] },
   { id: "productivity", label: "Productivity", hrefs: ["/attendance", "/workspace"] },
   { id: "automation", label: "Automation", hrefs: ["/automations", "/flows", "/knowledge-bases"] },
 ];

@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/flows/admin-client';
 import { todayIST } from '@/lib/dates';
 import { logTaskEvents } from '@/lib/tasks/events';
+import { getHandledBy } from '@/lib/contacts/handled-by';
 import {
   computeNextDueDate,
   shouldGenerateRecurringTask,
@@ -76,14 +77,17 @@ export async function POST(request: Request) {
           today
         )
       ) {
+        // A rule with nobody named goes to whoever handles the client.
+        const assigneeId =
+          rec.assignee_id || (await getHandledBy(admin, rec.account_id, rec.contact_id));
         // Insert recurring action item
         const { data: task, error: taskError } = await admin.from('action_items')
           .insert({
             account_id: rec.account_id,
             title: rec.title,
             description: rec.description || null,
-            assignee_id: rec.assignee_id,
-            agent_id: rec.assignee_id,
+            assignee_id: assigneeId,
+            agent_id: assigneeId,
             contact_id: rec.contact_id || null,
             priority: rec.priority || 'medium',
             status: 'todo',
