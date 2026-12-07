@@ -8,6 +8,7 @@ export const DEFAULT_CUSTOMIZABLE_HREFS = [
   "/team-chat",
   "/contacts",
   "/pipelines",
+  "/to-assign",
   "/jobs",
   "/billing",
   "/broadcasts",

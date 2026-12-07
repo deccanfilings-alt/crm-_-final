@@ -117,6 +117,11 @@ export interface Contact {
   email?: string;
   company?: string;
   avatar_url?: string;
+  /** Staff member who handles this client (migration 092). */
+  handled_by?: string | null;
+  /** Where the client came from: ads / referral / website / existing / walk_in / other. */
+  source?: string | null;
+  referred_by?: string | null;
   created_at: string;
   updated_at: string;
 }

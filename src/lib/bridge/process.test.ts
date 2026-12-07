@@ -118,6 +118,21 @@ describe("order_paid", () => {
     expect(jobs().every((j) => j.contact_id === "c-1")).toBe(true);
   });
 
+  it("a new client's jobs wait unassigned (front office) and the client is marked as from the website", async () => {
+    await send(example("order_paid"));
+    expect(jobs().every((j) => (j.assignee_id ?? null) === null)).toBe(true);
+    expect(db.tables.contacts[0]).toMatchObject({ source: "website" });
+  });
+
+  it("an existing client's order goes straight to whoever handles them", async () => {
+    const RAVI = "b0000000-0000-4000-8000-0000000000b1";
+    db.tables.contacts.push({ id: "c-1", account_id: ACC, name: "Priya", phone: "9876543210", handled_by: RAVI, source: "referral" });
+    await send(example("order_paid"));
+    expect(jobs().map((j) => j.assignee_id)).toEqual([RAVI, RAVI]);
+    expect(events().find((e) => e.event_type === "created")?.details).toMatchObject({ assigned_to_handler: RAVI });
+    expect(db.tables.contacts[0].source).toBe("referral"); // never overwritten
+  });
+
   it("never duplicates jobs, even if the inbox record was lost", async () => {
     await send(example("order_paid"));
     db.tables.integration_inbox_events = [];

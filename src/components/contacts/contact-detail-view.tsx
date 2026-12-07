@@ -44,6 +44,8 @@ import {
   MoreVertical,
   Combine,
 } from 'lucide-react';
+import { UserCheck } from 'lucide-react';
+import { CONTACT_SOURCE_LABELS, isContactSource } from '@/lib/contacts/handled-by';
 import { MergeContactModal } from './merge-contact-modal';
 import { ContactRecurrencesTab } from './contact-recurrences-tab';
 
@@ -442,6 +444,7 @@ export function ContactDetailView({
                         {contact.company}
                       </span>
                     )}
+                    <HandledByLine contact={contact} />
                   </div>
                 </div>
                 </div>
@@ -796,5 +799,36 @@ export function ContactDetailView({
         />
       )}
     </Sheet>
+  );
+}
+
+/** "Handled by Ravi · Referral (from Mehta)" under the client's name. */
+function HandledByLine({ contact }: { contact: Contact }) {
+  const [name, setName] = useState<string | null>(null);
+  const handler = contact.handled_by ?? null;
+  useEffect(() => {
+    if (!handler) return;
+    let live = true;
+    void createClient()
+      .from('profiles')
+      .select('full_name')
+      .eq('user_id', handler)
+      .maybeSingle()
+      .then(({ data }) => {
+        if (live) setName((data as { full_name?: string | null } | null)?.full_name || 'Unnamed');
+      });
+    return () => {
+      live = false;
+    };
+  }, [handler]);
+
+  const source = contact.source && isContactSource(contact.source) ? CONTACT_SOURCE_LABELS[contact.source] : null;
+  if (contact.handled_by === undefined && !source) return null; // before migration 092
+  return (
+    <span className="flex items-center gap-1" title="New work for this client goes to this person. Change it with Edit.">
+      <UserCheck className="size-3" />
+      {handler ? `Handled by ${name ?? '…'}` : 'Not handled by anyone yet (front office)'}
+      {source && ` · ${source}${contact.source === 'referral' && contact.referred_by ? ` (from ${contact.referred_by})` : ''}`}
+    </span>
   );
 }

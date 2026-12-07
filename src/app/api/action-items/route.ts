@@ -1,6 +1,8 @@
 import { createClient } from "@/lib/supabase/server";
 import { NextResponse } from "next/server";
 import { todayIST } from "@/lib/dates";
+import { claimClientIfUnhandled, getHandledBy } from "@/lib/contacts/handled-by";
+import { supabaseAdmin } from "@/lib/flows/admin-client";
 
 export async function GET(req: Request) {
   const supabase = await createClient();
@@ -109,7 +111,9 @@ export async function POST(req: Request) {
     }
 
     const tDate = target_date || todayIST();
-    const finalAssigneeId = assignee_id || user.id;
+    // Nobody picked: the person who handles the client, else the creator.
+    const handler = assignee_id ? null : await getHandledBy(supabase, profile.account_id, contact_id);
+    const finalAssigneeId = assignee_id || handler || user.id;
 
     const { data, error } = await supabase
       .from('action_items')
@@ -135,6 +139,12 @@ export async function POST(req: Request) {
       .single();
 
     if (error) throw error;
+
+    // Work handed to someone else for a new client: they now handle the client.
+    // (A task you make for yourself, e.g. "call this lead", doesn't claim it.)
+    if (assignee_id && assignee_id !== user.id && contact_id) {
+      await claimClientIfUnhandled(supabaseAdmin(), profile.account_id, contact_id, assignee_id);
+    }
 
     if (finalAssigneeId !== user.id) {
       try {

@@ -26,6 +26,7 @@ import { checkStageChange, type JobStage } from "@/lib/jobs/stages";
 import { enqueueJobSync, type SyncJob } from "@/lib/bridge/outbox";
 import { deliverSoon } from "@/lib/bridge/outbox-runner";
 import { supabaseAdmin } from "@/lib/flows/admin-client";
+import { claimClientIfUnhandled } from "@/lib/contacts/handled-by";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -202,6 +203,11 @@ export async function PATCH(request: Request, { params }: Params) {
     if (evErr) console.error("[jobs] history write failed:", evErr);
 
     const saved = updated[0];
+    // A new client's first assigned job: that person now handles the client.
+    const jobContactId = (saved as { contact_id?: string | null }).contact_id;
+    if (typeof update.assignee_id === "string" && jobContactId) {
+      await claimClientIfUnhandled(supabaseAdmin(), ctx.accountId, jobContactId, update.assignee_id);
+    }
     if (update.stage !== undefined) {
       try {
         const queued = await enqueueJobSync(supabaseAdmin(), saved as SyncJob);

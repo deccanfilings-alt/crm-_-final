@@ -25,6 +25,16 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { Loader2, AlertTriangle } from 'lucide-react';
+import { CONTACT_SOURCES, CONTACT_SOURCE_LABELS } from '@/lib/contacts/handled-by';
+
+const SELECT_CLASS =
+  'h-9 w-full rounded-md border border-border bg-muted px-2.5 text-sm text-foreground outline-none focus:border-primary';
+
+/** Columns from migration 092; missing until it's applied. */
+function isMissingColumn(err: unknown): boolean {
+  const code = (err as { code?: string } | null)?.code;
+  return code === 'PGRST204' || code === '42703';
+}
 
 interface ContactFormProps {
   open: boolean;
@@ -53,6 +63,10 @@ export function ContactForm({
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [company, setCompany] = useState('');
+  const [handledBy, setHandledBy] = useState('');
+  const [source, setSource] = useState('');
+  const [referredBy, setReferredBy] = useState('');
+  const [members, setMembers] = useState<Array<{ user_id: string; full_name: string }>>([]);
   const [saving, setSaving] = useState(false);
 
   // Duplicate-phone detection for NEW contacts. `exact` (same digits)
@@ -74,9 +88,16 @@ export function ContactForm({
       setPhone(contact?.phone ?? '');
       setEmail(contact?.email ?? '');
       setCompany(contact?.company ?? '');
+      setHandledBy(contact?.handled_by ?? '');
+      setSource(contact?.source ?? '');
+      setReferredBy(contact?.referred_by ?? '');
       setSelectedTagIds(contactTags.map((ct) => ct.tag_id));
       setDupMatch(null);
       fetchTags();
+      void fetch('/api/account/members', { cache: 'no-store' })
+        .then((r) => (r.ok ? r.json() : { members: [] }))
+        .then((d: { members?: Array<{ user_id: string; full_name: string }> }) => setMembers(d.members ?? []))
+        .catch(() => setMembers([]));
     }
   }, [open, contact]);
 
@@ -166,33 +187,40 @@ export function ContactForm({
 
       let contactId = contact?.id;
 
+      const base = {
+        name: name.trim() || null,
+        phone: canonicalPhone(phone),
+        email: email.trim() || null,
+        company: company.trim() || null,
+      };
+      // Handled by / source / referred by (migration 092). If the database
+      // doesn't have them yet, the rest still saves.
+      const extra = {
+        handled_by: handledBy || null,
+        source: source || null,
+        referred_by: source === 'referral' ? referredBy.trim().slice(0, 200) || null : null,
+      };
+
       if (isEdit && contactId) {
-        const { error } = await supabase
-          .from('contacts')
-          .update({
-            name: name.trim() || null,
-            phone: canonicalPhone(phone),
-            email: email.trim() || null,
-            company: company.trim() || null,
-            updated_at: new Date().toISOString(),
-          })
-          .eq('id', contactId);
+        const save = (fields: Record<string, unknown>) =>
+          supabase
+            .from('contacts')
+            .update({ ...fields, updated_at: new Date().toISOString() })
+            .eq('id', contactId!);
+        let { error } = await save({ ...base, ...extra });
+        if (error && isMissingColumn(error)) ({ error } = await save(base));
         if (error) throw error;
       } else {
-        const { data, error } = await supabase
-          .from('contacts')
-          .insert({
-            user_id: user.id,
-            account_id: accountId,
-            name: name.trim() || null,
-            phone: canonicalPhone(phone),
-            email: email.trim() || null,
-            company: company.trim() || null,
-          })
-          .select('id')
-          .single();
+        const create = (fields: Record<string, unknown>) =>
+          supabase
+            .from('contacts')
+            .insert({ user_id: user.id, account_id: accountId, ...fields })
+            .select('id')
+            .single();
+        let { data, error } = await create({ ...base, ...extra });
+        if (error && isMissingColumn(error)) ({ data, error } = await create(base));
         if (error) throw error;
-        contactId = data.id;
+        contactId = data!.id;
       }
 
       // Sync tags
@@ -343,6 +371,57 @@ export function ContactForm({
               className="bg-muted border-border text-foreground placeholder:text-muted-foreground"
             />
           </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-2">
+              <Label htmlFor="cf-handled-by" className="text-muted-foreground">
+                Handled by
+              </Label>
+              <select
+                id="cf-handled-by"
+                value={handledBy}
+                onChange={(e) => setHandledBy(e.target.value)}
+                className={SELECT_CLASS}
+                title="New work for this client (website orders, recurring tasks) goes to this person. Empty = new client, for the front office."
+              >
+                <option value="">Nobody yet (front office)</option>
+                {members.map((m) => (
+                  <option key={m.user_id} value={m.user_id}>
+                    {m.full_name || 'Unnamed'}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="cf-source" className="text-muted-foreground">
+                Source
+              </Label>
+              <select id="cf-source" value={source} onChange={(e) => setSource(e.target.value)} className={SELECT_CLASS}>
+                <option value="">Not set</option>
+                {CONTACT_SOURCES.map((s) => (
+                  <option key={s} value={s}>
+                    {CONTACT_SOURCE_LABELS[s]}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {source === 'referral' && (
+            <div className="space-y-2">
+              <Label htmlFor="cf-referred-by" className="text-muted-foreground">
+                Referred by
+              </Label>
+              <Input
+                id="cf-referred-by"
+                value={referredBy}
+                maxLength={200}
+                onChange={(e) => setReferredBy(e.target.value)}
+                placeholder="Who referred them (name or client)"
+                className="bg-muted border-border text-foreground placeholder:text-muted-foreground"
+              />
+            </div>
+          )}
 
           <div className="space-y-2">
             <Label className="text-muted-foreground">Tags</Label>

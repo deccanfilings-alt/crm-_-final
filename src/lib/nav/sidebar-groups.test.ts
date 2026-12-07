@@ -17,7 +17,7 @@ describe("sidebar categories", () => {
     expect(groups.map((g) => [g.label, g.hrefs])).toEqual([
       ["Communication", ["/inbox", "/team-chat", "/broadcasts"]],
       ["Clients & Sales", ["/contacts", "/pipelines", "/billing"]],
-      ["Work", ["/jobs", "/action-items", "/team-action-items"]],
+      ["Work", ["/to-assign", "/jobs", "/action-items", "/team-action-items"]],
       ["Productivity", ["/attendance", "/workspace"]],
       ["Automation", ["/automations", "/flows", "/knowledge-bases"]],
     ]);
@@ -33,7 +33,7 @@ describe("sidebar categories", () => {
   it("pinned items move to Pinned and aren't repeated", () => {
     const { pinned, groups } = buildNavGroups(DEFAULT_CUSTOMIZABLE_HREFS, ["/jobs", "/inbox"], all);
     expect(pinned).toEqual(["/jobs"]); // Inbox can't be pinned
-    expect(groups.find((g) => g.id === "work")?.hrefs).toEqual(["/action-items", "/team-action-items"]);
+    expect(groups.find((g) => g.id === "work")?.hrefs).toEqual(["/to-assign", "/action-items", "/team-action-items"]);
   });
 
   it("hides what the person can't see, and empty categories", () => {

@@ -22,6 +22,8 @@ import {
   websiteOrderUrl,
 } from "@/lib/jobs/api";
 import { FINISHED_STAGES, isJobStage } from "@/lib/jobs/stages";
+import { claimClientIfUnhandled, getHandledBy } from "@/lib/contacts/handled-by";
+import { supabaseAdmin } from "@/lib/flows/admin-client";
 import { normalizeOrderRef } from "@/lib/orders/order-task-match";
 
 const LIST_LIMIT = 500;
@@ -146,6 +148,9 @@ export async function POST(request: Request) {
       if (!c) return NextResponse.json({ error: "Client not found" }, { status: 400 });
     }
 
+    // Nobody picked: the person who handles the client gets it.
+    const assigneeId = assignee.value ?? (await getHandledBy(ctx.supabase, ctx.accountId, contact.value));
+
     const { data: job, error } = await ctx.supabase
       .from("jobs")
       .insert({
@@ -154,7 +159,7 @@ export async function POST(request: Request) {
         website_order_id: orderId,
         website_item_id: itemId,
         service_name: serviceName,
-        assignee_id: assignee.value,
+        assignee_id: assigneeId,
         due_date: dueDate,
         amount,
         notes,
@@ -167,6 +172,10 @@ export async function POST(request: Request) {
       { job_id: job.id, event_type: "created", to_stage: job.stage, details: { source: "manual" } },
     ]);
     if (evErr) console.error("[jobs] history write failed:", evErr);
+    // A new client's first job: whoever it went to now handles the client.
+    if (contact.value && assigneeId) {
+      await claimClientIfUnhandled(supabaseAdmin(), ctx.accountId, contact.value, assigneeId);
+    }
 
     return NextResponse.json(
       { job: { ...job, website_order_url: websiteOrderUrl(job.website_order_id) } },

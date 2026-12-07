@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { canonicalPhone, findExistingContact, isUniqueViolation } from "@/lib/contacts/dedupe";
+import { getHandledBy, setSourceIfUnknown } from "@/lib/contacts/handled-by";
 import { todayIST } from "@/lib/dates";
 import { logTaskEvents } from "@/lib/tasks/events";
 import type { JobStage } from "@/lib/jobs/stages";
@@ -64,6 +65,8 @@ export async function upsertContact(ctx: BridgeContext, customer: Customer): Pro
     }
     throw new Error(`create contact: ${error.message}`);
   }
+  // A client the website brought in (does nothing before migration 092).
+  await setSourceIfUnknown(ctx.admin, ctx.accountId, data.id as string, "website");
   return data.id as string;
 }
 
@@ -119,9 +122,13 @@ async function jobsFor(ctx: BridgeContext, orderId: string, itemId: number | nul
 
 async function orderPaid(ctx: BridgeContext, ev: Extract<BridgeEvent, { event_type: "order_paid" }>): Promise<HandlerOutcome> {
   const contactId = await upsertContact(ctx, ev.customer);
+  // An existing client's order goes straight to whoever handles them; a new
+  // client's stays unassigned, for the front office's "To assign" list.
+  const handledBy = await getHandledBy(ctx.admin, ctx.accountId, contactId);
   const rows = ev.items.map((it) => ({
     account_id: ctx.accountId,
     contact_id: contactId,
+    assignee_id: handledBy,
     website_order_id: ev.order_id,
     website_item_id: it.item_id,
     service_name: it.service_name,
@@ -148,7 +155,13 @@ async function orderPaid(ctx: BridgeContext, ev: Extract<BridgeEvent, { event_ty
       job_id: j.id,
       event_type: "created",
       to_stage: j.stage,
-      details: { source: "website", event_id: ev.event_id, order_id: ev.order_id, item_id: j.website_item_id },
+      details: {
+        source: "website",
+        event_id: ev.event_id,
+        order_id: ev.order_id,
+        item_id: j.website_item_id,
+        ...(handledBy ? { assigned_to_handler: handledBy } : {}),
+      },
     })),
   );
   return {

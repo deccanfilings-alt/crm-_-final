@@ -101,6 +101,7 @@ export async function proxy(request: NextRequest) {
     '/contacts',
     '/pipelines',
     '/jobs',
+    '/to-assign',
     '/broadcasts',
     '/automations',
     '/settings',
