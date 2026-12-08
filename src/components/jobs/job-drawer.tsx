@@ -109,7 +109,7 @@ export function JobDrawer({ jobId, open, onOpenChange, members, canEdit, onChang
   const [ackFile, setAckFile] = useState<File | null>(null);
   const [ackNumber, setAckNumber] = useState("");
   const [notesDraft, setNotesDraft] = useState("");
-  // Close without acknowledgement (Team Leaders and owners, migration 094).
+  // Close without acknowledgement (Team Members and up, migrations 094/095).
   const canWaiveAck = useCan("close-without-ack");
   const [waiverOpen, setWaiverOpen] = useState(false);
   const [waiverReason, setWaiverReason] = useState("");

@@ -177,9 +177,10 @@ services never get one (US Accounting, bookkeeping, advice). For those, **Team L
 
 - The reason is kept on the job (`jobs.ack_waived_reason`, `ack_waived_by`) and in its history: "Closed without an
   acknowledgement: …". The website is told the order is completed, as with any close.
-- Team Members still need the file (the API returns 403 for them). Re-opening and closing again needs a file or a new reason.
-- The database rule stays: a closed job has its acknowledgement **or** a recorded reason, and only a Team Leader or
-  owner login may record one (migration 094: constraint
+- Team Members, Team Leaders and owners may do this (9 Dec 2026, migration 095; 094 allowed Team Leaders and owners only).
+  Viewers can't. A reason is always required. Re-opening and closing again needs a file or a new reason.
+- The database rule stays: a closed job has its acknowledgement **or** a recorded reason, and only a Team Member or
+  higher login may record one (migration 094, guard widened by 095: constraint
   `jobs_closed_needs_ack`, trigger `trg_jobs_ack_waiver_guard`). Undo: `supabase/undo/094_jobs_close_without_ack.undo.sql` moves such jobs back to Filed first.
 - API: `PATCH /api/jobs/:id` with `{ stage: "closed", close_without_ack: "<reason>" }`. Until 094 is run it answers 503.
 
