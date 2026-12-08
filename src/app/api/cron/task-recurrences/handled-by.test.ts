@@ -22,7 +22,7 @@ beforeEach(() => {
       // Nobody named: goes to whoever handles the client.
       { id: "r1", account_id: ACC, title: "GSTR-3B", contact_id: "c-ravi", assignee_id: null, frequency: "monthly", day_of_month: 20, lead_days: 5, next_due_date: "2026-12-01", active: true },
       // Someone named: stays with them.
-      { id: "r2", account_id: ACC, title: "TDS", contact_id: "c-ravi", assignee_id: ASHA, frequency: "monthly", day_of_month: 7, lead_days: 5, next_due_date: "2026-12-01", active: true },
+      { id: "r2", account_id: ACC, title: "TDS", contact_id: "c-ravi", assignee_id: ASHA, priority: "high", frequency: "monthly", day_of_month: 7, lead_days: 5, next_due_date: "2026-12-01", active: true },
       // Nobody named, nobody handles the client: unassigned as before.
       { id: "r3", account_id: ACC, title: "ITR", contact_id: "c-new", assignee_id: null, frequency: "yearly", day_of_month: 31, lead_days: 5, next_due_date: "2026-12-01", active: true },
     ],
@@ -37,5 +37,12 @@ describe("recurring tasks and Handled by", () => {
     expect(res.status).toBe(200);
     const byTitle = Object.fromEntries(db.tables.action_items.map((t) => [t.title, t.assignee_id ?? null]));
     expect(byTitle).toEqual({ "GSTR-3B": RAVI, TDS: ASHA, ITR: null });
+  });
+
+  it("a rule's 'medium' priority becomes the task's 'normal' (the tasks table has no 'medium')", async () => {
+    db.tables.task_recurrences[0].priority = "medium";
+    await POST(new Request("http://x/api/cron/task-recurrences", { method: "POST" }));
+    const byTitle = Object.fromEntries(db.tables.action_items.map((t) => [t.title, t.priority]));
+    expect(byTitle).toEqual({ "GSTR-3B": "normal", TDS: "high", ITR: "normal" });
   });
 });

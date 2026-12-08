@@ -1,3 +1,4 @@
+import { toTaskPriority } from '@/lib/tasks/priority';
 import { timingSafeEqual } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/flows/admin-client';
@@ -89,7 +90,7 @@ export async function POST(request: Request) {
             assignee_id: assigneeId,
             agent_id: assigneeId,
             contact_id: rec.contact_id || null,
-            priority: rec.priority || 'medium',
+            priority: toTaskPriority(rec.priority),
             status: 'todo',
             target_date: rec.next_due_date,
             source: 'recurring',
