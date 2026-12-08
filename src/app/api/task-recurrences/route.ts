@@ -1,3 +1,4 @@
+import { toRulePriority } from '@/lib/tasks/priority';
 import { createClient } from '@/lib/supabase/server';
 import { NextResponse } from 'next/server';
 
@@ -88,7 +89,7 @@ export async function POST(req: Request) {
         title,
         description: description || null,
         assignee_id: assignee_id || user.id,
-        priority: priority || 'medium',
+        priority: toRulePriority(priority),
         contact_id: contact_id || null,
         frequency,
         day_of_month: day_of_month || null,

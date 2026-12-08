@@ -410,21 +410,26 @@ export function TaskSheet({ task, open, onOpenChange, onUpdate, onDelete }: Task
 
       const updated = await res.json();
       if (isRepeating && formData.target_date) {
-        await fetch("/api/task-recurrences", {
+        const recRes = await fetch("/api/task-recurrences", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             title: formData.title || task.title,
             description: formData.description || null,
             assignee_id: formData.assignee_id || user?.id,
-            priority: formData.priority || "medium",
+            priority: formData.priority || "normal", // the API turns this into the rule's "medium"
             contact_id: formData.contact_id || null,
             frequency: repeatFrequency,
             lead_days: repeatLeadDays,
             next_due_date: formData.target_date,
           }),
-        }).catch((e) => console.error("Failed to create recurrence:", e));
-        toast.success("Recurring schedule configured!");
+        }).catch(() => null);
+        if (recRes?.ok) {
+          toast.success("Recurring schedule configured!");
+        } else {
+          const err = await recRes?.json().catch(() => null);
+          toast.error(`The task was saved, but the repeat wasn't: ${err?.error || "please try again"}`);
+        }
       }
       onUpdate({ ...task, ...updated });
       toast.success("Task updated");
