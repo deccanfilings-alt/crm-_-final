@@ -112,10 +112,9 @@ const customizableNavItems: NavItem[] = [
   // One item: the billing pages have Quotations / Invoices / Receipts tabs.
   { href: "/billing", label: "Billing", icon: Receipt, target: "/billing/quotations", activePrefixes: ["/billing", "/quotations"] },
   { href: "/broadcasts", label: "Broadcasts", icon: Megaphone },
-  { href: "/action-items", label: "My Action Items", icon: CheckSquare },
+  { href: "/tasks", label: "Tasks", icon: CheckSquare, activePrefixes: ["/tasks", "/action-items", "/team-action-items"] },
   { href: "/automations", label: "Automations", icon: Zap },
   { href: "/flows", label: "Flows", icon: Bot },
-  { href: "/team-action-items", label: "Team Action Items", icon: CheckSquare },
   { href: "/attendance", label: "Attendance", icon: Clock },
   { href: "/workspace", label: "Workspace", icon: MonitorSmartphone },
   { href: "/knowledge-bases", label: "Knowledge", icon: BrainCircuit },
@@ -192,7 +191,6 @@ export function Sidebar({ open = false, onClose, isCollapsed = false, onToggleCo
     const isVisible = (href: string) => {
       if (href === FIXED_FIRST) return true;
       if (!customizableNavMap.has(href)) return false;
-      if (href === "/team-action-items" && accountRole !== "admin" && accountRole !== "owner") return false;
       return true;
     };
     return buildNavGroups(order, pinned, isVisible);

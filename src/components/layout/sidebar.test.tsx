@@ -44,7 +44,7 @@ describe("Sidebar categories", () => {
       "Dashboard",
       "Communication", "Inbox", "Team Chat", "Broadcasts",
       "Clients &amp; Sales", "Contacts", "Pipelines", "Billing",
-      "Work", "Jobs", "My Action Items", "Team Action Items",
+      "Work", "Jobs", "Tasks",
       "Productivity", "Attendance", "Workspace",
       "Automation", "Automations", "Flows", "Knowledge",
       "Settings",
@@ -53,9 +53,11 @@ describe("Sidebar categories", () => {
     expect([...pos].sort((a, b) => a - b)).toEqual(pos);
   });
 
-  it("Team Action Items only for Team Leaders and the owner", () => {
+  it("one Tasks item for everyone (the Team tab inside is for Team Leaders and the owner)", () => {
     state.role = "agent";
-    expect(text(renderToString(<Sidebar />))).not.toContain("|Team Action Items|");
+    const t = text(renderToString(<Sidebar />));
+    expect(t).toContain("|Tasks|");
+    expect(t).not.toContain("Action Items");
   });
 
   it("pinned items sit above the categories", () => {

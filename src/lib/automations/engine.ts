@@ -781,7 +781,7 @@ async function runStep(step: AutomationStep, args: ExecuteArgs): Promise<string>
           type: 'task_assigned',
           title: `Task assigned: ${title}`,
           body: description || 'New task assigned by automation',
-          link: `/action-items?task=${insertedTask.id}`,
+          link: `/tasks?task=${insertedTask.id}`,
           read: false,
           created_at: new Date().toISOString(),
         })

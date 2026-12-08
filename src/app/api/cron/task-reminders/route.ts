@@ -89,7 +89,7 @@ async function handleTaskReminders(request: Request) {
         type: 'task_assigned',
         title,
         body: `Task deadline is approaching at ${timeFormatted}.`,
-        link: `/action-items?task=${task.id}`,
+        link: `/tasks?task=${task.id}`,
         read: false,
         created_at: new Date().toISOString(),
       });

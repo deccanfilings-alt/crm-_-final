@@ -220,7 +220,7 @@ describe('Task 7: create_task automation step', () => {
           user_id: 'agent-priya',
           type: 'task_assigned',
           title: 'Task assigned: Follow up with Aarav Patel',
-          link: '/action-items?task=task-new-123',
+          link: '/tasks?task=task-new-123',
         })
       );
     });

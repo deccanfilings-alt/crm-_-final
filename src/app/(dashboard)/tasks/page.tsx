@@ -1,0 +1,77 @@
+"use client";
+
+// Tasks: one page for action items (docs/work-assignment.md, "Tasks").
+//   ?view=mine (default)  My tasks: planner, board and list for a day
+//   ?view=open            All open: every open task across dates, with filters
+//   ?view=team            Team: dashboard, plans and daily view (Team Leaders and owners)
+// The old /action-items and /team-action-items addresses redirect here.
+
+import { Suspense, useCallback } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { CheckSquare, ListTodo, Users } from "lucide-react";
+
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { MyTasksView } from "@/components/tasks/my-tasks-view";
+import { OpenTasksView } from "@/components/tasks/open-tasks-view";
+import { TeamTasksView } from "@/components/tasks/team-tasks-view";
+import { useAuth } from "@/hooks/use-auth";
+
+type View = "mine" | "open" | "team";
+
+function TasksContent() {
+  const { isAdmin, isOwner, profileLoading } = useAuth();
+  const canTeam = isAdmin || isOwner;
+  const params = useSearchParams();
+  const router = useRouter();
+  const pathname = usePathname();
+  const raw = params?.get("view");
+  const view: View = raw === "open" || (raw === "team" && canTeam) ? raw : "mine";
+
+  const setView = useCallback(
+    (v: string) => {
+      const sp = new URLSearchParams();
+      if (v !== "mine") sp.set("view", v);
+      const qs = sp.toString();
+      router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+    },
+    [router, pathname],
+  );
+
+  if (profileLoading) return <div className="p-6 text-center text-muted-foreground">Loading tasks...</div>;
+
+  return (
+    <div className="flex h-full w-full flex-col space-y-4 overflow-hidden">
+      <div className="flex flex-wrap items-center justify-between gap-3 shrink-0">
+        <h1 className="text-3xl font-bold tracking-tight">Tasks</h1>
+        <Tabs value={view} onValueChange={setView}>
+          <TabsList>
+            <TabsTrigger value="mine" className="gap-1.5">
+              <CheckSquare className="h-4 w-4" /> My tasks
+            </TabsTrigger>
+            <TabsTrigger value="open" className="gap-1.5">
+              <ListTodo className="h-4 w-4" /> All open
+            </TabsTrigger>
+            {canTeam && (
+              <TabsTrigger value="team" className="gap-1.5">
+                <Users className="h-4 w-4" /> Team
+              </TabsTrigger>
+            )}
+          </TabsList>
+        </Tabs>
+      </div>
+      <div className="flex-1 min-h-0 overflow-hidden">
+        {view === "mine" && <MyTasksView />}
+        {view === "open" && <OpenTasksView />}
+        {view === "team" && <TeamTasksView />}
+      </div>
+    </div>
+  );
+}
+
+export default function TasksPage() {
+  return (
+    <Suspense fallback={<div className="p-6 text-center text-muted-foreground">Loading tasks...</div>}>
+      <TasksContent />
+    </Suspense>
+  );
+}

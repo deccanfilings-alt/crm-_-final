@@ -79,7 +79,7 @@ export async function POST(request: Request) {
           type: 'task_assigned',
           title: '📋 New Task Assigned',
           body: `${profile?.full_name || 'A teammate'} assigned you: "${title.trim()}"`,
-          link: `/action-items?task=${actionItem.id}`,
+          link: `/tasks?task=${actionItem.id}`,
           read: false,
           created_at: new Date().toISOString(),
         })

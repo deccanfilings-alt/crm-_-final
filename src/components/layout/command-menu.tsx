@@ -20,7 +20,7 @@ const NAVIGATION_ITEMS = [
   { title: "Dashboard", href: "/dashboard", icon: <Compass className="mr-2 h-4 w-4" /> },
   { title: "Contacts", href: "/contacts", icon: <Compass className="mr-2 h-4 w-4" /> },
   { title: "Pipelines", href: "/pipelines", icon: <Compass className="mr-2 h-4 w-4" /> },
-  { title: "Action Items", href: "/action-items", icon: <Compass className="mr-2 h-4 w-4" /> },
+  { title: "Tasks", href: "/tasks", icon: <Compass className="mr-2 h-4 w-4" /> },
   { title: "Broadcasts", href: "/broadcasts", icon: <Compass className="mr-2 h-4 w-4" /> },
   { title: "Quotations", href: "/billing/quotations", icon: <Compass className="mr-2 h-4 w-4" /> },
   { title: "New Quotation", href: "/billing/quotations/new", icon: <Compass className="mr-2 h-4 w-4" /> },
@@ -186,7 +186,7 @@ export function CommandMenu() {
               {results.action_items.map((task) => (
                 <button
                   key={task.id}
-                  onClick={() => handleSelect(`/action-items`)}
+                  onClick={() => handleSelect(`/tasks?task=${task.id}`)}
                   className="flex w-full cursor-pointer select-none items-center rounded-sm px-2 py-2 text-sm outline-none hover:bg-muted transition-colors"
                 >
                   <CheckSquare className="mr-2 h-4 w-4 text-blue-500" />

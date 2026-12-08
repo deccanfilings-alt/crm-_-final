@@ -71,3 +71,16 @@ Database: migration 093 (`contact_handler_batches`, `contact_handler_changes`, t
 update is needed, and nothing is logged. Code: `src/lib/contacts/bulk-handler.ts`,
 `src/app/api/contacts/bulk-handled-by`, `src/app/api/contacts/handler-batches`,
 `src/components/contacts/bulk-handled-by-dialog.tsx`.
+
+## Tasks (8 Dec 2026)
+
+My Action Items and Team Action Items are one page, **Work → Tasks** (`/tasks`). Same tasks as before; nothing moved.
+
+| Tab | Who | What |
+|---|---|---|
+| **My tasks** (`/tasks`) | everyone | The old My Action Items: planner, board and list for a day, overdue banner |
+| **All open** (`/tasks?view=open`) | everyone | Every open task across dates, oldest due first. Filters: person (Team Leaders and owners: anyone or everyone), status, due (overdue, today, next 7 days, later), client name. Staff only ever see their own. |
+| **Team** (`/tasks?view=team`) | Team Leaders, owners | The old Team Action Items: dashboard, weekly/quarterly plans, daily view |
+
+The old addresses (`/action-items`, `/team-action-items`, with `?task=` / `?member=`) redirect, so old notification
+links still open the right task. Saved sidebars with the old items show one **Tasks** item.
