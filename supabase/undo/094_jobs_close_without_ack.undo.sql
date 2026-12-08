@@ -9,6 +9,9 @@ UPDATE public.jobs
    SET stage = 'filed', closed_at = NULL
  WHERE stage = 'closed' AND ack_file_path IS NULL;
 
+DROP TRIGGER IF EXISTS trg_jobs_ack_waiver_guard ON public.jobs;
+DROP FUNCTION IF EXISTS public.jobs_ack_waiver_guard();
+
 ALTER TABLE public.jobs DROP CONSTRAINT IF EXISTS jobs_closed_needs_ack;
 ALTER TABLE public.jobs
   ADD CONSTRAINT jobs_closed_needs_ack CHECK (stage <> 'closed' OR ack_file_path IS NOT NULL);
