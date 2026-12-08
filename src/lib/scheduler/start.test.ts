@@ -31,6 +31,16 @@ describe("decideScheduler", () => {
     expect(decideScheduler({ NODE_ENV: "production", CRON_SECRET: "x", CRON_JOBS: "nope" }, all).start).toBe(false);
   });
 
+  it("CRON_BASE_URL calls the jobs at that address instead (origin only)", () => {
+    const d = decideScheduler({ NODE_ENV: "production", CRON_SECRET: "x", PORT: "8080", CRON_BASE_URL: " https://crm.example.com/ " }, jobs);
+    expect(d.start && d.baseUrl).toBe("https://crm.example.com");
+    const p = decideScheduler({ NODE_ENV: "production", CRON_SECRET: "x", CRON_BASE_URL: "https://crm.example.com/x/y" }, jobs);
+    expect(p.start && p.baseUrl).toBe("https://crm.example.com");
+    for (const bad of ["crm.example.com", "ftp://crm.example.com", "https://u:p@crm.example.com"]) {
+      expect(decideScheduler({ NODE_ENV: "production", CRON_SECRET: "x", CRON_BASE_URL: bad }, jobs).start).toBe(false);
+    }
+  });
+
   it("defaults the port to 3000", () => {
     const d = decideScheduler({ NODE_ENV: "production", CRON_SECRET: "x" }, jobs);
     expect(d.start && d.baseUrl).toBe("http://127.0.0.1:3000");

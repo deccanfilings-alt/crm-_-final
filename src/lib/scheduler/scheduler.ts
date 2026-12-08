@@ -131,7 +131,7 @@ export function createCronScheduler(opts: SchedulerOptions): CronScheduler {
       } catch (err) {
         error =
           controller.signal.aborted ? `timed out after ${timeoutMs}ms` :
-          err instanceof Error ? err.message : String(err);
+          describeFetchError(err);
         log(`[cron] ${job.path} error ${error} ${Date.now() - started}ms`);
       } finally {
         clearTimeout(abort);
@@ -178,4 +178,14 @@ export function createCronScheduler(opts: SchedulerOptions): CronScheduler {
       if (timer) clearTimeout(timer);
     },
   };
+}
+
+/** "fetch failed" plus the network reason (e.g. ECONNREFUSED 127.0.0.1:3000), never headers. */
+export function describeFetchError(err: unknown): string {
+  if (!(err instanceof Error)) return String(err);
+  const cause = (err as { cause?: { code?: unknown; address?: unknown; port?: unknown; message?: unknown } }).cause;
+  if (!cause || typeof cause !== "object") return err.message;
+  const where = typeof cause.address === "string" ? ` ${cause.address}${cause.port ? `:${cause.port}` : ""}` : "";
+  const why = typeof cause.code === "string" ? cause.code : typeof cause.message === "string" ? cause.message : "";
+  return why ? `${err.message}: ${why}${where}`.slice(0, 300) : err.message;
 }

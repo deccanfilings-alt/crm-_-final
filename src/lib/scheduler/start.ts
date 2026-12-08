@@ -15,7 +15,9 @@ import { createCronScheduler, parseJobs, type CronJob, type CronScheduler } from
  * Schedules come from vercel.json so the two hosts can't drift apart.
  * CRON_JOBS (optional, comma-separated route names such as
  * "bridge-outbox,bridge-reconcile") runs only those jobs.
- * Jobs are called on this server itself: http://127.0.0.1:<PORT>.
+ * Jobs are called on this server itself: http://127.0.0.1:<PORT>, or at
+ * CRON_BASE_URL when set (e.g. https://crm.deccanfilings.com, for hosts
+ * where the app isn't reachable on 127.0.0.1, such as Hostinger).
  */
 
 type Env = Record<string, string | undefined>;
@@ -43,8 +45,24 @@ export function decideScheduler(env: Env, jobs: CronJob[] = cronJobsFromVercelCo
   if (only.length > 0) jobs = jobs.filter((j) => only.includes(j.path.split("/").pop() ?? ""));
   if (jobs.length === 0) return { start: false, reason: "no cron jobs to run (vercel.json / CRON_JOBS)" };
   parseJobs(jobs); // throw early on a bad schedule
+  const custom = cronBaseUrl(env.CRON_BASE_URL);
+  if (custom === "invalid") return { start: false, reason: "CRON_BASE_URL must be an http(s) address like https://crm.example.com" };
   const port = env.PORT || "3000";
-  return { start: true, baseUrl: `http://127.0.0.1:${port}`, secret: env.CRON_SECRET, jobs };
+  return { start: true, baseUrl: custom ?? `http://127.0.0.1:${port}`, secret: env.CRON_SECRET, jobs };
+}
+
+/** CRON_BASE_URL as an origin (no trailing slash or path), null when unset, "invalid" otherwise. */
+function cronBaseUrl(raw: string | undefined): string | null | "invalid" {
+  const v = (raw ?? "").trim();
+  if (!v) return null;
+  try {
+    const u = new URL(v);
+    if (u.protocol !== "https:" && u.protocol !== "http:") return "invalid";
+    if (u.username || u.password) return "invalid";
+    return u.origin;
+  } catch {
+    return "invalid";
+  }
 }
 
 const GLOBAL_KEY = "__dfCronScheduler";
