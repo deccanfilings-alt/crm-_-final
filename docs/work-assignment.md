@@ -168,3 +168,16 @@ Orders taken at the office, by phone or walk-in have no website order. **Jobs �
   (`src/lib/bridge/outbox.ts`). History records them as created with source `offline`.
 - Everything else is the same as any job: stages, assignee, due date (with reasons), My work and the monthly report.
 - API: `POST /api/jobs` with `offline: true` and optional `offline_ref`. Rules: `src/lib/jobs/offline.ts`. No migration.
+
+## Close without acknowledgement (8 Dec 2026)
+
+Closing a job normally needs the acknowledgement file (the portal's receipt: ITR-V, GST ARN, MCA SRN, etc.). Some
+services never get one (US Accounting, bookkeeping, advice). For those, **Team Leaders and owners** can click
+**Closed → "No acknowledgement for this service? Close without one"**, type why, and close.
+
+- The reason is kept on the job (`jobs.ack_waived_reason`, `ack_waived_by`) and in its history: "Closed without an
+  acknowledgement: …". The website is told the order is completed, as with any close.
+- Team Members still need the file (the API returns 403 for them). Re-opening and closing again needs a file or a new reason.
+- The database rule stays: a closed job has its acknowledgement **or** a recorded reason (migration 094, constraint
+  `jobs_closed_needs_ack`). Undo: `supabase/undo/094_jobs_close_without_ack.undo.sql` moves such jobs back to Filed first.
+- API: `PATCH /api/jobs/:id` with `{ stage: "closed", close_without_ack: "<reason>" }`. Until 094 is run it answers 503.

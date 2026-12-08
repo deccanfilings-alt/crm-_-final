@@ -24,9 +24,11 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
+import { useCan } from "@/hooks/use-can";
 import { ACK_ALLOWED_TYPES, ACK_MAX_BYTES, checkAckFile } from "@/lib/jobs/acknowledgement";
 import {
   JOB_STAGES,
+  MAX_ACK_WAIVER_LENGTH,
   MAX_STAGE_REASON_LENGTH,
   STAGE_INFO,
   type JobStage,
@@ -64,6 +66,7 @@ function describeEvent(e: JobEvent, members: TeamMember[]): string {
       const from = e.from_stage ? STAGE_INFO[e.from_stage]?.label : "?";
       const to = e.to_stage ? STAGE_INFO[e.to_stage]?.label : "?";
       const reason = typeof e.details?.reason === "string" ? `: "${e.details.reason}"` : "";
+      if (e.details?.without_ack) return `Closed without an acknowledgement${reason}`;
       return `Moved from ${from} to ${to}${reason}`;
     }
     case "assigned":
@@ -106,6 +109,10 @@ export function JobDrawer({ jobId, open, onOpenChange, members, canEdit, onChang
   const [ackFile, setAckFile] = useState<File | null>(null);
   const [ackNumber, setAckNumber] = useState("");
   const [notesDraft, setNotesDraft] = useState("");
+  // Close without acknowledgement (Team Leaders and owners, migration 094).
+  const canWaiveAck = useCan("close-without-ack");
+  const [waiverOpen, setWaiverOpen] = useState(false);
+  const [waiverReason, setWaiverReason] = useState("");
   // A set due date being moved: held here until a reason is picked.
   const [pendingDue, setPendingDue] = useState<string | null>(null);
   const [dueReason, setDueReason] = useState<DueReasonValue>({ reason: "", note: "" });
@@ -190,6 +197,7 @@ export function JobDrawer({ jobId, open, onOpenChange, members, canEdit, onChang
       return;
     }
     if (stage === "closed" && !job.ack_file_path) {
+      setWaiverOpen(false);
       setPending("closed");
       return;
     }
@@ -396,7 +404,7 @@ export function JobDrawer({ jobId, open, onOpenChange, members, canEdit, onChang
                 <div className="space-y-2 rounded-lg border border-emerald-500/30 bg-emerald-500/5 p-3">
                   <p className="text-sm font-medium">Upload the acknowledgement to close this job</p>
                   <div className="space-y-1.5">
-                    <Label htmlFor="job-ack-file">File (PDF or image, up to {ACK_MAX_BYTES / 1024 / 1024} MB)</Label>
+                    <Label htmlFor="job-ack-file">File (required: PDF or image, up to {ACK_MAX_BYTES / 1024 / 1024} MB)</Label>
                     <Input
                       id="job-ack-file"
                       type="file"
@@ -423,6 +431,54 @@ export function JobDrawer({ jobId, open, onOpenChange, members, canEdit, onChang
                       Upload and close
                     </Button>
                   </div>
+                  {canWaiveAck && (
+                    <div className="space-y-2 border-t border-emerald-500/20 pt-2">
+                      {waiverOpen ? (
+                        <>
+                          <Label htmlFor="job-ack-waiver">Close without acknowledgement: why is there none?</Label>
+                          <Textarea
+                            id="job-ack-waiver"
+                            value={waiverReason}
+                            onChange={(e) => setWaiverReason(e.target.value)}
+                            maxLength={MAX_ACK_WAIVER_LENGTH}
+                            rows={2}
+                            placeholder="e.g. US Accounting: no government filing; report sent to the client on 5 Dec"
+                          />
+                          <div className="flex justify-end gap-2">
+                            <Button variant="ghost" size="sm" disabled={saving} onClick={() => setWaiverOpen(false)}>
+                              Back
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              disabled={saving || !waiverReason.trim()}
+                              onClick={() =>
+                                void patch(
+                                  { stage: "closed", close_without_ack: waiverReason.trim() },
+                                  "Closed without acknowledgement",
+                                ).then((ok) => {
+                                  if (ok) setPending(null);
+                                })
+                              }
+                            >
+                              Close without acknowledgement
+                            </Button>
+                          </div>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          className="text-xs text-muted-foreground underline-offset-2 hover:underline"
+                          onClick={() => {
+                            setWaiverReason("");
+                            setWaiverOpen(true);
+                          }}
+                        >
+                          No acknowledgement for this service? Close without one
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
             </section>

@@ -95,13 +95,16 @@ export function websiteStatusFor(stage: JobStage): WebsiteItemStatus | null {
 }
 
 export type StageChangeCheck =
-  | { ok: true; reason: string | null }
+  | { ok: true; reason: string | null; ackWaived?: string }
   | { ok: false; error: string };
+
+export const MAX_ACK_WAIVER_LENGTH = 500;
 
 /**
  * Rules for moving a job to `to`:
  *   - `closed` needs the acknowledgement file on record (uploaded
- *     already, or in the same request);
+ *     already, or in the same request), or `closeWithoutAck`: the reason
+ *     there is none (Team Leaders and owners; the caller checks the role);
  *   - `awaiting_client` needs a short reason, which the client sees;
  *   - moving to the stage it's already in is rejected (nothing to do).
  * Any other move is allowed, including re-opening a closed job, so
@@ -112,13 +115,23 @@ export function checkStageChange(args: {
   to: unknown;
   hasAcknowledgement: boolean;
   reason?: unknown;
+  /** Why the job can close without an acknowledgement (migration 094). */
+  closeWithoutAck?: unknown;
 }): StageChangeCheck {
   const { from, to, hasAcknowledgement } = args;
   if (!isJobStage(to)) return { ok: false, error: "Unknown stage" };
   if (to === from) return { ok: false, error: `The job is already in ${STAGE_INFO[to].label}` };
 
   if (to === "closed" && !hasAcknowledgement) {
-    return { ok: false, error: "Upload the acknowledgement before closing the job" };
+    if (args.closeWithoutAck === undefined || args.closeWithoutAck === null) {
+      return { ok: false, error: "Upload the acknowledgement before closing the job" };
+    }
+    const why = typeof args.closeWithoutAck === "string" ? args.closeWithoutAck.replace(/\s+/g, " ").trim() : "";
+    if (!why) return { ok: false, error: "Say why there's no acknowledgement" };
+    if (why.length > MAX_ACK_WAIVER_LENGTH) {
+      return { ok: false, error: `Keep the reason under ${MAX_ACK_WAIVER_LENGTH} characters` };
+    }
+    return { ok: true, reason: null, ackWaived: why };
   }
 
   if (to === "awaiting_client") {

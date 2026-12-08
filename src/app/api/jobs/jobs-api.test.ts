@@ -197,6 +197,46 @@ describe("PATCH /api/jobs/:id", () => {
     ]);
   });
 
+  it("lets Team Leaders close without an acknowledgement, with a reason", async () => {
+    // Team Members can't.
+    expect((await patch({ stage: "closed", close_without_ack: "No govt filing" })).status).toBe(403);
+
+    state.role = "admin";
+    expect((await patch({ stage: "closed", close_without_ack: "  " })).status).toBe(400);
+    expect((await patch({ stage: "closed" })).status).toBe(400);
+
+    state.calls = [];
+    const res = await patch({ stage: "closed", close_without_ack: "US Accounting: no government filing" });
+    expect(res.status).toBe(200);
+    const upd = state.calls.find((c) => c.table === "jobs" && c.op === "update")!;
+    expect(upd.payload).toMatchObject({
+      stage: "closed",
+      ack_waived_reason: "US Accounting: no government filing",
+      ack_waived_by: "user-me",
+      stage_reason: null,
+    });
+    const ev = state.calls.find((c) => c.table === "job_events" && c.op === "insert")!;
+    expect(ev.payload).toEqual([
+      expect.objectContaining({
+        event_type: "stage_changed",
+        to_stage: "closed",
+        details: { reason: "US Accounting: no government filing", without_ack: true },
+      }),
+    ]);
+  });
+
+  it("says to run migration 094 if the columns aren't there yet", async () => {
+    state.role = "owner";
+    state.respond = (c) => {
+      if (c.table === "jobs" && c.op === "select") return { data: jobRow(), error: null };
+      if (c.table === "jobs" && c.op === "update") return { data: null, error: { code: "PGRST204", message: "no column" } };
+      return { data: null, error: null };
+    };
+    const res = await patch({ stage: "closed", close_without_ack: "No filing" });
+    expect(res.status).toBe(503);
+    expect((await res.json()).error).toMatch(/094/);
+  });
+
   it("re-closes a job that already has its acknowledgement", async () => {
     state.respond = (c) => {
       if (c.table === "jobs" && c.op === "select") return { data: jobRow({ stage: "review", ack_file_path: "a/b.pdf" }), error: null };
