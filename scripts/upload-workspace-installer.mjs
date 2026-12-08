@@ -9,8 +9,9 @@
 // installers/latest.json at it. Signed-in staff download it through the CRM.
 // Older installers stay in the bucket; nothing is deleted.
 
-import { createHash } from "node:crypto";
-import { readFileSync, statSync } from "node:fs";
+import { createHash, createPrivateKey, sign } from "node:crypto";
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createClient } from "@supabase/supabase-js";
@@ -53,6 +54,15 @@ const size = statSync(file).size;
 const sha256 = createHash("sha256").update(bytes).digest("hex");
 console.log(`Installer ${name}: ${(size / 1048576).toFixed(1)} MB, sha256 ${sha256.slice(0, 16)}…`);
 
+const keyFile = env.DFW_SIGNING_KEY_FILE || join(homedir(), ".dfw-signing", "workspace-update-key.pem");
+if (!existsSync(keyFile)) {
+  console.error(`No signing key at ${keyFile}. Without it the apps can't update themselves; refusing to upload.`);
+  process.exit(1);
+}
+const message = ["DFW-UPDATE/1", name, version, String(size), sha256].join("\n");
+const signature = sign(null, Buffer.from(message), createPrivateKey(readFileSync(keyFile))).toString("base64");
+console.log("Signed with the update key.");
+
 const { data: bucket } = await db.storage.getBucket(BUCKET);
 if (!bucket) {
   const { error } = await db.storage.createBucket(BUCKET, { public: false });
@@ -76,7 +86,11 @@ for (let i = 0, n = 1; i < size; i += PART, n++) {
   console.log(`Uploaded ${BUCKET}/${path} (${(chunk.length / 1048576).toFixed(1)} MB)`);
 }
 
-const latest = { version, name, size, sha256, parts, uploaded_at: new Date().toISOString() };
+// Sign it, so the app (0.1.8+) can update itself: the app installs only what
+// this key signed. The private key never leaves this PC: it's read from
+// DFW_SIGNING_KEY_FILE or %USERPROFILE%\.dfw-signing\workspace-update-key.pem,
+// and is never printed. Same message as updateMessage() in src/lib/workspace/installer.ts.
+const latest = { version, name, size, sha256, parts, signature, uploaded_at: new Date().toISOString() };
 const meta = await db.storage
   .from(BUCKET)
   .upload("installers/latest.json", Buffer.from(JSON.stringify(latest, null, 2)), { contentType: "application/json", upsert: true });

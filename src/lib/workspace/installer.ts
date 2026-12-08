@@ -12,6 +12,16 @@ export interface InstallerInfo {
   size: number;
   sha256: string;
   parts: Array<{ path: string; size: number }>;
+  /** Ed25519 signature of updateMessage() (base64), from the upload script. Null on old uploads. */
+  signature: string | null;
+}
+
+/**
+ * What the upload script signs and the app checks before installing an
+ * update. KEEP IN SYNC with ERP_DCF/src/shared/update.ts.
+ */
+export function updateMessage(i: { name: string; version: string; size: number; sha256: string }): string {
+  return ["DFW-UPDATE/1", i.name, i.version, String(i.size), i.sha256].join("\n");
 }
 
 /** Reads latest.json; null if it's missing or doesn't add up. */
@@ -37,5 +47,7 @@ export function parseInstallerMeta(text: string): InstallerInfo | null {
     parts.push({ path: r.path, size: r.size });
   }
   if (parts.reduce((a, p) => a + p.size, 0) !== size) return null;
-  return { version, name, size, sha256, parts };
+  // An Ed25519 signature is 64 bytes: 88 base64 characters.
+  const signature = typeof o.signature === "string" && /^[A-Za-z0-9+/]{86}==$/.test(o.signature) ? o.signature : null;
+  return { version, name, size, sha256, parts, signature };
 }
