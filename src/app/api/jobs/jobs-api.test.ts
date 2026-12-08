@@ -308,6 +308,46 @@ describe("GET / POST /api/jobs", () => {
     expect(state.calls.some((c) => c.table === "job_events" && c.op === "insert")).toBe(true);
   });
 
+  it("creates offline jobs without a website order, numbering repeats on one receipt", async () => {
+    let inserts = 0;
+    state.respond = (c) => {
+      if (c.table === "jobs" && c.op === "insert") {
+        inserts++;
+        // The first two references are taken (two services already on receipt R-1024).
+        if (inserts <= 2) return { data: null, error: { code: "23505", message: "duplicate" } };
+        return { data: { id: JOB_ID, stage: "new", ...(c.payload as object) }, error: null };
+      }
+      return { data: null, error: null };
+    };
+    const res = await createJob(
+      new Request("http://x", {
+        method: "POST",
+        body: JSON.stringify({ service_name: "ITR filing", offline: true, offline_ref: "R 1024", website_item_id: "5" }),
+      }),
+    );
+    expect(res.status).toBe(201);
+    const orders = state.calls.filter((c) => c.table === "jobs" && c.op === "insert").map((c) => c.payload);
+    expect(orders).toEqual([
+      expect.objectContaining({ website_order_id: "OFF-R-1024", website_item_id: null }),
+      expect.objectContaining({ website_order_id: "OFF-R-1024-2" }),
+      expect.objectContaining({ website_order_id: "OFF-R-1024-3" }),
+    ]);
+    const body = await res.json();
+    expect(body.job.website_order_url).toBeNull();
+    const ev = state.calls.find((c) => c.table === "job_events" && c.op === "insert")!;
+    expect(JSON.stringify(ev.payload)).toContain('"source":"offline"');
+
+    state.calls = [];
+    state.respond = (c) =>
+      c.table === "jobs" && c.op === "insert"
+        ? { data: { id: JOB_ID, stage: "new", ...(c.payload as object) }, error: null }
+        : { data: null, error: null };
+    const made = await createJob(new Request("http://x", { method: "POST", body: JSON.stringify({ service_name: "GST", offline: true }) }));
+    expect(made.status).toBe(201);
+    expect((await made.json()).job.website_order_id).toMatch(/^OFF-\d{6}-[A-Z2-9]{4}$/);
+    expect((await createJob(new Request("http://x", { method: "POST", body: JSON.stringify({ service_name: "GST", offline: true, offline_ref: "<x>" }) }))).status).toBe(400);
+  });
+
   it("rejects bad new-job input", async () => {
     const post = (body: unknown) => createJob(new Request("http://x", { method: "POST", body: JSON.stringify(body) }));
     expect((await post({ website_order_id: "ORD-1" })).status).toBe(400);

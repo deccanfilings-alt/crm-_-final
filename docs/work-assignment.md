@@ -155,3 +155,16 @@ Rules (`src/lib/contacts/handler-import.ts`):
 - Clients who already have a different handler are left alone unless **Replace existing** is ticked.
 - A client listed twice with different staff is left alone (shown as a conflict); listed twice with the same staff is fine.
 - API: `POST /api/contacts/handler-import` (preview, then `apply` with `expected`, 409 if the numbers changed). No migration.
+
+## Offline orders (8 Dec 2026)
+
+Orders taken at the office, by phone or walk-in have no website order. **Jobs → New job** now opens on
+**Offline order** (switch to **Website order** only to add a missing website order by hand):
+
+- **Receipt / reference** is optional. Typed "R 1024" is stored as `OFF-R-1024`; more services on the same receipt
+  become `OFF-R-1024-2`, `-3`. Left blank, the CRM makes one up: `OFF-<yymmdd>-<4 letters>` (India date).
+- Shown as **Offline · R-1024** on cards, the list and the drawer; no website link, no sync badge.
+- **Never sent to the website**: offline jobs have no website item number, and the website sync only handles jobs with one
+  (`src/lib/bridge/outbox.ts`). History records them as created with source `offline`.
+- Everything else is the same as any job: stages, assignee, due date (with reasons), My work and the monthly report.
+- API: `POST /api/jobs` with `offline: true` and optional `offline_ref`. Rules: `src/lib/jobs/offline.ts`. No migration.

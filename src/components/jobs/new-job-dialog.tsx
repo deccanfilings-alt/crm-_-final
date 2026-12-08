@@ -38,6 +38,10 @@ export function NewJobDialog({
   onCreated: (job: Job) => void;
 }) {
   const [serviceName, setServiceName] = useState("");
+  // Most hand-made jobs are offline orders (office, phone, walk-in);
+  // website orders normally arrive by themselves.
+  const [kind, setKind] = useState<"offline" | "website">("offline");
+  const [offlineRef, setOfflineRef] = useState("");
   const [orderId, setOrderId] = useState("");
   const [itemId, setItemId] = useState("");
   const [assigneeId, setAssigneeId] = useState("");
@@ -51,6 +55,8 @@ export function NewJobDialog({
   useEffect(() => {
     if (!open) return;
     setServiceName("");
+    setKind("offline");
+    setOfflineRef("");
     setOrderId("");
     setItemId("");
     setAssigneeId("");
@@ -86,8 +92,9 @@ export function NewJobDialog({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           service_name: serviceName,
-          website_order_id: orderId,
-          website_item_id: itemId || null,
+          ...(kind === "offline"
+            ? { offline: true, offline_ref: offlineRef.trim() || null }
+            : { website_order_id: orderId, website_item_id: itemId || null }),
           contact_id: contact?.id ?? null,
           assignee_id: assigneeId || null,
           due_date: dueDate || null,
@@ -114,8 +121,8 @@ export function NewJobDialog({
           <DialogHeader>
             <DialogTitle>New job</DialogTitle>
             <DialogDescription>
-              Jobs for website orders are created automatically once the website is connected. Use this for
-              anything entered by hand.
+              Offline orders (office, phone, walk-in) are entered here. Website orders usually arrive by
+              themselves; add one by hand only if it&apos;s missing.
             </DialogDescription>
           </DialogHeader>
 
@@ -131,16 +138,49 @@ export function NewJobDialog({
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <Label htmlFor="nj-order">Website order #</Label>
-              <Input id="nj-order" value={orderId} onChange={(e) => setOrderId(e.target.value)} maxLength={64} required />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="nj-item">Item # (optional)</Label>
-              <Input id="nj-item" inputMode="numeric" value={itemId} onChange={(e) => setItemId(e.target.value)} />
-            </div>
+          <div className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1" role="radiogroup" aria-label="Order type">
+            {(
+              [
+                ["offline", "Offline order"],
+                ["website", "Website order"],
+              ] as const
+            ).map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                role="radio"
+                aria-checked={kind === value}
+                onClick={() => setKind(value)}
+                className={`rounded-md px-3 py-1.5 text-sm ${kind === value ? "bg-background font-medium shadow-sm" : "text-muted-foreground"}`}
+              >
+                {label}
+              </button>
+            ))}
           </div>
+
+          {kind === "offline" ? (
+            <div className="space-y-1.5">
+              <Label htmlFor="nj-ref">Receipt / reference (optional)</Label>
+              <Input
+                id="nj-ref"
+                value={offlineRef}
+                onChange={(e) => setOfflineRef(e.target.value)}
+                maxLength={50}
+                placeholder="e.g. receipt no. 1024; leave blank to make one up"
+              />
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="nj-order">Website order #</Label>
+                <Input id="nj-order" value={orderId} onChange={(e) => setOrderId(e.target.value)} maxLength={64} required />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="nj-item">Item # (optional)</Label>
+                <Input id="nj-item" inputMode="numeric" value={itemId} onChange={(e) => setItemId(e.target.value)} />
+              </div>
+            </div>
+          )}
 
           <div className="space-y-1.5">
             <Label htmlFor="nj-client">Client (optional)</Label>

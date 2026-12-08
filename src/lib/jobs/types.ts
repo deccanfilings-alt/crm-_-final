@@ -1,4 +1,5 @@
 import type { JobStage } from "./stages";
+import { isOfflineOrder, offlineLabel } from "./offline";
 
 /** A job as the /api/jobs routes return it. */
 export interface Job {
@@ -47,6 +48,7 @@ export interface TeamMember {
 
 /** "Order #123 · item 4" */
 export function orderLabel(job: Pick<Job, "website_order_id" | "website_item_id">): string {
+  if (isOfflineOrder(job.website_order_id)) return offlineLabel(job.website_order_id);
   return `Order #${job.website_order_id}${job.website_item_id ? ` · item ${job.website_item_id}` : ""}`;
 }
 

@@ -1,6 +1,7 @@
 // Helpers shared by the /api/jobs routes.
 import { NextResponse } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { isOfflineOrder } from "./offline";
 
 type PgError = { code?: string; message?: string } | null | undefined;
 
@@ -47,6 +48,7 @@ export function escapeLike(value: string): string {
  * "https://deccanfilings.com/admin/orders/{order_id}"). Null when unset.
  */
 export function websiteOrderUrl(orderId: string, template = process.env.WEBSITE_ORDER_URL_TEMPLATE): string | null {
+  if (isOfflineOrder(orderId)) return null;
   if (!template || !template.includes("{order_id}")) return null;
   return template.replace("{order_id}", encodeURIComponent(orderId));
 }

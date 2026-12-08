@@ -3,6 +3,8 @@
 //      ?overdue=1      ?include_finished=1 (closed/cancelled hidden by default)
 // POST /api/jobs   create a job by hand (Team Member and up)
 //      { service_name, website_order_id, website_item_id?, contact_id?,
+//        offline?: true, offline_ref?  (offline order: no website order id;
+//        stored as OFF-<ref> or a made-up OFF-<yymmdd>-<code>, src/lib/jobs/offline.ts)
 //        assignee_id?, due_date?, amount?, notes? }
 //
 // Website-created jobs arrive through the bridge (phase 2); this POST
@@ -25,6 +27,7 @@ import { FINISHED_STAGES, isJobStage } from "@/lib/jobs/stages";
 import { claimClientIfUnhandled, getHandledBy } from "@/lib/contacts/handled-by";
 import { supabaseAdmin } from "@/lib/flows/admin-client";
 import { normalizeOrderRef } from "@/lib/orders/order-task-match";
+import { offlineOrderId } from "@/lib/jobs/offline";
 
 const LIST_LIMIT = 500;
 
@@ -92,13 +95,20 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Service name is required (up to 200 characters)" }, { status: 400 });
     }
 
-    const orderId = normalizeOrderRef(body.website_order_id);
+    // Offline orders (office, phone, walk-in): "OFF-<receipt>" or a made-up
+    // reference; no item id, so they never sync to the website.
+    const offline = body.offline === true;
+    const orderFor = (attempt: number) => offlineOrderId(body.offline_ref, { attempt });
+    const orderId = offline ? orderFor(1) : normalizeOrderRef(body.website_order_id);
     if (!orderId) {
-      return NextResponse.json({ error: "Website order id is required (short letters/numbers)" }, { status: 400 });
+      return NextResponse.json(
+        { error: offline ? "The receipt / reference can only use letters, numbers and - . / :" : "Website order id is required (short letters/numbers)" },
+        { status: 400 },
+      );
     }
 
     let itemId: number | null = null;
-    if (body.website_item_id !== undefined && body.website_item_id !== null && body.website_item_id !== "") {
+    if (!offline && body.website_item_id !== undefined && body.website_item_id !== null && body.website_item_id !== "") {
       const n = Number(body.website_item_id);
       if (!Number.isInteger(n) || n < 1) {
         return NextResponse.json({ error: "Order item id must be a whole number" }, { status: 400 });
@@ -151,25 +161,31 @@ export async function POST(request: Request) {
     // Nobody picked: the person who handles the client gets it.
     const assigneeId = assignee.value ?? (await getHandledBy(ctx.supabase, ctx.accountId, contact.value));
 
-    const { data: job, error } = await ctx.supabase
-      .from("jobs")
-      .insert({
-        account_id: ctx.accountId,
-        contact_id: contact.value,
-        website_order_id: orderId,
-        website_item_id: itemId,
-        service_name: serviceName,
-        assignee_id: assigneeId,
-        due_date: dueDate,
-        amount,
-        notes,
-      })
-      .select(JOB_SELECT)
-      .single();
-    if (error) return jobsDbError(error, "create the job");
+    const insert = (website_order_id: string) =>
+      ctx.supabase
+        .from("jobs")
+        .insert({
+          account_id: ctx.accountId,
+          contact_id: contact.value,
+          website_order_id,
+          website_item_id: itemId,
+          service_name: serviceName,
+          assignee_id: assigneeId,
+          due_date: dueDate,
+          amount,
+          notes,
+        })
+        .select(JOB_SELECT)
+        .single();
+    let { data: job, error } = await insert(orderId);
+    // More services on the same offline receipt: OFF-R1024-2, -3, …
+    for (let attempt = 2; offline && error?.code === "23505" && attempt <= 20; attempt++) {
+      ({ data: job, error } = await insert(orderFor(attempt)!));
+    }
+    if (error || !job) return jobsDbError(error, "create the job");
 
     const evErr = await recordJobEvents(ctx.supabase, ctx.userId, [
-      { job_id: job.id, event_type: "created", to_stage: job.stage, details: { source: "manual" } },
+      { job_id: job.id, event_type: "created", to_stage: job.stage, details: { source: offline ? "offline" : "manual" } },
     ]);
     if (evErr) console.error("[jobs] history write failed:", evErr);
     // A new client's first job: whoever it went to now handles the client.
