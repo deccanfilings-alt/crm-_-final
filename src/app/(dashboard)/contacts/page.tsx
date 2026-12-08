@@ -53,6 +53,7 @@ import {
   GitMerge,
   AlertTriangle,
   UserCheck,
+  FileUp,
 } from 'lucide-react';
 import { ContactForm } from '@/components/contacts/contact-form';
 import { ContactDetailView } from '@/components/contacts/contact-detail-view';
@@ -60,6 +61,7 @@ import { ImportModal } from '@/components/contacts/import-modal';
 import { CustomFieldsManager } from '@/components/contacts/custom-fields-manager';
 import { MergeContactModal } from '@/components/contacts/merge-contact-modal';
 import { BulkHandledByDialog } from '@/components/contacts/bulk-handled-by-dialog';
+import { HandlerImportDialog } from '@/components/contacts/handler-import-dialog';
 import { useCan } from '@/hooks/use-can';
 import { GatedButton } from '@/components/ui/gated-button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -76,6 +78,7 @@ export default function ContactsPage() {
   const canEditSettings = useCan('edit-settings');
   const canBulkAssign = useCan('bulk-assign-clients');
   const [bulkHandlerOpen, setBulkHandlerOpen] = useState(false);
+  const [handlerImportOpen, setHandlerImportOpen] = useState(false);
 
   const [contacts, setContacts] = useState<ContactWithTags[]>([]);
   const [loading, setLoading] = useState(true);
@@ -399,6 +402,17 @@ export default function ContactsPage() {
             >
               <UserCheck className="size-4" />
               Set Handled by
+            </Button>
+          )}
+          {canBulkAssign && (
+            <Button
+              variant="outline"
+              onClick={() => setHandlerImportOpen(true)}
+              className="border-border text-muted-foreground hover:bg-muted"
+              title="Fill Handled by from a past-records CSV"
+            >
+              <FileUp className="size-4" />
+              Import Handled by
             </Button>
           )}
           {canEditSettings && (
@@ -984,6 +998,9 @@ export default function ContactsPage() {
           tags={Object.values(tagsMap)}
           onDone={() => fetchContacts()}
         />
+      )}
+      {canBulkAssign && (
+        <HandlerImportDialog open={handlerImportOpen} onOpenChange={setHandlerImportOpen} onDone={() => fetchContacts()} />
       )}
 
       {/* Merge Contact Modal */}

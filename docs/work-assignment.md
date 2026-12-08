@@ -62,7 +62,7 @@ changed since (those are kept and counted). A handler who has left the team come
 website orders), is recorded by a database trigger: when, who, old → new, how, and the batch. Team Leaders and
 owners see it with **history** next to "Handled by" on the client.
 
-**Past-records import (later):** the Excel "handled by" column goes through the same
+**Past-records import:** see "Import Handled by" below. It goes through the same
 `apply_contact_handler_batch` with source `import`, so an import is one batch, logged and undoable the same way.
 
 Database: migration 093 (`contact_handler_batches`, `contact_handler_changes`, the log trigger,
@@ -134,3 +134,24 @@ shown to owners only** (same rule as the Workspace page).
 
 Tasks, jobs and moves count for whoever has the task or job **now**. API: `GET /api/reports/monthly?month=YYYY-MM`
 (`&format=csv`). Maths: `src/lib/reports/monthly.ts`. No migration.
+
+## Import Handled by (8 Dec 2026)
+
+**Contacts → Import Handled by** (Team Leaders and owners) fills Handled by from the old records.
+
+1. In Excel, **File → Save As → CSV**. The sheet needs a column for the client (phone, email or name) and one for who
+   handled them (staff name or email). Up to 20,000 rows a file.
+2. Pick the file. The CRM guesses the columns (e.g. "Mobile", "Handled By"); change them if it guessed wrong. The file
+   is read in the browser; only those two columns are sent.
+3. **Preview** shows how many clients change, to whom, and why rows are skipped. Staff names the CRM can't place (a
+   nickname, two people with the same first name, someone who left) are listed to match by hand or skip; then Preview again.
+4. Confirm ("Set Handled by for N clients from file.csv?"). One batch, with **Undo** in the message and under
+   Set Handled by → Recent bulk changes.
+
+Rules (`src/lib/contacts/handler-import.ts`):
+- Phones match on the last 10 digits (`+91 98480 22338` = `09848022338`). Names and emails match exactly, ignoring case,
+  spaces and punctuation. A value that matches two clients in the CRM is skipped.
+- Staff: full name, then email, then a first name only one person has, or your choice.
+- Clients who already have a different handler are left alone unless **Replace existing** is ticked.
+- A client listed twice with different staff is left alone (shown as a conflict); listed twice with the same staff is fine.
+- API: `POST /api/contacts/handler-import` (preview, then `apply` with `expected`, 409 if the numbers changed). No migration.
