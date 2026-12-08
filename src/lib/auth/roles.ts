@@ -132,3 +132,11 @@ export function canTransferOwnership(role: AccountRole): boolean {
 export function canSeeWorkspaceTime(role: AccountRole): boolean {
   return role === "owner";
 }
+
+/**
+ * Team Leader / owner: change "Handled by" for many clients at once
+ * (Contacts -> Set Handled by) and undo those bulk changes.
+ */
+export function canBulkAssignClients(role: AccountRole): boolean {
+  return hasMinRole(role, "admin");
+}
