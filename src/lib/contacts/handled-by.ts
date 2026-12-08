@@ -71,3 +71,20 @@ export async function claimClientIfUnhandled(
 export async function setSourceIfUnknown(db: Db, accountId: string, contactId: string, source: ContactSource): Promise<void> {
   await db.from("contacts").update({ source }).eq("id", contactId).eq("account_id", accountId).is("source", null);
 }
+
+/**
+ * Who a client's new WhatsApp chat goes to: the person who handles them,
+ * if they are still in the account. Null for unknown clients, clients
+ * nobody handles, and handlers who have left (the chat stays unassigned).
+ */
+export async function chatOwnerFor(db: Db, accountId: string, contactId: string | null | undefined): Promise<string | null> {
+  const handler = await getHandledBy(db, accountId, contactId);
+  if (!handler) return null;
+  const { data, error } = await db
+    .from("profiles")
+    .select("user_id")
+    .eq("user_id", handler)
+    .eq("account_id", accountId)
+    .maybeSingle();
+  return !error && data ? handler : null;
+}

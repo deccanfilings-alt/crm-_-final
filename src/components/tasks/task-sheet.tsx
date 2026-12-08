@@ -98,6 +98,14 @@ function renderEventLine(event: ActionItemEvent, taskTargetDate?: string) {
       description = `Completed automatically: the client uploaded documents${event.to_value ? ` (${event.to_value})` : ''}`;
       break;
     }
+    case 'completed_with_job': {
+      description = `Completed automatically: its job was closed${event.to_value ? ` (${event.to_value})` : ''}`;
+      break;
+    }
+    case 'cancelled_with_job': {
+      description = `Cancelled automatically: its job was cancelled${event.to_value ? ` (${event.to_value})` : ''}`;
+      break;
+    }
     default:
       description = `${actorName} updated this task (${event.event})`;
   }

@@ -12,6 +12,7 @@ import { NextResponse } from "next/server";
 
 import { requireRole, toErrorResponse } from "@/lib/auth/account";
 import { supabaseAdmin } from "@/lib/flows/admin-client";
+import { finishJobTasks } from "@/lib/jobs/follow-up";
 import { ACK_BUCKET, ackObjectPath, checkAckFile, cleanAckNumber } from "@/lib/jobs/acknowledgement";
 import { JOB_SELECT, UUID_RE, jobsDbError, recordJobEvents, websiteOrderUrl, type JobEventInput } from "@/lib/jobs/api";
 import { checkStageChange, type JobStage } from "@/lib/jobs/stages";
@@ -107,6 +108,15 @@ export async function POST(request: Request, { params }: Params) {
     if (evErr) console.error("[jobs] history write failed:", evErr);
 
     const saved = updated[0];
+    if (closing) {
+      await finishJobTasks(supabaseAdmin(), {
+        accountId: ctx.accountId,
+        jobIds: [id],
+        outcome: "closed",
+        actorId: ctx.userId,
+        label: (saved as { service_name?: string }).service_name ?? null,
+      });
+    }
     try {
       const queued = await enqueueJobSync(supabaseAdmin(), saved as SyncJob, { acknowledgement: true });
       if (queued.queued > 0) deliverSoon();

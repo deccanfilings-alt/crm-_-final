@@ -182,3 +182,11 @@ services never get one (US Accounting, bookkeeping, advice). For those, **Team L
   owner login may record one (migration 094: constraint
   `jobs_closed_needs_ack`, trigger `trg_jobs_ack_waiver_guard`). Undo: `supabase/undo/094_jobs_close_without_ack.undo.sql` moves such jobs back to Filed first.
 - API: `PATCH /api/jobs/:id` with `{ stage: "closed", close_without_ack: "<reason>" }`. Until 094 is run it answers 503.
+
+## Jobs and their tasks; who hears about what (8 Dec 2026)
+
+- **Closing a job** (acknowledgement upload, or close without one) completes its open tasks. **Cancelling a job** (in the CRM, or the website cancels the order) cancels them, with the reason "The job was cancelled". Each task's history says so ("Completed automatically: its job was closed"). Code: `src/lib/jobs/follow-up.ts`.
+- **Job assigned**: the new assignee gets a notification ("New job: …") that opens the job (`/jobs?job=<id>`). This covers New job, changing the assignee, and website orders that go automatically to the client's handler. Nobody is told when they assign themselves.
+- **WhatsApp**: a new chat (or a closed chat that reopens with nobody on it) goes to the person who handles the client, if they're still in the team. Unknown numbers and clients nobody handles stay unassigned, as before.
+- **Automations**: "Conversation Assigned" and "Time-Based" are no longer offered for new rules, because nothing fires them yet. A rule that already uses one shows it as "(not running)". "Tag Added" is still listed and isn't wired yet either.
+- **MCP** (`manage_action_items` complete) follows the task screen's rules: only the creator, the assignee or a Team Leader can complete a task. A needs-review task completed by its assignee goes to Review, and the creator is told.

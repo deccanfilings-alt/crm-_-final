@@ -131,6 +131,18 @@ describe("order_paid", () => {
     expect(jobs().map((j) => j.assignee_id)).toEqual([RAVI, RAVI]);
     expect(events().find((e) => e.event_type === "created")?.details).toMatchObject({ assigned_to_handler: RAVI });
     expect(db.tables.contacts[0].source).toBe("referral"); // never overwritten
+    // They're told, once per job; nobody is told about unassigned jobs.
+    const notes = (db.tables.notifications ?? []) as Array<Record<string, unknown>>;
+    expect(notes).toHaveLength(2);
+    expect(notes[0]).toMatchObject({ user_id: RAVI, type: "job_assigned", account_id: ACC });
+    expect(String(notes[0].link)).toMatch(/^\/jobs\?job=/);
+    await send(example("order_paid")); // duplicate: no second notice
+    expect(db.tables.notifications).toHaveLength(2);
+  });
+
+  it("no notice for a new client's unassigned jobs", async () => {
+    await send(example("order_paid"));
+    expect(db.tables.notifications ?? []).toHaveLength(0);
   });
 
   it("never duplicates jobs, even if the inbox record was lost", async () => {
@@ -255,6 +267,25 @@ describe("order_cancelled", () => {
     expect(jobs().find((j) => j.website_item_id === 311)!.stage).toBe("new");
     const ev = events().find((e) => e.to_stage === "cancelled")!;
     expect(ev.details).toMatchObject({ kind: "refund" });
+  });
+
+  it("cancels the cancelled job's open tasks, logged, and leaves others alone", async () => {
+    await send(example("order_paid"));
+    const j312 = jobs().find((j) => j.website_item_id === 312)!;
+    const j311 = jobs().find((j) => j.website_item_id === 311)!;
+    tasks().push(
+      { id: "t-open", account_id: ACC, job_id: j312.id, status: "in_progress" },
+      { id: "t-done", account_id: ACC, job_id: j312.id, status: "completed" },
+      { id: "t-other", account_id: ACC, job_id: j311.id, status: "todo" },
+    );
+    const r = await send(example("order_cancelled"));
+    expect(r.body).toMatchObject({ details: { jobs_cancelled: 1, tasks_cancelled: 1 } });
+    expect(tasks().find((t) => t.id === "t-open")).toMatchObject({ status: "cancelled", cancel_reason: "The job was cancelled" });
+    expect(tasks().find((t) => t.id === "t-done")!.status).toBe("completed");
+    expect(tasks().find((t) => t.id === "t-other")!.status).toBe("todo");
+    expect(db.tables.action_item_events).toEqual([
+      expect.objectContaining({ action_item_id: "t-open", event: "cancelled_with_job", actor_id: null }),
+    ]);
   });
 });
 

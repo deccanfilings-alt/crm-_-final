@@ -126,7 +126,9 @@ export const ADDABLE_STEPS: AutomationStepType[] = [
   "ai_generate",
 ]
 
-const TRIGGER_OPTIONS: { value: AutomationTriggerType; label: string; hint: string }[] = [
+// `hidden`: nothing fires these yet, so they aren't offered for new rules.
+// An existing rule that uses one still shows it, marked "not running".
+const TRIGGER_OPTIONS: { value: AutomationTriggerType; label: string; hint: string; hidden?: boolean }[] = [
   { value: "new_message_received", label: "New Message Received", hint: "Any incoming message" },
   {
     value: "first_inbound_message",
@@ -135,9 +137,9 @@ const TRIGGER_OPTIONS: { value: AutomationTriggerType; label: string; hint: stri
   },
   { value: "keyword_match", label: "Keyword Match", hint: "Message contains specific keyword(s)" },
   { value: "new_contact_created", label: "New Contact Created", hint: "When a contact is auto-created from an incoming message" },
-  { value: "conversation_assigned", label: "Conversation Assigned", hint: "When assigned to an agent" },
+  { value: "conversation_assigned", label: "Conversation Assigned", hint: "Not running yet: nothing fires this trigger", hidden: true },
   { value: "tag_added", label: "Tag Added", hint: "When a tag is added to a contact" },
-  { value: "time_based", label: "Time-Based", hint: "On a recurring schedule" },
+  { value: "time_based", label: "Time-Based", hint: "Not running yet: nothing fires this trigger", hidden: true },
   { value: "sla_breach", label: "SLA Breach", hint: "When customer response time breaches threshold" },
 ]
 
@@ -772,9 +774,9 @@ function TriggerCard({
                 onChange={(e) => onTypeChange(e.target.value as AutomationTriggerType)}
                 className="w-full rounded-md border border-border bg-muted px-2 py-1.5 text-sm text-foreground focus:border-primary focus:outline-none"
               >
-                {TRIGGER_OPTIONS.map((o) => (
+                {TRIGGER_OPTIONS.filter((o) => !o.hidden || o.value === type).map((o) => (
                   <option key={o.value} value={o.value}>
-                    {o.label}
+                    {o.hidden ? `${o.label} (not running)` : o.label}
                   </option>
                 ))}
               </select>
