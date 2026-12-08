@@ -98,3 +98,20 @@ links still open the right task. Saved sidebars with the old items show one **Ta
 
 Each list shows up to 50; the count is the full number. API: `GET /api/my-work` (any member). It needs no new
 migration; if the Handled by log (093) isn't there, the last card is just empty.
+
+## Due date changes need a reason (8 Dec 2026)
+
+Moving a task's or job's due date that was already set, or clearing it, now asks **why**:
+**Client delay, Documents pending, Portal issue, Workload** or **Other**, plus an optional note (required for
+Other, up to 200 characters). Setting the first due date, or changing only a task's time on the same day, needs no
+reason. Who may change a due date hasn't changed: for tasks, the person who created it or a Team Leader/owner; for
+jobs, Team Members and up.
+
+| Where | How it's stored | Shows in |
+|---|---|---|
+| Task sheet (save) | the trigger's `due_changed` row (old → new, who, when) plus a `due_reason` row in `action_item_events`: `from_value` = reason code, `to_value` = note | the task's History: "Reason for the new due date: Client delay: "…"" |
+| Job drawer (pick a date → reason → **Save new date**) | `job_events` `due_date_changed`, `details` = `{from, to, reason, note}` | the job's History: "Set the due date to … : Portal issue" |
+
+The APIs enforce it too: `PATCH /api/action-items/:id` and `PATCH /api/jobs/:id` take `due_reason` and `due_note`
+and return 400 with `code: "due_reason_required"` without one. Reason codes and rules: `src/lib/due-change.ts`.
+No migration. The monthly report counts these per person by reason.

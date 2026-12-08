@@ -169,6 +169,34 @@ describe("PATCH /api/jobs/:id", () => {
     ]);
   });
 
+  it("needs a reason to move or clear a set due date, and stores it with the event", async () => {
+    // First date: no reason needed.
+    expect((await patch({ due_date: "2026-12-10" })).status).toBe(200);
+
+    state.respond = (c) => {
+      if (c.table === "jobs" && c.op === "select") return { data: jobRow({ due_date: "2026-12-10" }), error: null };
+      if (c.table === "jobs" && c.op === "update") return { data: [{ ...jobRow(), ...(c.payload as object) }], error: null };
+      return { data: null, error: null };
+    };
+    state.calls = [];
+    const refused = await patch({ due_date: "2026-12-15" });
+    expect(refused.status).toBe(400);
+    expect((await refused.json()).code).toBe("due_reason_required");
+    expect((await patch({ due_date: null })).status).toBe(400);
+    expect((await patch({ due_date: "2026-12-15", due_reason: "other" })).status).toBe(400);
+    expect(state.calls.some((c) => c.op === "update")).toBe(false);
+
+    const res = await patch({ due_date: "2026-12-15", due_reason: "portal_issue", due_note: "GST portal down" });
+    expect(res.status).toBe(200);
+    const ev = state.calls.find((c) => c.table === "job_events" && c.op === "insert")!;
+    expect(ev.payload).toEqual([
+      expect.objectContaining({
+        event_type: "due_date_changed",
+        details: { from: "2026-12-10", to: "2026-12-15", reason: "portal_issue", note: "GST portal down" },
+      }),
+    ]);
+  });
+
   it("re-closes a job that already has its acknowledgement", async () => {
     state.respond = (c) => {
       if (c.table === "jobs" && c.op === "select") return { data: jobRow({ stage: "review", ack_file_path: "a/b.pdf" }), error: null };

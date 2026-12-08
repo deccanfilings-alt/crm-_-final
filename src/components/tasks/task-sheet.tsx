@@ -15,6 +15,8 @@ import { Badge } from "@/components/ui/badge";
 import { useAuth } from "@/hooks/use-auth";
 import type { ActionItem, ActionItemEvent } from "./types";
 import { formatDateTimeIST, getLateInfo } from "@/lib/dates";
+import { describeDueReason, needsDueReason } from "@/lib/due-change";
+import { DueReasonFields, dueReasonProblem, type DueReasonValue } from "@/components/due-reason-fields";
 
 interface TaskSheetProps {
   task: ActionItem | null;
@@ -62,6 +64,10 @@ function renderEventLine(event: ActionItemEvent, taskTargetDate?: string) {
     }
     case 'due_changed': {
       description = `${actorName} changed due date to ${event.to_value || "new deadline"}`;
+      break;
+    }
+    case 'due_reason': {
+      description = `Reason for the new due date: ${describeDueReason(event.from_value, event.to_value)}`;
       break;
     }
     case 'priority_changed': {
@@ -133,6 +139,8 @@ export function TaskSheet({ task, open, onOpenChange, onUpdate, onDelete }: Task
   const isAssignee = Boolean(user && task && task.assignee_id === user.id);
   const canManageAll = Boolean(isOwner || isAdmin || isCreator);
   const isAssigneeOnly = isAssignee && !canManageAll;
+  const [dueReason, setDueReason] = useState<DueReasonValue>({ reason: "", note: "" });
+  const dueMoved = Boolean(task && !isAssigneeOnly && needsDueReason(task.target_date, formData.target_date));
 
   const loadComments = useCallback(async (taskId: string) => {
     setLoadingComments(true);
@@ -229,6 +237,7 @@ export function TaskSheet({ task, open, onOpenChange, onUpdate, onDelete }: Task
 
   useEffect(() => {
     if (task) {
+      setDueReason({ reason: "", note: "" });
       setFormData({
         ...task,
         subtasks: task.subtasks || [],
@@ -347,6 +356,11 @@ export function TaskSheet({ task, open, onOpenChange, onUpdate, onDelete }: Task
   };
 
   const handleSave = async () => {
+    const dueProblem = dueMoved ? dueReasonProblem(dueReason) : null;
+    if (dueProblem) {
+      toast.error(dueProblem);
+      return;
+    }
     setSaving(true);
     try {
       const payload: Record<string, any> = isAssigneeOnly
@@ -372,6 +386,7 @@ export function TaskSheet({ task, open, onOpenChange, onUpdate, onDelete }: Task
             deal_id: formData.deal_id,
             conversation_id: formData.conversation_id,
             estimated_hours: formData.estimated_hours,
+            ...(dueMoved ? { due_reason: dueReason.reason, due_note: dueReason.note.trim() || null } : {}),
           };
 
       const res = await fetch(`/api/action-items/${task.id}`, {
@@ -607,6 +622,16 @@ export function TaskSheet({ task, open, onOpenChange, onUpdate, onDelete }: Task
               />
             </div>
           </div>
+
+          {dueMoved && task?.target_date ? (
+            <DueReasonFields
+              from={task.target_date}
+              to={formData.target_date || null}
+              value={dueReason}
+              onChange={setDueReason}
+              disabled={saving}
+            />
+          ) : null}
 
           {/* Repeat option for recurring compliance */}
           {!isAssigneeOnly && (

@@ -1,5 +1,6 @@
 // GET   /api/jobs/:id   the job, its history and the client's chat (any member)
-// PATCH /api/jobs/:id   { stage?, reason?, assignee_id?, due_date?, notes? }
+// PATCH /api/jobs/:id   { stage?, reason?, assignee_id?, due_date?, due_reason?, due_note?, notes? }
+//                       (moving or clearing a set due date needs due_reason: src/lib/due-change.ts)
 //                       (Team Member and up)
 //
 // Stage rules live in src/lib/jobs/stages.ts: closing needs the
@@ -27,6 +28,7 @@ import { enqueueJobSync, type SyncJob } from "@/lib/bridge/outbox";
 import { deliverSoon } from "@/lib/bridge/outbox-runner";
 import { supabaseAdmin } from "@/lib/flows/admin-client";
 import { claimClientIfUnhandled } from "@/lib/contacts/handled-by";
+import { needsDueReason, parseDueChange } from "@/lib/due-change";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -162,8 +164,16 @@ export async function PATCH(request: Request, { params }: Params) {
         return NextResponse.json({ error: "Due date must be YYYY-MM-DD" }, { status: 400 });
       }
       if (next !== job.due_date) {
+        let why: Record<string, unknown> = {};
+        if (needsDueReason(job.due_date, next)) {
+          const parsed = parseDueChange(body.due_reason, body.due_note);
+          if ("error" in parsed) {
+            return NextResponse.json({ error: parsed.error, code: "due_reason_required" }, { status: 400 });
+          }
+          why = { reason: parsed.reason, note: parsed.note };
+        }
         update.due_date = next;
-        events.push({ job_id: id, event_type: "due_date_changed", details: { from: job.due_date, to: next } });
+        events.push({ job_id: id, event_type: "due_date_changed", details: { from: job.due_date, to: next, ...why } });
       }
     }
 

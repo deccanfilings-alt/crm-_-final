@@ -34,6 +34,8 @@ import {
 import { jobSyncState } from "@/lib/jobs/sync-state";
 import { clientLabel, orderLabel, type Job, type JobEvent, type TeamMember } from "@/lib/jobs/types";
 import { JobWorkspacePanel } from "@/components/workspace/job-workspace-panel";
+import { DueReasonFields, dueReasonProblem, type DueReasonValue } from "@/components/due-reason-fields";
+import { describeDueReason, needsDueReason } from "@/lib/due-change";
 import { SyncBadge } from "./job-card";
 
 const SELECT_CLASS =
@@ -66,8 +68,13 @@ function describeEvent(e: JobEvent, members: TeamMember[]): string {
     }
     case "assigned":
       return `Assigned to ${name(e.details?.to)}`;
-    case "due_date_changed":
-      return e.details?.to ? `Set the due date to ${String(e.details.to)}` : "Cleared the due date";
+    case "due_date_changed": {
+      const what = e.details?.to ? `Set the due date to ${String(e.details.to)}` : "Cleared the due date";
+      const why = typeof e.details?.reason === "string"
+        ? `: ${describeDueReason(e.details.reason, typeof e.details.note === "string" ? e.details.note : null)}`
+        : "";
+      return `${what}${why}`;
+    }
     case "notes_updated":
       return "Updated the notes";
     case "acknowledgement_uploaded":
@@ -99,6 +106,9 @@ export function JobDrawer({ jobId, open, onOpenChange, members, canEdit, onChang
   const [ackFile, setAckFile] = useState<File | null>(null);
   const [ackNumber, setAckNumber] = useState("");
   const [notesDraft, setNotesDraft] = useState("");
+  // A set due date being moved: held here until a reason is picked.
+  const [pendingDue, setPendingDue] = useState<string | null>(null);
+  const [dueReason, setDueReason] = useState<DueReasonValue>({ reason: "", note: "" });
 
   const load = useCallback(async () => {
     if (!jobId) return;
@@ -114,6 +124,7 @@ export function JobDrawer({ jobId, open, onOpenChange, members, canEdit, onChang
       setEvents(data.events ?? []);
       setConversationId(data.conversation_id ?? null);
       setNotesDraft(data.job?.notes ?? "");
+      setPendingDue(null);
     } finally {
       setLoading(false);
     }
@@ -149,7 +160,7 @@ export function JobDrawer({ jobId, open, onOpenChange, members, canEdit, onChang
 
   const patch = useCallback(
     async (body: Record<string, unknown>, success: string) => {
-      if (!job) return;
+      if (!job) return false;
       setSaving(true);
       try {
         const res = await fetch(`/api/jobs/${job.id}`, {
@@ -160,10 +171,11 @@ export function JobDrawer({ jobId, open, onOpenChange, members, canEdit, onChang
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {
           toast.error(data.error || "Could not save");
-          return;
+          return false;
         }
         toast.success(success);
         await applySaved(data.job);
+        return true;
       } finally {
         setSaving(false);
       }
@@ -444,11 +456,55 @@ export function JobDrawer({ jobId, open, onOpenChange, members, canEdit, onChang
                 <Input
                   id="job-due"
                   type="date"
-                  value={job.due_date ?? ""}
+                  value={pendingDue ?? job.due_date ?? ""}
                   disabled={disabled}
-                  onChange={(e) => void patch({ due_date: e.target.value || null }, "Due date saved")}
+                  onChange={(e) => {
+                    const next = e.target.value || null;
+                    if (needsDueReason(job.due_date, next)) {
+                      setPendingDue(next ?? "");
+                      setDueReason({ reason: "", note: "" });
+                    } else {
+                      setPendingDue(null);
+                      void patch({ due_date: next }, "Due date saved");
+                    }
+                  }}
                 />
               </div>
+              {pendingDue !== null && job.due_date ? (
+                <div className="space-y-2 sm:col-span-2">
+                  <DueReasonFields
+                    from={job.due_date}
+                    to={pendingDue || null}
+                    value={dueReason}
+                    onChange={setDueReason}
+                    disabled={saving}
+                  />
+                  <div className="flex justify-end gap-2">
+                    <Button size="sm" variant="ghost" disabled={saving} onClick={() => setPendingDue(null)}>
+                      Cancel
+                    </Button>
+                    <Button
+                      size="sm"
+                      disabled={saving}
+                      onClick={() => {
+                        const problem = dueReasonProblem(dueReason);
+                        if (problem) {
+                          toast.error(problem);
+                          return;
+                        }
+                        void patch(
+                          { due_date: pendingDue || null, due_reason: dueReason.reason, due_note: dueReason.note.trim() || null },
+                          "Due date changed",
+                        ).then((ok) => {
+                          if (ok) setPendingDue(null);
+                        });
+                      }}
+                    >
+                      Save new date
+                    </Button>
+                  </div>
+                </div>
+              ) : null}
             </section>
 
             {/* Notes */}
