@@ -140,6 +140,30 @@ describe("pairing", () => {
   });
 });
 
+describe("Chrome extension devices", () => {
+  it("are named Chrome · … and only store work sites by name", async () => {
+    const { code } = await (await pair()).json();
+    const res = await registerDevice(post("http://x", { code, device_name: "Asha's PC", kind: "chrome" }));
+    expect(res.status).toBe(201);
+    const { token } = await res.json();
+    expect(db.tables.workspace_devices[0].device_name).toBe("Chrome · Asha's PC");
+
+    const gmail = segment({ domain: "mail.google.com", category: "work", job_id: null });
+    const yt = segment({ domain: "www.youtube.com", category: "work", job_id: null, clicks: 12 });
+    const out = await (await sendActivity(post("http://x", { segments: [gmail, yt] }, token))).json();
+    expect(out.accepted).toEqual([gmail.id, yt.id]);
+    const rows = db.tables.workspace_activity;
+    expect(rows.find((r: Row) => r.id === gmail.id)).toMatchObject({ domain: "mail.google.com", category: "work" });
+    expect(rows.find((r: Row) => r.id === yt.id)).toMatchObject({ domain: "other", category: "other", clicks: 0, title: null, path: null });
+  });
+
+  it("a Workspace app device keeps its own name (no Chrome rules)", async () => {
+    const { code } = await (await pair()).json();
+    await registerDevice(post("http://x", { code, device_name: "Front desk" }));
+    expect(db.tables.workspace_devices[0].device_name).toBe("Front desk");
+  });
+});
+
 describe("activity", () => {
   it("needs a valid, unrevoked device token", async () => {
     expect((await sendActivity(post("http://x", { segments: [] }))).status).toBe(401);

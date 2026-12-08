@@ -55,7 +55,19 @@ export function cleanPath(v: unknown): string | null {
   return maskSensitive(p).slice(0, 500);
 }
 
-export function checkSegment(raw: unknown, now: number, rules: CategoryRules = DEFAULT_RULES): SegmentCheck {
+export interface SegmentOptions {
+  /**
+   * Chrome extension (docs/workspace.md §11): sites outside the portal and
+   * work lists are stored as domain "other" with no name, and there are
+   * no clicks and no "Open in Chrome" events.
+   */
+  workOnly?: boolean;
+}
+
+/** What a non-work site becomes for the Chrome extension. */
+export const OTHER_SITE = "other";
+
+export function checkSegment(raw: unknown, now: number, rules: CategoryRules = DEFAULT_RULES, opts: SegmentOptions = {}): SegmentCheck {
   if (!raw || typeof raw !== "object") return { ok: false, id: null, error: "not an object" };
   const s = raw as Record<string, unknown>;
   const id = typeof s.id === "string" && UUID_RE.test(s.id) ? s.id.toLowerCase() : null;
@@ -109,7 +121,13 @@ export function checkSegment(raw: unknown, now: number, rules: CategoryRules = D
   if (!domain || domain.length > 253 || !DOMAIN_RE.test(domain)) return fail("domain is not a host name");
 
   const byRules = categorize(domain, rules);
-  const category: SegmentCategory = s.category === "external" ? "external" : byRules;
+  if (opts.workOnly && byRules !== "portal" && byRules !== "work") {
+    return {
+      ok: true,
+      row: { ...base, domain: OTHER_SITE, path: null, title: null, category: "other", active_seconds: active, idle_seconds: idle, clicks: 0 },
+    };
+  }
+  const category: SegmentCategory = s.category === "external" && !opts.workOnly ? "external" : byRules;
   const portal = byRules === "portal";
   return {
     ok: true,
@@ -121,7 +139,7 @@ export function checkSegment(raw: unknown, now: number, rules: CategoryRules = D
       category,
       active_seconds: active,
       idle_seconds: idle,
-      clicks: s.category === "external" ? 0 : clicks,
+      clicks: s.category === "external" || opts.workOnly ? 0 : clicks,
     },
   };
 }

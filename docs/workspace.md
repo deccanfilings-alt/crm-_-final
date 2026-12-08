@@ -126,3 +126,18 @@ Strict mode (block portals in Chrome/Edge via policy) · auto-upload of download
 - [ ] Run the week-1 DSC/portal checklist with the agent on a real office PC
 - [ ] Approve the CRM migration (backup + undo ready) before it runs on production
 - [ ] After the pilot: decide on rollout and strict mode
+## 11. Chrome extension (8 Dec 2026, sv: "option a")
+
+Staff can do Gmail/Drive work in Chrome instead of the app, so a Chrome extension (`ERP_DCF/extension`, see its
+README) logs Chrome time too. The firm's Gmail addresses are ordinary @gmail.com accounts, so Google's own activity
+reports (Google Workspace only) aren't available.
+
+- **Work sites only:** portal and work-list domains (`src/lib/workspace/privacy.ts`) are logged by name; every other
+  site is logged as domain **`other`** (category `other`, no path, no title). Portal paths and titles follow §4.
+- **No clicks**, no page contents, nothing injected into pages; not in Incognito. Time counts only while a Chrome window
+  has focus. Private break as in the app.
+- **Pairing:** the same CRM pairing code. `POST /api/workspace/devices` with `kind: "chrome"` names the device
+  `Chrome · <name>`. For devices with that prefix the activity API enforces the work-only rule itself
+  (`checkSegment(..., { workOnly: true })`), so a modified extension can't store more. No migration needed.
+- **Report:** `other` shows as "Other sites (Chrome)" in By site.
+- Staff must be told (monitoring policy) before it's installed. Force-install via Chrome policy so it can't be removed.

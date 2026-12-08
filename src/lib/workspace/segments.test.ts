@@ -89,3 +89,31 @@ describe("checkSegment clicks", () => {
     expect(ok({ category: "external", clicks: 40 }).clicks).toBe(0);
   });
 });
+
+describe("checkSegment for the Chrome extension (workOnly)", () => {
+  const opts = { workOnly: true };
+
+  it("keeps portals (masked) and work sites by name", () => {
+    const p = checkSegment(seg(), NOW, undefined, opts);
+    expect(p.ok && p.row).toMatchObject({ domain: "services.gst.gov.in", path: "/returns/gstr3b", title: "GSTR-3B [PAN]", category: "portal", clicks: 0 });
+    const g = checkSegment(seg({ domain: "mail.google.com", category: "work", path: "/mail/u/0", title: "Inbox" }), NOW, undefined, opts);
+    expect(g.ok && g.row).toMatchObject({ domain: "mail.google.com", path: null, title: null, category: "work" });
+  });
+
+  it("stores any other site as 'other', with no name, path, title or clicks", () => {
+    for (const domain of ["www.youtube.com", "news.example.org"]) {
+      const c = checkSegment(seg({ domain, category: "work", clicks: 40 }), NOW, undefined, opts);
+      expect(c.ok && c.row).toMatchObject({ domain: "other", path: null, title: null, category: "other", clicks: 0, active_seconds: 280, idle_seconds: 20 });
+    }
+  });
+
+  it("has no 'Open in Chrome' events", () => {
+    const c = checkSegment(seg({ category: "external", domain: "mail.google.com" }), NOW, undefined, opts);
+    expect(c.ok && c.row.category).toBe("work");
+  });
+
+  it("still stores a private break as a duration", () => {
+    const c = checkSegment(seg({ category: "break" }), NOW, undefined, opts);
+    expect(c.ok && c.row).toMatchObject({ category: "break", domain: "break" });
+  });
+});
