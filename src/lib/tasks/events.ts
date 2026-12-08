@@ -21,7 +21,9 @@ export type TaskEventName =
   | "created_from_order"
   | "created_from_quotation_followup"
   | "created_from_recurrence"
-  | "completed_by_document_upload";
+  | "completed_by_document_upload"
+  /** Why the due date moved: from_value = reason code, to_value = note (src/lib/due-change.ts). */
+  | "due_reason";
 
 export interface TaskEventRow {
   action_item_id: string;

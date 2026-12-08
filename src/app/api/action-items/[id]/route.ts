@@ -1,6 +1,8 @@
 import { createClient } from "@/lib/supabase/server";
 import { supabaseAdmin } from "@/lib/flows/admin-client";
 import { claimClientIfUnhandled } from "@/lib/contacts/handled-by";
+import { needsDueReason, parseDueChange, type DueChange } from "@/lib/due-change";
+import { logTaskEvents } from "@/lib/tasks/events";
 import { NextResponse } from "next/server";
 
 const ALLOWED_UPDATE_FIELDS = new Set([
@@ -132,6 +134,12 @@ export async function PATCH(
   try {
     const rawBody = await req.json();
 
+    // Why the due date moved: not columns, logged as a 'due_reason' event.
+    const dueReasonRaw = rawBody?.due_reason;
+    const dueNoteRaw = rawBody?.due_note;
+    delete rawBody?.due_reason;
+    delete rawBody?.due_note;
+
     // Reject attempts to update protected columns
     for (const key of Object.keys(rawBody)) {
       if (FORBIDDEN_FIELDS.has(key)) {
@@ -203,6 +211,16 @@ export async function PATCH(
           );
         }
       }
+    }
+
+    // Moving or clearing a due date that was set needs a reason.
+    let dueChange: DueChange | null = null;
+    if (updates.target_date !== undefined && needsDueReason(existing.target_date, updates.target_date)) {
+      const parsed = parseDueChange(dueReasonRaw, dueNoteRaw);
+      if ('error' in parsed) {
+        return NextResponse.json({ error: parsed.error, code: 'due_reason_required' }, { status: 400 });
+      }
+      dueChange = parsed;
     }
 
     // Cancelling rules: only creator or admin may cancel; cancel_reason is required
@@ -294,6 +312,17 @@ export async function PATCH(
       .single();
 
     if (error) throw error;
+
+    if (dueChange) {
+      await logTaskEvents(supabaseAdmin(), [{
+        action_item_id: id,
+        account_id: existing.account_id,
+        actor_id: user.id,
+        event: 'due_reason',
+        from_value: dueChange.reason,
+        to_value: dueChange.note,
+      }]);
+    }
 
     // Handed to someone else for a new client: they now handle the client.
     const taskContactId = (data as { contact_id?: string | null } | null)?.contact_id;

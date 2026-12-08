@@ -297,3 +297,47 @@ describe('PATCH & DELETE /api/action-items/[id] - Task 2 Permissions', () => {
     );
   });
 });
+describe('PATCH /api/action-items/[id] - due date reason', () => {
+  const task = mockExistingTask as Record<string, unknown>;
+  const patch = (body: unknown) =>
+    PATCH(
+      new Request('http://localhost/api/action-items/task-123', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      }),
+      { params: Promise.resolve({ id: 'task-123' }) },
+    );
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockUser.id = 'user-creator-9';
+    mockProfile.account_role = 'agent';
+    mockExistingTask.agent_id = 'user-creator-9';
+    task.target_date = '2026-12-08';
+    mockSingle.mockResolvedValue({ data: { id: 'task-123' }, error: null });
+  });
+
+  it('refuses to move a due date without a reason', async () => {
+    const res = await patch({ target_date: '2026-12-10' });
+    expect(res.status).toBe(400);
+    expect((await res.json()).code).toBe('due_reason_required');
+    expect(mockUpdate).not.toHaveBeenCalled();
+  });
+
+  it('moves it with a reason and logs the reason, not as a column', async () => {
+    const res = await patch({ target_date: '2026-12-10', due_reason: 'client_delay', due_note: 'Form 16 awaited' });
+    expect(res.status).toBe(200);
+    expect(mockUpdate).toHaveBeenCalledWith({ target_date: '2026-12-10' });
+    expect(mockInsertNotification).toHaveBeenCalledWith([
+      expect.objectContaining({ event: 'due_reason', from_value: 'client_delay', to_value: 'Form 16 awaited', actor_id: 'user-creator-9' }),
+    ]);
+  });
+
+  it('needs no reason when the date stays the same or was never set', async () => {
+    expect((await patch({ target_date: '2026-12-08', title: 'Same day' })).status).toBe(200);
+    task.target_date = null;
+    expect((await patch({ target_date: '2026-12-10' })).status).toBe(200);
+    expect(mockInsertNotification).not.toHaveBeenCalled();
+  });
+});

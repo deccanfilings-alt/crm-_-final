@@ -7,7 +7,7 @@ export interface ActionItemEvent {
     | 'created' | 'status_changed' | 'reassigned' | 'due_changed' | 'priority_changed' | 'title_changed'
     // Added by the app (lib/tasks/events.ts), not the trigger:
     | 'comment_added' | 'created_from_order' | 'created_from_quotation_followup'
-    | 'created_from_recurrence' | 'completed_by_document_upload';
+    | 'created_from_recurrence' | 'completed_by_document_upload' | 'due_reason';
   from_value: string | null;
   to_value: string | null;
   created_at: string;
