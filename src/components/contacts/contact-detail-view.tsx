@@ -1,5 +1,6 @@
 'use client';
 
+import { useCan } from '@/hooks/use-can';
 import { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
@@ -822,13 +823,62 @@ function HandledByLine({ contact }: { contact: Contact }) {
     };
   }, [handler]);
 
+  const canSeeHistory = useCan('bulk-assign-clients');
+  const [history, setHistory] = useState<HandlerChange[] | null>(null);
   const source = contact.source && isContactSource(contact.source) ? CONTACT_SOURCE_LABELS[contact.source] : null;
   if (contact.handled_by === undefined && !source) return null; // before migration 092
+
+  function loadHistory() {
+    if (history) return setHistory(null);
+    void fetch(`/api/contacts/${contact.id}/handler-history`, { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : { changes: [] }))
+      .then((d: { changes?: HandlerChange[] }) => setHistory(d.changes ?? []))
+      .catch(() => setHistory([]));
+  }
+
   return (
-    <span className="flex items-center gap-1" title="New work for this client goes to this person. Change it with Edit.">
-      <UserCheck className="size-3" />
-      {handler ? `Handled by ${name ?? '…'}` : 'Not handled by anyone yet (front office)'}
-      {source && ` · ${source}${contact.source === 'referral' && contact.referred_by ? ` (from ${contact.referred_by})` : ''}`}
+    <span className="flex flex-col gap-1">
+      <span className="flex items-center gap-1" title="New work for this client goes to this person. Change it with Edit.">
+        <UserCheck className="size-3" />
+        {handler ? `Handled by ${name ?? '…'}` : 'Not handled by anyone yet (front office)'}
+        {source && ` · ${source}${contact.source === 'referral' && contact.referred_by ? ` (from ${contact.referred_by})` : ''}`}
+        {canSeeHistory && (
+          <button type="button" onClick={loadHistory} className="ml-1 underline underline-offset-2 hover:text-foreground">
+            {history ? 'hide history' : 'history'}
+          </button>
+        )}
+      </span>
+      {history && (
+        <span className="block text-xs">
+          {history.length === 0
+            ? 'No changes recorded yet.'
+            : history.map((h) => (
+                <span key={h.id} className="block">
+                  {new Date(h.changed_at).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}:{' '}
+                  {h.old_name ?? 'nobody'} → {h.new_name ?? 'nobody'} · {HANDLER_SOURCE_LABELS[h.source] ?? h.source}
+                  {h.changed_by_name ? ` by ${h.changed_by_name}` : ''}
+                </span>
+              ))}
+        </span>
+      )}
     </span>
   );
 }
+
+interface HandlerChange {
+  id: number;
+  changed_at: string;
+  source: string;
+  old_name: string | null;
+  new_name: string | null;
+  changed_by_name: string | null;
+}
+
+const HANDLER_SOURCE_LABELS: Record<string, string> = {
+  manual: 'edited',
+  auto: 'automatic',
+  bulk: 'bulk change',
+  suggested: 'bulk (suggested)',
+  import: 'import',
+  undo: 'bulk change undone',
+};

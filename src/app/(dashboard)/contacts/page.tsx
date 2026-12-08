@@ -52,12 +52,14 @@ import {
   Filter,
   GitMerge,
   AlertTriangle,
+  UserCheck,
 } from 'lucide-react';
 import { ContactForm } from '@/components/contacts/contact-form';
 import { ContactDetailView } from '@/components/contacts/contact-detail-view';
 import { ImportModal } from '@/components/contacts/import-modal';
 import { CustomFieldsManager } from '@/components/contacts/custom-fields-manager';
 import { MergeContactModal } from '@/components/contacts/merge-contact-modal';
+import { BulkHandledByDialog } from '@/components/contacts/bulk-handled-by-dialog';
 import { useCan } from '@/hooks/use-can';
 import { GatedButton } from '@/components/ui/gated-button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -72,6 +74,8 @@ export default function ContactsPage() {
   const supabase = createClient();
   const canEdit = useCan('send-messages');
   const canEditSettings = useCan('edit-settings');
+  const canBulkAssign = useCan('bulk-assign-clients');
+  const [bulkHandlerOpen, setBulkHandlerOpen] = useState(false);
 
   const [contacts, setContacts] = useState<ContactWithTags[]>([]);
   const [loading, setLoading] = useState(true);
@@ -386,6 +390,17 @@ export default function ContactsPage() {
           >
             <RefreshCw className={`size-4 ${loading ? 'animate-spin' : ''}`} />
           </Button>
+          {canBulkAssign && (
+            <Button
+              variant="outline"
+              onClick={() => setBulkHandlerOpen(true)}
+              className="border-border text-muted-foreground hover:bg-muted"
+              title="Set who handles many clients at once"
+            >
+              <UserCheck className="size-4" />
+              Set Handled by
+            </Button>
+          )}
           {canEditSettings && (
             <Button
               variant="outline"
@@ -480,6 +495,17 @@ export default function ContactsPage() {
             >
               Clear
             </Button>
+            {canBulkAssign && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setBulkHandlerOpen(true)}
+                className="gap-1.5"
+              >
+                <UserCheck className="size-4" />
+                Set Handled by
+              </Button>
+            )}
             {selected.size === 2 && (
               <GatedButton
                 variant="outline"
@@ -947,6 +973,16 @@ export default function ContactsPage() {
         <CustomFieldsManager
           open={customFieldsOpen}
           onOpenChange={setCustomFieldsOpen}
+        />
+      )}
+
+      {canBulkAssign && (
+        <BulkHandledByDialog
+          open={bulkHandlerOpen}
+          onOpenChange={setBulkHandlerOpen}
+          selectedIds={[...selected]}
+          tags={Object.values(tagsMap)}
+          onDone={() => fetchContacts()}
         />
       )}
 

@@ -38,3 +38,36 @@ for the update, and the contact form saves without the new fields.
 Code: `src/lib/contacts/handled-by.ts`; `src/lib/bridge/handlers.ts` (website orders);
 `src/app/api/cron/task-recurrences` (recurring); `src/app/api/jobs`, `src/app/api/action-items`
 (defaults and claiming); `src/app/api/to-assign`, `src/app/(dashboard)/to-assign`.
+
+## Bulk Handled by (8 Dec 2026)
+
+**Contacts → Set Handled by** (Team Leaders and owners only; also in the bar when rows are ticked).
+
+1. **Choose the clients:** the ticked rows, or everyone matching the filters: Source (or "not recorded"), Tag,
+   Last activity ("chatted or bought in the last 3/6/12/24 months", or "nothing in 12/24 months") and Handled by
+   now (empty, already someone, either). "Chatted" = the client wrote to us; "bought" = a job or an invoice
+   (not draft or cancelled).
+2. **Choose who:** one person, or each client's **suggested handler** = the person on their most recent job or chat,
+   if still in the team. Clients with no such history are left out. Suggestions are only ever applied by a person.
+3. **Check how many** shows the count first: "Set Handled by = Renuka for 214 clients?", how many were skipped and
+   why, the split per person for suggestions, and the first 25 names.
+4. **Confirm.** Clients who already have a handler are skipped unless **Replace existing handlers** is ticked. If
+   anything changed since the check, the CRM shows the new numbers and asks again.
+
+Every bulk action is one **batch**, listed under **Recent bulk changes** with an **Undo** button (also in the
+confirmation message). Undo puts each client back to the handler they had before, except clients someone has
+changed since (those are kept and counted). A handler who has left the team comes back as empty.
+
+**The log:** every change of Handled by, however it was made (Edit, bulk, suggestions, undo, automatic claims,
+website orders), is recorded by a database trigger: when, who, old → new, how, and the batch. Team Leaders and
+owners see it with **history** next to "Handled by" on the client.
+
+**Past-records import (later):** the Excel "handled by" column goes through the same
+`apply_contact_handler_batch` with source `import`, so an import is one batch, logged and undoable the same way.
+
+Database: migration 093 (`contact_handler_batches`, `contact_handler_changes`, the log trigger,
+`apply_contact_handler_batch`, `undo_contact_handler_batch`; service role only). Undo:
+`supabase/undo/093_contact_handler_log.undo.sql`. Before 093 is applied, the preview works, applying says the
+update is needed, and nothing is logged. Code: `src/lib/contacts/bulk-handler.ts`,
+`src/app/api/contacts/bulk-handled-by`, `src/app/api/contacts/handler-batches`,
+`src/components/contacts/bulk-handled-by-dialog.tsx`.
