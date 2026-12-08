@@ -18,7 +18,7 @@ describe("sidebar categories", () => {
       ["Communication", ["/inbox", "/team-chat", "/broadcasts"]],
       ["Clients & Sales", ["/contacts", "/pipelines", "/billing"]],
       ["Work", ["/my-work", "/to-assign", "/jobs", "/tasks"]],
-      ["Productivity", ["/attendance", "/workspace"]],
+      ["Productivity", ["/attendance", "/workspace", "/reports"]],
       ["Automation", ["/automations", "/flows", "/knowledge-bases"]],
     ]);
   });
@@ -37,7 +37,7 @@ describe("sidebar categories", () => {
   });
 
   it("hides what the person can't see, and empty categories", () => {
-    const hidden = new Set(["/tasks", "/attendance", "/workspace"]);
+    const hidden = new Set(["/tasks", "/attendance", "/workspace", "/reports"]);
     const { groups } = buildNavGroups(DEFAULT_CUSTOMIZABLE_HREFS, [], (h) => !hidden.has(h));
     expect(groups.find((g) => g.id === "work")?.hrefs).not.toContain("/tasks");
     expect(groups.find((g) => g.id === "productivity")).toBeUndefined();

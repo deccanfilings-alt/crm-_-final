@@ -115,3 +115,22 @@ jobs, Team Members and up.
 The APIs enforce it too: `PATCH /api/action-items/:id` and `PATCH /api/jobs/:id` take `due_reason` and `due_note`
 and return 400 with `code: "due_reason_required"` without one. Reason codes and rules: `src/lib/due-change.ts`.
 No migration. The monthly report counts these per person by reason.
+
+## Monthly report (8 Dec 2026)
+
+**Productivity → Monthly report** (`/reports`): one line per person for a month (India time), with totals on top and
+a **CSV** download. Team Leaders and owners see everyone; Team Members see only their own line. **Workspace hours are
+shown to owners only** (same rule as the Workspace page).
+
+| Column | Meaning |
+|---|---|
+| Tasks due | Their tasks with a target date in the month, not cancelled |
+| Done / On time | Tasks completed in the month / % of those completed on or before the target date |
+| Still overdue | Tasks due in the month, before today, still open |
+| Date moves, Reasons | A set due date on their task or job moved or cleared in the month, by reason (see "Due date changes"); moves from before 8 Dec 2026 show as "No reason" |
+| Jobs closed / on time | Jobs closed in the month / closed on or before the due date, out of those with one |
+| Avg days to close | Mean days from the job being created to closed, for jobs closed in the month |
+| Active / Portal hrs | Owners only: Workspace active time (breaks left out) and the part on portals |
+
+Tasks, jobs and moves count for whoever has the task or job **now**. API: `GET /api/reports/monthly?month=YYYY-MM`
+(`&format=csv`). Maths: `src/lib/reports/monthly.ts`. No migration.
