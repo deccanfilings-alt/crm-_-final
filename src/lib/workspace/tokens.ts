@@ -1,5 +1,6 @@
 import { createHash, randomBytes, randomInt } from "crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { APP_VERSION_HEADER, parseAppVersion } from "./app-version";
 
 /**
  * Pairing codes and device tokens for the Workspace app. Only SHA-256
@@ -78,12 +79,19 @@ export async function deviceFromRequest(admin: SupabaseClient, request: Request)
   if (pErr) throw new Error(`load profile: ${pErr.message}`);
   if (!profile || profile.account_id !== data.account_id) return null;
 
+  // Last seen, and the app version it reports (0.1.10+), at most every 5 minutes.
   const last = data.last_seen_at ? Date.parse(data.last_seen_at) : 0;
   if (Date.now() - last > SEEN_EVERY_MS) {
-    const { error: upErr } = await admin
+    const seen = { last_seen_at: new Date().toISOString() };
+    const version = parseAppVersion(request.headers.get(APP_VERSION_HEADER));
+    let { error: upErr } = await admin
       .from("workspace_devices")
-      .update({ last_seen_at: new Date().toISOString() })
+      .update(version ? { ...seen, app_version: version } : seen)
       .eq("id", data.id);
+    // Before migration 096 there's no app_version column: keep last seen working.
+    if (upErr && version && isWorkspaceSchemaMissing(upErr)) {
+      ({ error: upErr } = await admin.from("workspace_devices").update(seen).eq("id", data.id));
+    }
     if (upErr) console.error("[workspace] last_seen update failed:", upErr.message);
   }
   return { id: data.id, account_id: data.account_id, user_id: data.user_id, device_name: data.device_name };
