@@ -8,6 +8,7 @@ import { classifyMetaError } from '@/lib/whatsapp/classifier'
 import { parseOptKeyword, setMarketingOptOut, findContactIdForWamid } from '@/lib/contacts/opt-out'
 import { engineSendText } from '@/lib/flows/meta-send'
 import { findExistingContact, isUniqueViolation } from '@/lib/contacts/dedupe'
+import { chatOwnerFor } from '@/lib/contacts/handled-by'
 import { verifyMetaWebhookSignature } from '@/lib/whatsapp/webhook-signature'
 import { runAutomationsForTrigger } from '@/lib/automations/engine'
 import { dispatchInboundToFlows } from '@/lib/flows/engine'
@@ -1242,16 +1243,21 @@ async function findOrCreateConversation(
     const existing = convs[0]
     // If the conversation was closed, automatically reopen it on inbound
     if (existing.status === 'closed') {
+      // A reopened chat nobody owns goes to the client's handler, like a new one.
+      const owner = existing.assigned_agent_id ? null : await chatOwnerFor(supabaseAdmin(), accountId, contactId)
       await supabaseAdmin()
         .from('conversations')
-        .update({ status: 'open', updated_at: new Date().toISOString() })
+        .update({ status: 'open', updated_at: new Date().toISOString(), ...(owner ? { assigned_agent_id: owner } : {}) })
         .eq('id', existing.id)
       existing.status = 'open'
+      if (owner) existing.assigned_agent_id = owner
     }
     return existing
   }
 
-  // Create new conversation.
+  // Create new conversation. It goes to the person who handles the client
+  // (docs/work-assignment.md); unknown or unhandled clients stay unassigned.
+  const owner = await chatOwnerFor(supabaseAdmin(), accountId, contactId)
   const { data: newConv, error: createError } = await supabaseAdmin()
     .from('conversations')
     .insert({
@@ -1259,6 +1265,7 @@ async function findOrCreateConversation(
       user_id: configOwnerUserId,
       contact_id: contactId,
       status: 'open',
+      ...(owner ? { assigned_agent_id: owner } : {}),
     })
     .select()
     .single()

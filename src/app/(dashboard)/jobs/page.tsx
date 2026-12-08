@@ -43,6 +43,11 @@ export default function JobsPage() {
   const [showFinished, setShowFinished] = useState(false);
 
   const [openJobId, setOpenJobId] = useState<string | null>(null);
+  // Links like /jobs?job=<id> (job notifications) open that job.
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get("job");
+    if (id && /^[0-9a-f-]{36}$/i.test(id)) setOpenJobId(id);
+  }, []);
   const [newOpen, setNewOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
 

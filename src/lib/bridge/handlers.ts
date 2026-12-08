@@ -4,6 +4,7 @@ import { canonicalPhone, findExistingContact, isUniqueViolation } from "@/lib/co
 import { getHandledBy, setSourceIfUnknown } from "@/lib/contacts/handled-by";
 import { todayIST } from "@/lib/dates";
 import { logTaskEvents } from "@/lib/tasks/events";
+import { finishJobTasks, notifyJobsAssigned } from "@/lib/jobs/follow-up";
 import type { JobStage } from "@/lib/jobs/stages";
 import type { BridgeEvent, Customer, WhatsappSentEvent } from "./events";
 import { websiteStatusEffect } from "./website-status";
@@ -164,6 +165,20 @@ async function orderPaid(ctx: BridgeContext, ev: Extract<BridgeEvent, { event_ty
       },
     })),
   );
+  // The person who handles the client hears about their new work.
+  if (handledBy && created.length > 0) {
+    await notifyJobsAssigned(
+      ctx.admin,
+      ctx.accountId,
+      created.map((j) => ({
+        jobId: j.id,
+        assigneeId: handledBy,
+        service: ev.items.find((it) => it.item_id === j.website_item_id)?.service_name ?? "Website order",
+        client: ev.customer?.name ?? null,
+        actorId: null,
+      })),
+    );
+  }
   return {
     result: "processed",
     details: { contact_id: contactId, jobs_created: created.length, jobs_existing: ev.items.length - created.length },
@@ -317,7 +332,15 @@ async function orderCancelled(
       details: { source: "website", event_id: ev.event_id, kind: ev.kind, ...(ev.reason ? { reason: ev.reason } : {}) },
     })),
   );
-  return { result: "processed", details: { jobs_cancelled: moved.length } };
+  // Their open tasks are no longer needed.
+  const tasks = await finishJobTasks(ctx.admin, {
+    accountId: ctx.accountId,
+    jobIds: moved.map((j) => j.id),
+    outcome: "cancelled",
+    actorId: null,
+    label: `Order ${ev.order_id}`,
+  });
+  return { result: "processed", details: { jobs_cancelled: moved.length, tasks_cancelled: tasks.count } };
 }
 
 async function orderPlacedUnpaid(

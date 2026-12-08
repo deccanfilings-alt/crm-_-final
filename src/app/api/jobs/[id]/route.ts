@@ -29,6 +29,7 @@ import { enqueueJobSync, type SyncJob } from "@/lib/bridge/outbox";
 import { deliverSoon } from "@/lib/bridge/outbox-runner";
 import { supabaseAdmin } from "@/lib/flows/admin-client";
 import { claimClientIfUnhandled } from "@/lib/contacts/handled-by";
+import { actorName, finishJobTasks, notifyJobsAssigned } from "@/lib/jobs/follow-up";
 import { canCloseWithoutAck } from "@/lib/auth/roles";
 import { needsDueReason, parseDueChange } from "@/lib/due-change";
 
@@ -242,6 +243,29 @@ export async function PATCH(request: Request, { params }: Params) {
     const jobContactId = (saved as { contact_id?: string | null }).contact_id;
     if (typeof update.assignee_id === "string" && jobContactId) {
       await claimClientIfUnhandled(supabaseAdmin(), ctx.accountId, jobContactId, update.assignee_id);
+    }
+    // Finishing a job finishes its tasks; a new assignee hears about it.
+    if (update.stage === "closed" || update.stage === "cancelled") {
+      await finishJobTasks(supabaseAdmin(), {
+        accountId: ctx.accountId,
+        jobIds: [id],
+        outcome: update.stage,
+        actorId: ctx.userId,
+        label: (saved as { service_name?: string }).service_name ?? null,
+      });
+    }
+    if (typeof update.assignee_id === "string" && update.assignee_id !== ctx.userId) {
+      const s = saved as { service_name?: string; contact?: { name?: string | null } | null };
+      await notifyJobsAssigned(supabaseAdmin(), ctx.accountId, [
+        {
+          jobId: id,
+          assigneeId: update.assignee_id,
+          service: s.service_name ?? "a job",
+          client: s.contact?.name ?? null,
+          actorId: ctx.userId,
+          actorName: await actorName(supabaseAdmin(), ctx.userId),
+        },
+      ]);
     }
     if (update.stage !== undefined) {
       try {

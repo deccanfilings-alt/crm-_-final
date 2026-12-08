@@ -22,6 +22,9 @@ export type TaskEventName =
   | "created_from_quotation_followup"
   | "created_from_recurrence"
   | "completed_by_document_upload"
+  /** The task's job was closed / cancelled (src/lib/jobs/follow-up.ts). */
+  | "completed_with_job"
+  | "cancelled_with_job"
   /** Why the due date moved: from_value = reason code, to_value = note (src/lib/due-change.ts). */
   | "due_reason";
 

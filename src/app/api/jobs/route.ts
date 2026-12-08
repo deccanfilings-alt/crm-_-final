@@ -26,6 +26,7 @@ import {
 import { FINISHED_STAGES, isJobStage } from "@/lib/jobs/stages";
 import { claimClientIfUnhandled, getHandledBy } from "@/lib/contacts/handled-by";
 import { supabaseAdmin } from "@/lib/flows/admin-client";
+import { actorName, notifyJobsAssigned } from "@/lib/jobs/follow-up";
 import { normalizeOrderRef } from "@/lib/orders/order-task-match";
 import { offlineOrderId } from "@/lib/jobs/offline";
 
@@ -191,6 +192,18 @@ export async function POST(request: Request) {
     // A new client's first job: whoever it went to now handles the client.
     if (contact.value && assigneeId) {
       await claimClientIfUnhandled(supabaseAdmin(), ctx.accountId, contact.value, assigneeId);
+    }
+    if (assigneeId && assigneeId !== ctx.userId) {
+      await notifyJobsAssigned(supabaseAdmin(), ctx.accountId, [
+        {
+          jobId: job.id,
+          assigneeId,
+          service: serviceName,
+          client: (job as { contact?: { name?: string | null } | null }).contact?.name ?? null,
+          actorId: ctx.userId,
+          actorName: await actorName(supabaseAdmin(), ctx.userId),
+        },
+      ]);
     }
 
     return NextResponse.json(
