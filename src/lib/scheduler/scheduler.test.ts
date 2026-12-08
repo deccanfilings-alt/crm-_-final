@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { createCronScheduler, type CronScheduler } from "./scheduler";
+import { createCronScheduler, describeFetchError, type CronScheduler } from "./scheduler";
 
 const T = new Date("2026-12-02T03:30:00Z"); // matches "*/5" and "30 3"
 let scheduler: CronScheduler | null = null;
@@ -126,5 +126,14 @@ describe("createCronScheduler", () => {
     expect(() =>
       createCronScheduler({ jobs: [{ path: "https://evil/x", schedule: "* * * * *" }], baseUrl: "x", secret: "s" }),
     ).toThrow();
+  });
+});
+
+describe("describeFetchError", () => {
+  it("adds the network reason to 'fetch failed'", () => {
+    const err = new TypeError("fetch failed", { cause: { code: "ECONNREFUSED", address: "127.0.0.1", port: 3000 } });
+    expect(describeFetchError(err)).toBe("fetch failed: ECONNREFUSED 127.0.0.1:3000");
+    expect(describeFetchError(new Error("boom"))).toBe("boom");
+    expect(describeFetchError("x")).toBe("x");
   });
 });
