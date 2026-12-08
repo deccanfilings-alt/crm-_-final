@@ -29,6 +29,18 @@ export function normalizePairingCode(input: unknown): string | null {
   return `${s.slice(0, 4)}-${s.slice(4)}`;
 }
 
+/**
+ * Chrome extension devices: the CRM names them "Chrome · …" when they pair
+ * (kind: "chrome"), and their segments are cut down to work sites only
+ * (segments.ts, workOnly). A host name can't contain "·", so a Workspace
+ * app PC can't land in or out of this group by its name.
+ */
+export const CHROME_DEVICE_PREFIX = "Chrome · ";
+
+export function isChromeDevice(deviceName: string): boolean {
+  return deviceName.startsWith(CHROME_DEVICE_PREFIX);
+}
+
 export function newDeviceToken(): string {
   return `dfw_${randomBytes(32).toString("hex")}`;
 }

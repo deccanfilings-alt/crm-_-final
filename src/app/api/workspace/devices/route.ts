@@ -1,5 +1,6 @@
 // POST /api/workspace/devices  (the Workspace app, no session)
-//      { code: "ABCD-EFGH", device_name } -> { token, device_id, user: { name } }
+//      { code: "ABCD-EFGH", device_name, kind?: "chrome" } -> { token, device_id, user: { name } }
+//      kind "chrome" = the Chrome extension: named "Chrome · <name>", work sites only.
 //      Uses up the pairing code; the token is returned once, only its hash is kept.
 // GET  /api/workspace/devices  (signed-in user)
 //      Your own devices; the owner sees every device in the account.
@@ -10,7 +11,7 @@ import { canSeeWorkspaceTime } from "@/lib/auth/roles";
 import { supabaseAdmin } from "@/lib/flows/admin-client";
 import { checkRateLimit, rateLimitResponse } from "@/lib/rate-limit";
 import { clientIp, workspaceDbError } from "@/lib/workspace/http";
-import { newDeviceToken, normalizePairingCode, sha256 } from "@/lib/workspace/tokens";
+import { CHROME_DEVICE_PREFIX, newDeviceToken, normalizePairingCode, sha256 } from "@/lib/workspace/tokens";
 
 export async function POST(request: Request) {
   const rl = checkRateLimit(`workspace-devices:${clientIp(request)}`, { limit: 10, windowMs: 10 * 60_000 });
@@ -20,7 +21,10 @@ export async function POST(request: Request) {
   const code = normalizePairingCode(body?.code);
   if (!code) return NextResponse.json({ error: "Enter the 8-character code shown in the CRM" }, { status: 400 });
   const rawName = typeof body?.device_name === "string" ? body.device_name.replace(/[\u0000-\u001f]/g, "").trim() : "";
-  const deviceName = (rawName || "Workspace PC").slice(0, 100);
+  const deviceName =
+    body?.kind === "chrome"
+      ? (CHROME_DEVICE_PREFIX + (rawName || "browser")).slice(0, 100)
+      : (rawName || "Workspace PC").slice(0, 100);
 
   const admin = supabaseAdmin();
   // Single use: only one request can flip used_at from NULL.

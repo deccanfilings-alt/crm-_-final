@@ -6,6 +6,8 @@
 // ids already stored count as accepted so the app can delete them
 // locally. The privacy rules are re-applied here (lib/workspace/segments).
 // A job id that isn't in the device's account is dropped (row kept, no job).
+// Chrome extension devices (lib/workspace/tokens isChromeDevice) are cut
+// down to work sites only: other sites are stored as "other", no clicks.
 // Click counts are saved once migration 090 is in; before that they're
 // left out so the time is still stored.
 import { NextResponse } from "next/server";
@@ -14,7 +16,7 @@ import { supabaseAdmin } from "@/lib/flows/admin-client";
 import { checkRateLimit, rateLimitResponse } from "@/lib/rate-limit";
 import { unauthorizedDevice, workspaceDbError } from "@/lib/workspace/http";
 import { MAX_BATCH, checkSegment, type ActivityRow } from "@/lib/workspace/segments";
-import { deviceFromRequest } from "@/lib/workspace/tokens";
+import { deviceFromRequest, isChromeDevice } from "@/lib/workspace/tokens";
 
 export async function POST(request: Request) {
   const admin = supabaseAdmin();
@@ -38,11 +40,13 @@ export async function POST(request: Request) {
   }
 
   const now = Date.now();
+  // The Chrome extension: only work sites by name, everything else "other".
+  const workOnly = isChromeDevice(device.device_name);
   const rows: ActivityRow[] = [];
   const rejected: Array<{ id: string | null; error: string }> = [];
   const seen = new Set<string>();
   for (const raw of body.segments) {
-    const c = checkSegment(raw, now);
+    const c = checkSegment(raw, now, undefined, { workOnly });
     if (!c.ok) rejected.push({ id: c.id, error: c.error });
     else if (!seen.has(c.row.id)) {
       seen.add(c.row.id);

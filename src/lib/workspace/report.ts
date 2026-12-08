@@ -123,6 +123,7 @@ const SITE_NAMES: ReadonlyArray<readonly [string, string]> = [
 /** "services.gst.gov.in" -> "GST portal"; unknown domains stay as they are. */
 export function siteName(domain: string): string {
   const d = domain.toLowerCase();
+  if (d === "other") return "Other sites (Chrome)";
   for (const [suffix, name] of SITE_NAMES) {
     if (d === suffix || d.endsWith(`.${suffix}`)) return name;
   }
