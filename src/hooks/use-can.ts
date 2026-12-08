@@ -3,6 +3,7 @@
 import { useAuth } from "@/hooks/use-auth";
 import {
   canBulkAssignClients,
+  canCloseWithoutAck,
   canDeleteAccount,
   canEditSettings,
   canManageCannedResponses,
@@ -28,7 +29,8 @@ export type CanAction =
   | "view-only"
   | "delete-account"
   | "transfer-ownership"
-  | "bulk-assign-clients";
+  | "bulk-assign-clients"
+  | "close-without-ack";
 
 /**
  * Inline alternative to `<RequireRole>` for places that need a
@@ -66,6 +68,8 @@ export function useCan(action: CanAction): boolean {
       return canTransferOwnership(accountRole);
     case "bulk-assign-clients":
       return canBulkAssignClients(accountRole);
+    case "close-without-ack":
+      return canCloseWithoutAck(accountRole);
     default: {
       // Exhaustiveness check — adding a new `CanAction` without a
       // case here fails the typecheck because TS narrows `action`

@@ -197,6 +197,46 @@ describe("PATCH /api/jobs/:id", () => {
     ]);
   });
 
+  it("lets Team Leaders close without an acknowledgement, with a reason", async () => {
+    // Team Members can't.
+    expect((await patch({ stage: "closed", close_without_ack: "No govt filing" })).status).toBe(403);
+
+    state.role = "admin";
+    expect((await patch({ stage: "closed", close_without_ack: "  " })).status).toBe(400);
+    expect((await patch({ stage: "closed" })).status).toBe(400);
+
+    state.calls = [];
+    const res = await patch({ stage: "closed", close_without_ack: "US Accounting: no government filing" });
+    expect(res.status).toBe(200);
+    const upd = state.calls.find((c) => c.table === "jobs" && c.op === "update")!;
+    expect(upd.payload).toMatchObject({
+      stage: "closed",
+      ack_waived_reason: "US Accounting: no government filing",
+      ack_waived_by: "user-me",
+      stage_reason: null,
+    });
+    const ev = state.calls.find((c) => c.table === "job_events" && c.op === "insert")!;
+    expect(ev.payload).toEqual([
+      expect.objectContaining({
+        event_type: "stage_changed",
+        to_stage: "closed",
+        details: { reason: "US Accounting: no government filing", without_ack: true },
+      }),
+    ]);
+  });
+
+  it("says to run migration 094 if the columns aren't there yet", async () => {
+    state.role = "owner";
+    state.respond = (c) => {
+      if (c.table === "jobs" && c.op === "select") return { data: jobRow(), error: null };
+      if (c.table === "jobs" && c.op === "update") return { data: null, error: { code: "PGRST204", message: "no column" } };
+      return { data: null, error: null };
+    };
+    const res = await patch({ stage: "closed", close_without_ack: "No filing" });
+    expect(res.status).toBe(503);
+    expect((await res.json()).error).toMatch(/094/);
+  });
+
   it("re-closes a job that already has its acknowledgement", async () => {
     state.respond = (c) => {
       if (c.table === "jobs" && c.op === "select") return { data: jobRow({ stage: "review", ack_file_path: "a/b.pdf" }), error: null };
@@ -306,6 +346,46 @@ describe("GET / POST /api/jobs", () => {
     const ins = state.calls.find((c) => c.table === "jobs" && c.op === "insert")!;
     expect(ins.payload).toMatchObject({ account_id: "acc-1", website_order_id: "ORD-7", website_item_id: 2 });
     expect(state.calls.some((c) => c.table === "job_events" && c.op === "insert")).toBe(true);
+  });
+
+  it("creates offline jobs without a website order, numbering repeats on one receipt", async () => {
+    let inserts = 0;
+    state.respond = (c) => {
+      if (c.table === "jobs" && c.op === "insert") {
+        inserts++;
+        // The first two references are taken (two services already on receipt R-1024).
+        if (inserts <= 2) return { data: null, error: { code: "23505", message: "duplicate" } };
+        return { data: { id: JOB_ID, stage: "new", ...(c.payload as object) }, error: null };
+      }
+      return { data: null, error: null };
+    };
+    const res = await createJob(
+      new Request("http://x", {
+        method: "POST",
+        body: JSON.stringify({ service_name: "ITR filing", offline: true, offline_ref: "R 1024", website_item_id: "5" }),
+      }),
+    );
+    expect(res.status).toBe(201);
+    const orders = state.calls.filter((c) => c.table === "jobs" && c.op === "insert").map((c) => c.payload);
+    expect(orders).toEqual([
+      expect.objectContaining({ website_order_id: "OFF-R-1024", website_item_id: null }),
+      expect.objectContaining({ website_order_id: "OFF-R-1024-2" }),
+      expect.objectContaining({ website_order_id: "OFF-R-1024-3" }),
+    ]);
+    const body = await res.json();
+    expect(body.job.website_order_url).toBeNull();
+    const ev = state.calls.find((c) => c.table === "job_events" && c.op === "insert")!;
+    expect(JSON.stringify(ev.payload)).toContain('"source":"offline"');
+
+    state.calls = [];
+    state.respond = (c) =>
+      c.table === "jobs" && c.op === "insert"
+        ? { data: { id: JOB_ID, stage: "new", ...(c.payload as object) }, error: null }
+        : { data: null, error: null };
+    const made = await createJob(new Request("http://x", { method: "POST", body: JSON.stringify({ service_name: "GST", offline: true }) }));
+    expect(made.status).toBe(201);
+    expect((await made.json()).job.website_order_id).toMatch(/^OFF-\d{6}-[A-Z2-9]{4}$/);
+    expect((await createJob(new Request("http://x", { method: "POST", body: JSON.stringify({ service_name: "GST", offline: true, offline_ref: "<x>" }) }))).status).toBe(400);
   });
 
   it("rejects bad new-job input", async () => {

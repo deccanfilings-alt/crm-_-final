@@ -1,5 +1,6 @@
 // GET   /api/jobs/:id   the job, its history and the client's chat (any member)
-// PATCH /api/jobs/:id   { stage?, reason?, assignee_id?, due_date?, due_reason?, due_note?, notes? }
+// PATCH /api/jobs/:id   { stage?, reason?, close_without_ack?, assignee_id?, due_date?, due_reason?, due_note?, notes? }
+//                       (close_without_ack: why a job closes with no acknowledgement; Team Leaders+, migration 094)
 //                       (moving or clearing a set due date needs due_reason: src/lib/due-change.ts)
 //                       (Team Member and up)
 //
@@ -28,6 +29,7 @@ import { enqueueJobSync, type SyncJob } from "@/lib/bridge/outbox";
 import { deliverSoon } from "@/lib/bridge/outbox-runner";
 import { supabaseAdmin } from "@/lib/flows/admin-client";
 import { claimClientIfUnhandled } from "@/lib/contacts/handled-by";
+import { canCloseWithoutAck } from "@/lib/auth/roles";
 import { needsDueReason, parseDueChange } from "@/lib/due-change";
 
 type Params = { params: Promise<{ id: string }> };
@@ -111,18 +113,29 @@ export async function PATCH(request: Request, { params }: Params) {
     if (!job) return NextResponse.json({ error: "Job not found" }, { status: 404 });
 
     const update: Record<string, unknown> = {};
+    let waived = false;
     const events: JobEventInput[] = [];
     const now = new Date().toISOString();
 
     // --- stage ---
     if (body.stage !== undefined) {
+      const waiving = body.close_without_ack !== undefined && body.close_without_ack !== null;
+      if (waiving && !canCloseWithoutAck(ctx.role)) {
+        return NextResponse.json({ error: "Only Team Leaders and owners can close a job without an acknowledgement" }, { status: 403 });
+      }
       const check = checkStageChange({
         from: job.stage as JobStage,
         to: body.stage,
         hasAcknowledgement: !!job.ack_file_path,
         reason: body.reason,
+        closeWithoutAck: body.close_without_ack,
       });
       if (!check.ok) return NextResponse.json({ error: check.error }, { status: 400 });
+      if (check.ackWaived) {
+        waived = true;
+        update.ack_waived_reason = check.ackWaived;
+        update.ack_waived_by = ctx.userId;
+      }
       const to = body.stage as JobStage;
       update.stage = to;
       update.stage_reason = check.reason; // only kept for awaiting_client
@@ -132,7 +145,11 @@ export async function PATCH(request: Request, { params }: Params) {
         event_type: "stage_changed",
         from_stage: job.stage,
         to_stage: to,
-        details: check.reason ? { reason: check.reason } : {},
+        details: check.ackWaived
+          ? { reason: check.ackWaived, without_ack: true }
+          : check.reason
+            ? { reason: check.reason }
+            : {},
       });
     }
 
@@ -201,7 +218,15 @@ export async function PATCH(request: Request, { params }: Params) {
       .eq("account_id", ctx.accountId)
       .eq("stage", job.stage)
       .select(JOB_SELECT);
-    if (updErr) return jobsDbError(updErr, "update the job");
+    if (updErr) {
+      if (waived && ["42703", "PGRST204"].includes(updErr.code ?? "")) {
+        return NextResponse.json(
+          { error: "Closing without an acknowledgement isn't set up yet (migration 094)." },
+          { status: 503 },
+        );
+      }
+      return jobsDbError(updErr, "update the job");
+    }
     if (!updated || updated.length === 0) {
       return NextResponse.json(
         { error: "Someone else just changed this job. Refresh and try again." },

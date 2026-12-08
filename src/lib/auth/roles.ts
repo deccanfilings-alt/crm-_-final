@@ -140,3 +140,11 @@ export function canSeeWorkspaceTime(role: AccountRole): boolean {
 export function canBulkAssignClients(role: AccountRole): boolean {
   return hasMinRole(role, "admin");
 }
+
+/**
+ * Team Leader / owner: close a job without an acknowledgement file, giving a
+ * reason (services with no government filing; migration 094).
+ */
+export function canCloseWithoutAck(role: AccountRole): boolean {
+  return hasMinRole(role, "admin");
+}
