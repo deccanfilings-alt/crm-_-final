@@ -12,10 +12,9 @@ export const DEFAULT_CUSTOMIZABLE_HREFS = [
   "/jobs",
   "/billing",
   "/broadcasts",
-  "/action-items",
+  "/tasks",
   "/automations",
   "/flows",
-  "/team-action-items",
   "/attendance",
   "/workspace",
   "/knowledge-bases",
@@ -59,6 +58,9 @@ export function applySidebarPinOrder(order: string[], href: string): string[] {
 /** Items that were renamed: a saved old href keeps its place under the new one. */
 const RENAMED_HREFS: Record<string, string> = {
   "/quotations": "/billing",
+  // My / Team Action Items became one Tasks page (8 Dec 2026).
+  "/action-items": "/tasks",
+  "/team-action-items": "/tasks",
 };
 
 export function migrateNavHref(href: string): string {

@@ -106,7 +106,7 @@ async function handleTaskDigest(request: Request) {
           type: 'task_assigned',
           title,
           body: topTitles,
-          link: '/action-items',
+          link: '/tasks',
           read: false,
           created_at: new Date().toISOString(),
         });
@@ -197,7 +197,7 @@ async function handleTaskDigest(request: Request) {
             type: 'task_assigned',
             title,
             body,
-            link: '/team-action-items',
+            link: '/tasks?view=team',
             read: false,
             created_at: new Date().toISOString(),
           });
@@ -241,7 +241,7 @@ async function handleTaskDigest(request: Request) {
             type: 'task_assigned',
             title: notifTitle,
             body: `Task is 2+ days overdue and requires escalation.`,
-            link: `/team-action-items?task=${task.id}`,
+            link: `/tasks?view=team&task=${task.id}`,
             read: false,
             created_at: new Date().toISOString(),
           });

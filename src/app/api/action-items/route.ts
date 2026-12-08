@@ -4,6 +4,8 @@ import { todayIST } from "@/lib/dates";
 import { claimClientIfUnhandled, getHandledBy } from "@/lib/contacts/handled-by";
 import { supabaseAdmin } from "@/lib/flows/admin-client";
 
+import { openTaskFilters } from '@/lib/tasks/open-filters';
+
 export async function GET(req: Request) {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
@@ -26,17 +28,31 @@ export async function GET(req: Request) {
   const scope = searchParams.get('scope');
   const targetId = searchParams.get('target_id');
   const weekStart = searchParams.get('week_start'); // fetch all plan-linked tasks for a week
+  // Tasks -> "All open": every open task across dates (RLS limits staff to
+  // their own), filtered by person, due and client.
+  const open = searchParams.get('open') === 'true';
 
   let query = supabase
     .from('action_items')
     .select(`
       *,
       agent:profiles!action_items_agent_id_fkey(full_name, avatar_url, team),
-      assignee:profiles!action_items_assignee_id_fkey(full_name, avatar_url, team)
+      assignee:profiles!action_items_assignee_id_fkey(full_name, avatar_url, team)${open ? ', contact:contacts(id, name)' : ''}
     `)
     .eq('account_id', profile.account_id);
 
-  if (overdue && scope === 'team') {
+  if (open) {
+    const f = openTaskFilters(searchParams, user.id, targetDate);
+    if ('error' in f) return NextResponse.json({ error: f.error }, { status: 400 });
+    query = query.not('status', 'in', '("completed","cancelled")');
+    if (f.assignee) query = query.eq('assignee_id', f.assignee);
+    if (f.contact) query = query.eq('contact_id', f.contact);
+    if (f.status) query = query.eq('status', f.status);
+    if (f.before) query = query.lt('target_date', f.before);
+    if (f.from) query = query.gte('target_date', f.from);
+    if (f.to) query = query.lte('target_date', f.to);
+    query = query.order('target_date', { ascending: true }).limit(500);
+  } else if (overdue && scope === 'team') {
     const isAdmin = profile.account_role === 'owner' || profile.account_role === 'admin';
     if (!isAdmin) {
       return NextResponse.json({ error: "Forbidden: Admins only" }, { status: 403 });
@@ -69,6 +85,8 @@ export async function GET(req: Request) {
   if (error) {
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
+
+  if (open) return NextResponse.json(data ?? []);
 
   // Sort order: priority (urgent -> low), then due_at (nulls last), then created_at
   const priorityRank: Record<string, number> = { urgent: 0, high: 1, normal: 2, low: 3 };

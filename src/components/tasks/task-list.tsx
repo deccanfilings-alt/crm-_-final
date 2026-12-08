@@ -10,6 +10,8 @@ import { formatDateOnlyIST, getLateInfo } from "@/lib/dates";
 interface TaskListProps {
   tasks: ActionItem[];
   onEditTask: (task: ActionItem) => void;
+  /** Show a Client column (Tasks -> All open). */
+  showClient?: boolean;
 }
 
 const PRIORITY_COLORS: Record<string, string> = {
@@ -27,7 +29,7 @@ const STATUS_LABELS: Record<string, string> = {
   cancelled: "Cancelled",
 };
 
-export function TaskList({ tasks, onEditTask }: TaskListProps) {
+export function TaskList({ tasks, onEditTask, showClient = false }: TaskListProps) {
   if (tasks.length === 0) {
     return (
       <div className="py-12 text-center border-2 border-dashed rounded-lg">
@@ -42,6 +44,7 @@ export function TaskList({ tasks, onEditTask }: TaskListProps) {
         <TableHeader>
           <TableRow>
             <TableHead>Task Name</TableHead>
+            {showClient && <TableHead>Client</TableHead>}
             <TableHead>Status</TableHead>
             <TableHead>Priority</TableHead>
             <TableHead>Assignee</TableHead>
@@ -71,6 +74,9 @@ export function TaskList({ tasks, onEditTask }: TaskListProps) {
                     </p>
                   )}
                 </TableCell>
+                {showClient && (
+                  <TableCell className="text-sm text-muted-foreground">{task.contact?.name || "—"}</TableCell>
+                )}
                 <TableCell>
                   <Badge variant="outline" className="capitalize">
                     {STATUS_LABELS[task.status] || task.status}

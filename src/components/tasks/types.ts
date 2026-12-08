@@ -59,4 +59,6 @@ export interface ActionItem {
     avatar_url: string | null;
   };
   events?: ActionItemEvent[];
+  /** Only on Tasks -> All open. */
+  contact?: { id: string; name: string | null } | null;
 }

@@ -17,7 +17,7 @@ describe("sidebar categories", () => {
     expect(groups.map((g) => [g.label, g.hrefs])).toEqual([
       ["Communication", ["/inbox", "/team-chat", "/broadcasts"]],
       ["Clients & Sales", ["/contacts", "/pipelines", "/billing"]],
-      ["Work", ["/to-assign", "/jobs", "/action-items", "/team-action-items"]],
+      ["Work", ["/to-assign", "/jobs", "/tasks"]],
       ["Productivity", ["/attendance", "/workspace"]],
       ["Automation", ["/automations", "/flows", "/knowledge-bases"]],
     ]);
@@ -33,13 +33,13 @@ describe("sidebar categories", () => {
   it("pinned items move to Pinned and aren't repeated", () => {
     const { pinned, groups } = buildNavGroups(DEFAULT_CUSTOMIZABLE_HREFS, ["/jobs", "/inbox"], all);
     expect(pinned).toEqual(["/jobs"]); // Inbox can't be pinned
-    expect(groups.find((g) => g.id === "work")?.hrefs).toEqual(["/to-assign", "/action-items", "/team-action-items"]);
+    expect(groups.find((g) => g.id === "work")?.hrefs).toEqual(["/to-assign", "/tasks"]);
   });
 
   it("hides what the person can't see, and empty categories", () => {
-    const hidden = new Set(["/team-action-items", "/attendance", "/workspace"]);
+    const hidden = new Set(["/tasks", "/attendance", "/workspace"]);
     const { groups } = buildNavGroups(DEFAULT_CUSTOMIZABLE_HREFS, [], (h) => !hidden.has(h));
-    expect(groups.find((g) => g.id === "work")?.hrefs).not.toContain("/team-action-items");
+    expect(groups.find((g) => g.id === "work")?.hrefs).not.toContain("/tasks");
     expect(groups.find((g) => g.id === "productivity")).toBeUndefined();
   });
 
@@ -53,7 +53,7 @@ describe("sidebar categories", () => {
     expect(canReorder("/contacts", "/jobs", [])).toBe(false);
     expect(canReorder("/team-chat", "/inbox", [])).toBe(false);
     expect(canReorder("/jobs", "/flows", ["/jobs", "/flows"])).toBe(true);
-    expect(canReorder("/jobs", "/action-items", ["/jobs"])).toBe(false);
+    expect(canReorder("/jobs", "/tasks", ["/jobs"])).toBe(false);
     expect(groupOf("/workspace")).toBe("productivity");
   });
 });

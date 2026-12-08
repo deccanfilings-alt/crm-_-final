@@ -173,7 +173,7 @@ describe('Task 6: Task Digest and Reminders Cron', () => {
           user_id: 'user-1',
           type: 'task_assigned',
           title: 'Your day: 1 tasks today, 1 overdue',
-          link: '/action-items',
+          link: '/tasks',
         })
       );
     });
@@ -251,7 +251,7 @@ describe('Task 6: Task Digest and Reminders Cron', () => {
         expect.objectContaining({
           account_id: 'acc-1',
           user_id: 'admin-1',
-          link: '/team-action-items',
+          link: '/tasks?view=team',
         })
       );
 
@@ -261,7 +261,7 @@ describe('Task 6: Task Digest and Reminders Cron', () => {
           account_id: 'acc-1',
           user_id: 'admin-1',
           title: 'Overdue 2+ days: Old Task (Priya)',
-          link: '/team-action-items?task=t-3',
+          link: '/tasks?view=team&task=t-3',
         })
       );
 
@@ -303,7 +303,7 @@ describe('Task 6: Task Digest and Reminders Cron', () => {
           account_id: 'acc-1',
           user_id: 'user-1',
           type: 'task_assigned',
-          link: '/action-items?task=t-due-soon',
+          link: '/tasks?task=t-due-soon',
         })
       );
 
