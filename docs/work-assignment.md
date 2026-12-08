@@ -84,3 +84,17 @@ My Action Items and Team Action Items are one page, **Work → Tasks** (`/tasks`
 
 The old addresses (`/action-items`, `/team-action-items`, with `?task=` / `?member=`) redirect, so old notification
 links still open the right task. Saved sidebars with the old items show one **Tasks** item.
+
+## My work (8 Dec 2026)
+
+**Work → My work** (`/my-work`): one page per person with what needs them now. Everyone sees only their own.
+
+| Card | What's in it | Click |
+|---|---|---|
+| **Tasks: overdue and today** | Open tasks assigned to me with a target date before or on today (IST); overdue first, then urgent/high | Opens the task on Tasks |
+| **Chats waiting for your reply** | Open or pending chats assigned to me where the client's last message is newer than the last reply a person sent (bot replies don't count); longest waiting first | Opens the chat in Inbox |
+| **My open jobs** | Jobs assigned to me that aren't closed or cancelled; overdue and soonest due first, then jobs with no due date | Opens the job drawer in place |
+| **Clients handed to you** | Clients whose Handled by was set to me in the last 7 days (any way except an undo) and who are still mine, from the Handled by log | Opens the client in place |
+
+Each list shows up to 50; the count is the full number. API: `GET /api/my-work` (any member). It needs no new
+migration; if the Handled by log (093) isn't there, the last card is just empty.

@@ -21,6 +21,7 @@ import {
   GitBranch,
   Briefcase,
   Inbox,
+  ClipboardList,
   LayoutDashboard,
   LogOut,
   MonitorSmartphone,
@@ -107,6 +108,7 @@ const customizableNavItems: NavItem[] = [
   { href: "/team-chat", label: "Team Chat", icon: UsersRound },
   { href: "/contacts", label: "Contacts", icon: Users },
   { href: "/pipelines", label: "Pipelines", icon: GitBranch },
+  { href: "/my-work", label: "My work", icon: ClipboardList },
   { href: "/to-assign", label: "To assign", icon: Inbox },
   { href: "/jobs", label: "Jobs", icon: Briefcase },
   // One item: the billing pages have Quotations / Invoices / Receipts tabs.
