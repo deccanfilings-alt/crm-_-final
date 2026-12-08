@@ -197,11 +197,12 @@ describe("PATCH /api/jobs/:id", () => {
     ]);
   });
 
-  it("lets Team Leaders close without an acknowledgement, with a reason", async () => {
-    // Team Members can't.
+  it("lets Team Members and up close without an acknowledgement, with a reason", async () => {
+    // Viewers can't.
+    state.role = "viewer";
     expect((await patch({ stage: "closed", close_without_ack: "No govt filing" })).status).toBe(403);
 
-    state.role = "admin";
+    state.role = "agent";
     expect((await patch({ stage: "closed", close_without_ack: "  " })).status).toBe(400);
     expect((await patch({ stage: "closed" })).status).toBe(400);
 
@@ -223,6 +224,18 @@ describe("PATCH /api/jobs/:id", () => {
         details: { reason: "US Accounting: no government filing", without_ack: true },
       }),
     ]);
+  });
+
+  it("before 095, a Team Member hitting 094's guard is told to ask a Team Leader", async () => {
+    state.role = "agent";
+    state.respond = (c) => {
+      if (c.table === "jobs" && c.op === "select") return { data: jobRow(), error: null };
+      if (c.table === "jobs" && c.op === "update") return { data: null, error: { code: "42501", message: "Only Team Leaders" } };
+      return { data: null, error: null };
+    };
+    const res = await patch({ stage: "closed", close_without_ack: "No filing" });
+    expect(res.status).toBe(503);
+    expect((await res.json()).error).toMatch(/095/);
   });
 
   it("says to run migration 094 if the columns aren't there yet", async () => {

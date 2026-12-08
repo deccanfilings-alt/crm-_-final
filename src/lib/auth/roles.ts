@@ -142,9 +142,9 @@ export function canBulkAssignClients(role: AccountRole): boolean {
 }
 
 /**
- * Team Leader / owner: close a job without an acknowledgement file, giving a
- * reason (services with no government filing; migration 094).
+ * Team Member and up: close a job without an acknowledgement file, giving a
+ * reason (services with no government filing; migrations 094, 095).
  */
 export function canCloseWithoutAck(role: AccountRole): boolean {
-  return hasMinRole(role, "admin");
+  return hasMinRole(role, "agent");
 }

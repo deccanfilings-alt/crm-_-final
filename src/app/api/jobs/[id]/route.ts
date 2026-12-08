@@ -122,7 +122,7 @@ export async function PATCH(request: Request, { params }: Params) {
     if (body.stage !== undefined) {
       const waiving = body.close_without_ack !== undefined && body.close_without_ack !== null;
       if (waiving && !canCloseWithoutAck(ctx.role)) {
-        return NextResponse.json({ error: "Only Team Leaders and owners can close a job without an acknowledgement" }, { status: 403 });
+        return NextResponse.json({ error: "Viewers can't close a job without an acknowledgement" }, { status: 403 });
       }
       const check = checkStageChange({
         from: job.stage as JobStage,
@@ -220,6 +220,13 @@ export async function PATCH(request: Request, { params }: Params) {
       .eq("stage", job.stage)
       .select(JOB_SELECT);
     if (updErr) {
+      // 094's database guard allows Team Leaders only until 095 is run.
+      if (waived && updErr.code === "42501") {
+        return NextResponse.json(
+          { error: "Team Members can close without an acknowledgement once migration 095 is applied. Ask a Team Leader for now." },
+          { status: 503 },
+        );
+      }
       if (waived && ["42703", "PGRST204"].includes(updErr.code ?? "")) {
         return NextResponse.json(
           { error: "Closing without an acknowledgement isn't set up yet (migration 094)." },
