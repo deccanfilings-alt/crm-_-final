@@ -8,6 +8,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { todayIST } from "@/lib/dates";
 import { WORKSPACE_OPEN_LINK, formatSeconds } from "@/lib/workspace/links";
+import { isBehind } from "@/lib/workspace/app-version";
 
 interface Device {
   id: string;
@@ -16,6 +17,8 @@ interface Device {
   created_at: string;
   last_seen_at: string | null;
   revoked_at: string | null;
+  /** Reported by the app from 0.1.10 (migration 096); null = not reported. */
+  app_version?: string | null;
 }
 
 interface Day {
@@ -100,6 +103,7 @@ export default function WorkspacePage() {
   const [denied, setDenied] = useState(false);
 
   const [devices, setDevices] = useState<Device[]>([]);
+  const [latestVersion, setLatestVersion] = useState<string | null>(null);
   const [pairing, setPairing] = useState<{ code: string; expires_at: string } | null>(null);
   const [pairBusy, setPairBusy] = useState(false);
   const [now, setNow] = useState(Date.now());
@@ -134,7 +138,10 @@ export default function WorkspacePage() {
 
   const loadDevices = useCallback(async () => {
     const res = await fetch("/api/workspace/devices");
-    if (res.ok) setDevices(((await res.json()) as { devices: Device[] }).devices);
+    if (!res.ok) return;
+    const data = (await res.json()) as { devices: Device[]; latest_version?: string | null };
+    setDevices(data.devices);
+    setLatestVersion(data.latest_version ?? null);
   }, []);
 
   useEffect(() => {
@@ -281,6 +288,19 @@ export default function WorkspacePage() {
                     </p>
                     <p className="text-xs text-muted-foreground">
                       {d.revoked_at ? `Revoked ${when(d.revoked_at)}` : `Last seen ${when(d.last_seen_at)}`}
+                      {!d.revoked_at && !d.device_name.startsWith("Chrome · ") && (
+                        <>
+                          {" · "}
+                          {d.app_version ? (
+                            <span className={isBehind(d.app_version, latestVersion) ? "font-medium text-amber-600" : undefined}>
+                              App {d.app_version}
+                              {isBehind(d.app_version, latestVersion) && ` (update to ${latestVersion} waiting)`}
+                            </span>
+                          ) : (
+                            <span title="Versions are reported from 0.1.10">App version not reported yet</span>
+                          )}
+                        </>
+                      )}
                     </p>
                   </div>
                   {!d.revoked_at && (

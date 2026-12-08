@@ -86,7 +86,8 @@ Turn events into **activity segments**:
 
 - `electron-builder` → NSIS installer (`DF-Workspace-Setup-x.y.z.exe`), per-machine install, desktop + Start Menu shortcuts, protocol `dfworkspace://` registered, auto-start at login (optional setting).
 - `electron-updater` with the **generic provider**: update files (`latest.yml` + installer) hosted on our server, e.g. `https://crm.deccanfilings.com/workspace/updates/` (CRM serves static files from a protected-but-public path) — confirm the path with sv.
-- **Status (Dec 2026): auto-update is OFF** (`AUTO_UPDATE = false` in the app) until code signing is decided. An unsigned feed would let whoever controls that URL push code to every PC. Until then, updates are installed by hand from the installer.
+- **Status (9 Dec 2026): self-update is ON from 0.1.8.** The app asks the CRM `GET /api/workspace/app-update` (device token) 1 min after start and every 4 h. The installer is checked against an Ed25519 signature (key built into the app) and its sha256, then installed silently per user. Release: `npm run dist` in the app, then `node scripts/upload-workspace-installer.mjs "<exe>"` here (signs and uploads to the private bucket `workspace-app`).
+- **Version reporting (migration 096, app 0.1.10+):** the app sends `X-DFW-Version: x.y.z` on device-token requests; `deviceFromRequest` stores it in `workspace_devices.app_version` with the 5-minute last-seen update. The Workspace page shows each PC's version, and "update waiting" when it's older than the uploaded installer. Empty means 0.1.9 or older (or not seen since).
 - No code-signing certificate yet: document the SmartScreen "More info → Run anyway" step in `INSTALL.md`; leave signing config ready for later.
 
 ## 7. CRM changes (branch `feat/workspace-activity`)
