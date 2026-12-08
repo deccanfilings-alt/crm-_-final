@@ -22,6 +22,7 @@ import {
   Briefcase,
   Inbox,
   ClipboardList,
+  BarChart3,
   LayoutDashboard,
   LogOut,
   MonitorSmartphone,
@@ -119,6 +120,7 @@ const customizableNavItems: NavItem[] = [
   { href: "/flows", label: "Flows", icon: Bot },
   { href: "/attendance", label: "Attendance", icon: Clock },
   { href: "/workspace", label: "Workspace", icon: MonitorSmartphone },
+  { href: "/reports", label: "Monthly report", icon: BarChart3 },
   { href: "/knowledge-bases", label: "Knowledge", icon: BrainCircuit },
 ];
 

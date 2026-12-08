@@ -20,6 +20,7 @@ const NAVIGATION_ITEMS = [
   { title: "Dashboard", href: "/dashboard", icon: <Compass className="mr-2 h-4 w-4" /> },
   { title: "Contacts", href: "/contacts", icon: <Compass className="mr-2 h-4 w-4" /> },
   { title: "Pipelines", href: "/pipelines", icon: <Compass className="mr-2 h-4 w-4" /> },
+  { title: "Monthly report", href: "/reports", icon: <Compass className="mr-2 h-4 w-4" /> },
   { title: "My work", href: "/my-work", icon: <Compass className="mr-2 h-4 w-4" /> },
   { title: "Tasks", href: "/tasks", icon: <Compass className="mr-2 h-4 w-4" /> },
   { title: "Broadcasts", href: "/broadcasts", icon: <Compass className="mr-2 h-4 w-4" /> },

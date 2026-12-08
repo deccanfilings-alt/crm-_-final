@@ -108,6 +108,7 @@ export async function proxy(request: NextRequest) {
     '/action-items',
     '/tasks',
     '/my-work',
+    '/reports',
     '/flows',
     '/knowledge-bases',
     '/quotations',
