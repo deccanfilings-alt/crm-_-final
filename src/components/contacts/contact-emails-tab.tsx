@@ -23,6 +23,7 @@ interface EmailRow {
   snippet: string | null;
   attachments: { name: string; size: number | null }[];
   sent_at: string;
+  via_user_id: string | null;
 }
 
 const PAGE = 50;
@@ -39,13 +40,14 @@ export function ContactEmailsTab({ contactId, contactEmail }: { contactId: strin
   const [hasMore, setHasMore] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
   const [bodies, setBodies] = useState<Record<string, string | null>>({});
+  const [names, setNames] = useState<Record<string, string>>({});
 
   const load = useCallback(
     async (offset: number) => {
       const supabase = createClient();
       const { data, error } = await supabase
         .from("contact_emails")
-        .select("id, direction, source, from_address, from_name, to_addresses, cc_addresses, subject, snippet, attachments, sent_at")
+        .select("id, direction, source, from_address, from_name, to_addresses, cc_addresses, subject, snippet, attachments, sent_at, via_user_id")
         .eq("contact_id", contactId)
         .order("sent_at", { ascending: false })
         .range(offset, offset + PAGE - 1);
@@ -57,6 +59,11 @@ export function ContactEmailsTab({ contactId, contactEmail }: { contactId: strin
       const list = (data ?? []) as EmailRow[];
       setRows((prev) => (offset === 0 ? list : [...prev, ...list]));
       setHasMore(list.length === PAGE);
+      const ids = [...new Set(list.map((r) => r.via_user_id).filter(Boolean))] as string[];
+      if (ids.length) {
+        const { data: people } = await supabase.from("profiles").select("user_id, full_name").in("user_id", ids);
+        setNames((n) => ({ ...n, ...Object.fromEntries((people ?? []).map((p) => [p.user_id as string, p.full_name as string])) }));
+      }
     },
     [contactId],
   );
@@ -82,7 +89,7 @@ export function ContactEmailsTab({ contactId, contactEmail }: { contactId: strin
     <div className="space-y-2">
       <p className="text-xs text-muted-foreground">
         {contactEmail
-          ? `Emails to and from ${contactEmail}, from the firm's mailbox and the CRM. New mail shows within about 5 minutes.`
+          ? `Emails to and from ${contactEmail}, from the team's connected mailboxes and the CRM. New mail shows within about 5 minutes.`
           : "Add an email address on the Details tab to see this client's emails here."}
       </p>
 
@@ -120,6 +127,7 @@ export function ContactEmailsTab({ contactId, contactEmail }: { contactId: strin
                   <span className="block truncate text-xs text-muted-foreground">
                     {who}
                     {r.source === "crm" && " · sent from the CRM"}
+                    {r.source === "imap" && r.via_user_id && names[r.via_user_id] && ` · via ${names[r.via_user_id]}'s mailbox`}
                     {!isOpen && r.snippet ? ` — ${r.snippet}` : ""}
                   </span>
                 </span>

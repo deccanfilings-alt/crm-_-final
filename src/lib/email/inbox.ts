@@ -106,89 +106,252 @@ export interface FolderResult {
   more: boolean;
 }
 
-export interface SyncResult {
+/** One mailbox to read: the firm one from the environment, or one a staff member connected. */
+export interface MailboxSpec {
+  accountId: string;
+  address: string; // lower-case; also the sync-state key
+  host: string;
+  port: number;
+  user: string;
+  pass: string;
+  mailboxId: string | null; // email_mailboxes.id (null for the environment mailbox)
+  viaUserId: string | null; // whose mailbox it is
+}
+
+export interface MailboxResult {
+  address: string;
   ok: boolean;
-  skipped?: string;
   error?: string;
   folders: FolderResult[];
 }
 
-let running = false;
+export interface SyncResult {
+  ok: boolean;
+  skipped?: string;
+  mailboxes: MailboxResult[];
+}
 
-/** One sync pass. Safe to call often: overlapping calls in this process are skipped. */
-export async function syncInbox(admin: SupabaseClient, env: Env = process.env): Promise<SyncResult> {
-  const cfg = inboxConfig(env);
-  if (env.EMAIL_SYNC === "off") return { ok: true, skipped: "EMAIL_SYNC=off", folders: [] };
-  if (!cfg.configured) return { ok: true, skipped: `not set up: ${cfg.missing.join(", ")}`, folders: [] };
-  if (running) return { ok: true, skipped: "already running", folders: [] };
-  running = true;
+const RUN_BUDGET_MS = 100_000; // stop starting new mailboxes after this
 
-  const mailbox = cfg.user.toLowerCase();
-  const client = new ImapFlow({
-    host: cfg.host,
-    port: cfg.port,
-    secure: cfg.port === 993,
-    auth: { user: cfg.user, pass: cfg.pass },
+/** IMAP server for an address: Gmail, else the Hostinger default. */
+export function imapServerFor(address: string, env: Env = process.env): { provider: "gmail" | "hostinger"; host: string; port: number } {
+  const domain = address.split("@")[1]?.toLowerCase() ?? "";
+  if (domain === "gmail.com" || domain === "googlemail.com") return { provider: "gmail", host: "imap.gmail.com", port: 993 };
+  return { provider: "hostinger", host: env.EMAIL_DEFAULT_IMAP_HOST?.trim() || "imap.hostinger.com", port: 993 };
+}
+
+/** "Wrong password" vs anything else, in words staff understand. Never includes the password. */
+export function describeImapError(err: unknown, provider: string): { auth: boolean; message: string } {
+  const raw = err instanceof Error ? err.message : String(err);
+  const auth =
+    !!(err as { authenticationFailed?: boolean })?.authenticationFailed || /authenticat|login|credentials|AUTHENTICATIONFAILED/i.test(raw);
+  if (auth) {
+    return {
+      auth: true,
+      message:
+        provider === "gmail"
+          ? "Gmail rejected the login. Use a Google App Password (Google Account → Security → 2-Step Verification → App passwords), not the normal password."
+          : "The mailbox rejected the login. Check the email address and password.",
+    };
+  }
+  if (/ENOTFOUND|ECONNREFUSED|ETIMEDOUT|timeout/i.test(raw)) return { auth: false, message: "Couldn't reach the mail server. Try again in a few minutes." };
+  return { auth: false, message: `Mail server error: ${raw.slice(0, 160)}` };
+}
+
+function newClient(spec: Pick<MailboxSpec, "host" | "port" | "user" | "pass">): ImapFlow {
+  return new ImapFlow({
+    host: spec.host,
+    port: spec.port,
+    secure: spec.port === 993,
+    auth: { user: spec.user, pass: spec.pass },
     logger: false,
     connectionTimeout: 20_000,
     socketTimeout: 120_000,
   });
+}
 
+async function closeClient(client: ImapFlow) {
   try {
-    // Before 097 there's nothing to write to.
+    await client.logout();
+  } catch {
+    client.close();
+  }
+}
+
+/** Log in and out once, to check a mailbox before saving it. */
+export async function testMailboxLogin(spec: Pick<MailboxSpec, "host" | "port" | "user" | "pass">): Promise<void> {
+  const client = newClient(spec);
+  try {
+    await client.connect();
+  } finally {
+    await closeClient(client);
+  }
+}
+
+/** The environment mailbox (SMTP/IMAP settings), if set up. */
+function envMailbox(env: Env): MailboxSpec | null {
+  const cfg = inboxConfig(env);
+  if (!cfg.configured) return null;
+  return {
+    accountId: cfg.accountId,
+    address: cfg.user.toLowerCase(),
+    host: cfg.host,
+    port: cfg.port,
+    user: cfg.user,
+    pass: cfg.pass,
+    mailboxId: null,
+    viaUserId: null,
+  };
+}
+
+type MailboxRow = {
+  id: string;
+  account_id: string;
+  user_id: string;
+  email_address: string;
+  imap_host: string;
+  imap_port: number;
+  secret_enc: string;
+  last_sync_at: string | null;
+};
+
+/** Connected mailboxes still active and whose owner is still in the account, least recently synced first. */
+async function connectedMailboxes(admin: SupabaseClient, decrypt: (s: string) => string): Promise<MailboxSpec[]> {
+  const { data, error } = await admin
+    .from("email_mailboxes")
+    .select("id, account_id, user_id, email_address, imap_host, imap_port, secret_enc, last_sync_at")
+    .eq("status", "active")
+    .order("last_sync_at", { ascending: true, nullsFirst: true })
+    .limit(200);
+  if (error) throw new Error(`mailboxes: ${error.message}`);
+  const rows = (data ?? []) as MailboxRow[];
+  if (!rows.length) return [];
+  const { data: members } = await admin
+    .from("profiles")
+    .select("user_id, account_id")
+    .in("user_id", [...new Set(rows.map((r) => r.user_id))]);
+  const memberOf = new Map((members ?? []).map((m) => [m.user_id as string, m.account_id as string]));
+  const out: MailboxSpec[] = [];
+  for (const r of rows) {
+    if (memberOf.get(r.user_id) !== r.account_id) continue; // left the account
+    let pass: string;
+    try {
+      pass = decrypt(r.secret_enc);
+    } catch {
+      await markMailbox(admin, r.id, { status: "error", last_error: "Saved password can't be read: connect the mailbox again." });
+      continue;
+    }
+    out.push({
+      accountId: r.account_id,
+      address: r.email_address,
+      host: r.imap_host,
+      port: r.imap_port,
+      user: r.email_address,
+      pass,
+      mailboxId: r.id,
+      viaUserId: r.user_id,
+    });
+  }
+  return out;
+}
+
+async function markMailbox(admin: SupabaseClient, id: string, patch: Record<string, unknown>) {
+  await admin
+    .from("email_mailboxes")
+    .update({ ...patch, updated_at: new Date().toISOString() })
+    .eq("id", id);
+}
+
+let running = false;
+
+/**
+ * One sync pass over every mailbox. Safe to call often: overlapping calls in
+ * this process are skipped. `decrypt` opens saved passwords (ENCRYPTION_KEY).
+ */
+export async function syncInbox(
+  admin: SupabaseClient,
+  decrypt: (s: string) => string,
+  env: Env = process.env,
+): Promise<SyncResult> {
+  if (env.EMAIL_SYNC === "off") return { ok: true, skipped: "EMAIL_SYNC=off", mailboxes: [] };
+  if (running) return { ok: true, skipped: "already running", mailboxes: [] };
+  running = true;
+  try {
+    // Before 097 there's nothing to read from or write to.
     const probe = await admin.from("email_sync_state").select("folder").limit(1);
     if (probe.error) {
-      if (isEmailSchemaMissing(probe.error)) return { ok: true, skipped: "migration 097 not applied", folders: [] };
-      return { ok: false, error: "CRM database is not reachable", folders: [] };
+      if (isEmailSchemaMissing(probe.error)) return { ok: true, skipped: "migration 097 not applied", mailboxes: [] };
+      return { ok: false, skipped: "CRM database is not reachable", mailboxes: [] };
     }
 
-    const index = await loadContactIndex(admin, cfg.accountId, [cfg.user]);
-    await client.connect();
+    const specs: MailboxSpec[] = [];
+    const fromEnv = envMailbox(env);
+    const connected = await connectedMailboxes(admin, decrypt);
+    if (fromEnv && !connected.some((c) => c.accountId === fromEnv.accountId && c.address === fromEnv.address)) specs.push(fromEnv);
+    specs.push(...connected);
+    if (!specs.length) return { ok: true, skipped: "no mailboxes connected", mailboxes: [] };
 
+    // The firm's own addresses never count as a client.
+    const own = new Map<string, string[]>();
+    for (const s of specs) own.set(s.accountId, [...(own.get(s.accountId) ?? []), s.address]);
+    const indexes = new Map<string, ContactIndex>();
+
+    const started = Date.now();
+    const results: MailboxResult[] = [];
+    for (const spec of specs) {
+      if (Date.now() - started > RUN_BUDGET_MS) break; // the rest go first next run
+      let index = indexes.get(spec.accountId);
+      if (!index) {
+        index = await loadContactIndex(admin, spec.accountId, own.get(spec.accountId) ?? []);
+        indexes.set(spec.accountId, index);
+      }
+      results.push(await syncMailbox(admin, spec, index));
+    }
+    return { ok: results.every((r) => r.ok), mailboxes: results };
+  } finally {
+    running = false;
+  }
+}
+
+async function syncMailbox(admin: SupabaseClient, spec: MailboxSpec, index: ContactIndex): Promise<MailboxResult> {
+  const client = newClient(spec);
+  const provider = imapServerFor(spec.address).provider;
+  try {
+    await client.connect();
     const list = await client.list();
     const inbox = list.find((f) => f.path.toUpperCase() === "INBOX");
     const sent =
-      list.find((f) => f.specialUse === "\\Sent") ??
-      list.find((f) => /^(inbox[./])?sent( items| messages)?$/i.test(f.path));
+      list.find((f) => f.specialUse === "\\Sent") ?? list.find((f) => /^(inbox[./])?sent( items| messages)?$/i.test(f.path));
     const folders: { path: string; direction: "in" | "out" }[] = [];
     if (inbox) folders.push({ path: inbox.path, direction: "in" });
     if (sent && !SKIP_SPECIAL.has(sent.specialUse ?? "")) folders.push({ path: sent.path, direction: "out" });
 
-    const results: FolderResult[] = [];
-    for (const f of folders) {
-      results.push(await syncFolder(admin, client, cfg.accountId, mailbox, f.path, f.direction, index));
-    }
-    return { ok: true, folders: results };
+    const out: FolderResult[] = [];
+    for (const f of folders) out.push(await syncFolder(admin, client, spec, f.path, f.direction, index));
+    if (spec.mailboxId) await markMailbox(admin, spec.mailboxId, { last_sync_at: new Date().toISOString(), last_error: null });
+    return { address: spec.address, ok: true, folders: out };
   } catch (err) {
-    const raw = err instanceof Error ? err.message : String(err);
-    const auth = /authenticat|login|credentials/i.test(raw) || (err as { authenticationFailed?: boolean })?.authenticationFailed;
-    const error = auth ? "The mailbox rejected the login: check IMAP_USER / IMAP_PASS" : `IMAP error: ${raw.slice(0, 200)}`;
-    console.error("[email-sync]", error);
-    await admin
-      .from("email_sync_state")
-      .update({ last_error: error, last_run_at: new Date().toISOString() })
-      .eq("account_id", cfg.accountId)
-      .eq("mailbox", mailbox);
-    return { ok: false, error, folders: [] };
-  } finally {
-    running = false;
-    try {
-      await client.logout();
-    } catch {
-      client.close();
+    const { auth, message } = describeImapError(err, provider);
+    console.error(`[email-sync] ${spec.address}: ${message}`);
+    if (spec.mailboxId) {
+      // A rejected login stops until the person reconnects (repeated bad logins can lock the mailbox).
+      await markMailbox(admin, spec.mailboxId, { last_error: message, ...(auth ? { status: "error" } : {}) });
     }
+    return { address: spec.address, ok: false, error: message, folders: [] };
+  } finally {
+    await closeClient(client);
   }
 }
 
 async function syncFolder(
   admin: SupabaseClient,
   client: ImapFlow,
-  accountId: string,
-  mailbox: string,
+  spec: MailboxSpec,
   folder: string,
   direction: "in" | "out",
   index: ContactIndex,
 ): Promise<FolderResult> {
+  const { accountId, address: mailbox } = spec;
   const lock = await client.getMailboxLock(folder, { readOnly: true });
   try {
     const box = client.mailbox;
@@ -238,7 +401,7 @@ async function syncFolder(
           break;
         }
         downloads++;
-        saved += await storeMessage(admin, client, accountId, mailbox, folder, direction, m, contactIds);
+        saved += await storeMessage(admin, client, spec, folder, direction, m, contactIds);
       }
       doneUpTo = Math.max(doneUpTo, m.uid);
     }
@@ -266,13 +429,13 @@ async function syncFolder(
 async function storeMessage(
   admin: SupabaseClient,
   client: ImapFlow,
-  accountId: string,
-  mailbox: string,
+  spec: MailboxSpec,
   folder: string,
   direction: "in" | "out",
   head: FetchMessageObject,
   contactIds: string[],
 ): Promise<number> {
+  const { accountId, address: mailbox } = spec;
   const env = head.envelope;
   let text: string | null = null;
   try {
@@ -295,6 +458,8 @@ async function storeMessage(
     source: "imap",
     message_key: key,
     mailbox,
+    mailbox_id: spec.mailboxId,
+    via_user_id: spec.viaUserId,
     from_address: normalizeEmail(from?.address),
     from_name: from?.name?.slice(0, 200) || null,
     to_addresses: (env?.to ?? []).map((a) => normalizeEmail(a.address)).filter(Boolean),

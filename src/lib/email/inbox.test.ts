@@ -45,3 +45,15 @@ describe("contactsFor", () => {
     expect(contactsFor(index, msg("office@x.com", ["client@x.com"]), "out")).toEqual(["c1"]);
   });
 });
+
+describe("syncInbox guards", async () => {
+  const { syncInbox } = await import("./inbox");
+  const probe = (error: unknown) =>
+    ({ from: () => ({ select: () => ({ limit: () => Promise.resolve({ data: [], error }), eq: () => ({}) }) }) }) as never;
+  it("skips quietly before migration 097", async () => {
+    expect(await syncInbox(probe({ code: "42P01" }), (s) => s, {})).toMatchObject({ ok: true, skipped: "migration 097 not applied" });
+  });
+  it("can be switched off", async () => {
+    expect(await syncInbox(probe(null), (s) => s, { EMAIL_SYNC: "off" })).toMatchObject({ skipped: "EMAIL_SYNC=off" });
+  });
+});
