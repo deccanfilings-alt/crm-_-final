@@ -3,7 +3,7 @@
 import { useEffect, useState, useMemo, Suspense } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { format, startOfWeek } from "date-fns";
-import { Plus, Kanban, List as ListIcon, Target } from "lucide-react";
+import { Plus, Kanban, List as ListIcon, Target, Sun } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -16,6 +16,7 @@ import { TaskList } from "@/components/tasks/task-list";
 import { TaskSheet } from "@/components/tasks/task-sheet";
 import { UserPlanner } from "@/components/tasks/user-planner";
 import { KpiProgressCards } from "@/components/tasks/kpi-progress-cards";
+import { MyDayView } from "@/components/tasks/my-day-view";
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter
 } from "@/components/ui/dialog";
@@ -118,7 +119,10 @@ function ActionItemsContent() {
   const [loading, setLoading] = useState(true);
   const [activeTask, setActiveTask] = useState<ActionItem | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
-  const [activeTab, setActiveTab] = useState("planner");
+  // "today" (default): carried forward + today + upcoming, no date searching.
+  const [activeTab, setActiveTab] = useState("today");
+  const [dayReload, setDayReload] = useState(0);
+  const bumpDay = () => setDayReload((n) => n + 1);
   const [showCancelled, setShowCancelled] = useState(false);
 
   // Deep-link handling: ?task=<id>
@@ -230,10 +234,12 @@ function ActionItemsContent() {
 
   const handleUpdateTask = (updated: ActionItem) => {
     setItems((prev) => prev.map((i) => (i.id === updated.id ? updated : i)));
+    bumpDay();
   };
 
   const handleDeleteTask = (id: string) => {
     setItems((prev) => prev.filter((i) => i.id !== id));
+    bumpDay();
   };
 
   const isToday =
@@ -248,7 +254,7 @@ function ActionItemsContent() {
       <div className="flex items-center justify-between shrink-0">
         <h2 className="text-lg font-semibold tracking-tight">My tasks</h2>
 
-        <div className="flex items-center gap-2">
+        <div className={`flex items-center gap-2 ${activeTab === "today" || activeTab === "planner" ? "invisible" : ""}`}>
           <Input
             type="date"
             value={format(currentDate, "yyyy-MM-dd")}
@@ -270,21 +276,16 @@ function ActionItemsContent() {
         <KpiProgressCards />
       </div>
 
-      {overdueItems.length > 0 && isToday && (
+      {overdueItems.length > 0 && isToday && activeTab !== "today" && (
         <div className="bg-destructive/10 text-destructive text-sm font-medium p-3 rounded-lg flex items-center justify-between shrink-0">
           <span>You have {overdueItems.length} overdue task(s) from previous days.</span>
           <Button
             variant="outline"
             size="sm"
             className="h-8 border-destructive/20 hover:bg-destructive/20"
-            onClick={() => {
-              const earliest = new Date(
-                Math.min(...overdueItems.map((i) => new Date(i.target_date).getTime()))
-              );
-              setCurrentDate(earliest);
-            }}
+            onClick={() => setActiveTab("today")}
           >
-            View Overdue Tasks
+            Show them
           </Button>
         </div>
       )}
@@ -292,6 +293,9 @@ function ActionItemsContent() {
       <div className="flex items-center justify-between shrink-0">
         <Tabs value={activeTab} onValueChange={setActiveTab} className="w-auto">
           <TabsList>
+            <TabsTrigger value="today" className="gap-2">
+              <Sun className="h-4 w-4" /> Today
+            </TabsTrigger>
             <TabsTrigger value="planner" className="gap-2">
               <Target className="h-4 w-4" /> Planner
             </TabsTrigger>
@@ -304,7 +308,10 @@ function ActionItemsContent() {
           </TabsList>
         </Tabs>
 
-        {activeTab !== "planner" && (
+        {activeTab === "today" && (
+          <AddTaskDialog currentDate={new Date()} onAdded={() => bumpDay()} />
+        )}
+        {activeTab !== "planner" && activeTab !== "today" && (
           <div className="flex items-center gap-3">
             <span className="text-sm text-muted-foreground">
               {completedCount} of {items.length} completed ({progress}%)
@@ -330,7 +337,9 @@ function ActionItemsContent() {
         </div>
       ) : (
         <div className="flex-1 overflow-hidden min-h-0">
-          {activeTab === "planner" ? (
+          {activeTab === "today" ? (
+            <MyDayView reloadKey={dayReload} onOpenTask={handleEditTask} />
+          ) : activeTab === "planner" ? (
             <UserPlanner />
           ) : activeTab === "board" ? (
             <TaskBoard

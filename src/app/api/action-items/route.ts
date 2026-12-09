@@ -31,13 +31,19 @@ export async function GET(req: Request) {
   // Tasks -> "All open": every open task across dates (RLS limits staff to
   // their own), filtered by person, due and client.
   const open = searchParams.get('open') === 'true';
+  // My tasks -> Today, "Done today": tasks I finished on this India day.
+  const doneOn = searchParams.get('done_on');
+  if (doneOn !== null && !/^d{4}-d{2}-d{2}$/.test(doneOn)) {
+    return NextResponse.json({ error: "Invalid date" }, { status: 400 });
+  }
+  const withClient = open || doneOn !== null;
 
   let query = supabase
     .from('action_items')
     .select(`
       *,
       agent:profiles!action_items_agent_id_fkey(full_name, avatar_url, team),
-      assignee:profiles!action_items_assignee_id_fkey(full_name, avatar_url, team)${open ? ', contact:contacts(id, name)' : ''}
+      assignee:profiles!action_items_assignee_id_fkey(full_name, avatar_url, team)${withClient ? ', contact:contacts(id, name), job:jobs(id, service_name)' : ''}
     `)
     .eq('account_id', profile.account_id);
 
@@ -52,6 +58,16 @@ export async function GET(req: Request) {
     if (f.from) query = query.gte('target_date', f.from);
     if (f.to) query = query.lte('target_date', f.to);
     query = query.order('target_date', { ascending: true }).limit(500);
+  } else if (doneOn !== null) {
+    const start = new Date(`${doneOn}T00:00:00+05:30`);
+    const end = new Date(start.getTime() + 86_400_000);
+    query = query
+      .eq('assignee_id', user.id)
+      .eq('status', 'completed')
+      .gte('completed_at', start.toISOString())
+      .lt('completed_at', end.toISOString())
+      .order('completed_at', { ascending: false })
+      .limit(200);
   } else if (overdue && scope === 'team') {
     const isAdmin = profile.account_role === 'owner' || profile.account_role === 'admin';
     if (!isAdmin) {
@@ -86,7 +102,7 @@ export async function GET(req: Request) {
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 
-  if (open) return NextResponse.json(data ?? []);
+  if (open || doneOn !== null) return NextResponse.json(data ?? []);
 
   // Sort order: priority (urgent -> low), then due_at (nulls last), then created_at
   const priorityRank: Record<string, number> = { urgent: 0, high: 1, normal: 2, low: 3 };
