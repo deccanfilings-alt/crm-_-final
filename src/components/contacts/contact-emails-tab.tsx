@@ -42,7 +42,6 @@ export function ContactEmailsTab({ contactId, contactEmail }: { contactId: strin
 
   const load = useCallback(
     async (offset: number) => {
-      setLoading(true);
       const supabase = createClient();
       const { data, error } = await supabase
         .from("contact_emails")
@@ -166,7 +165,10 @@ export function ContactEmailsTab({ contactId, contactEmail }: { contactId: strin
 
       {loading && <Loader2 className="mx-auto size-4 animate-spin text-muted-foreground" />}
       {!loading && hasMore && (
-        <button type="button" onClick={() => void load(rows.length)} className="w-full text-center text-xs text-primary hover:underline">
+        <button type="button" onClick={() => {
+            setLoading(true);
+            void load(rows.length);
+          }} className="w-full text-center text-xs text-primary hover:underline">
           Show older emails
         </button>
       )}
