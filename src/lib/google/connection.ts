@@ -30,13 +30,11 @@ export async function getGoogleAccess(
   admin: SupabaseClient,
   userId: string,
   crypto: Crypto,
-  opts: { cfg?: GoogleConfig; fetchImpl?: typeof fetch; now?: Date } = {},
+  opts: { cfg?: GoogleConfig; loadCfg?: (accountId: string) => Promise<GoogleConfig>; fetchImpl?: typeof fetch; now?: Date } = {},
 ): Promise<GoogleAccess> {
-  const cfg = opts.cfg ?? googleConfig();
-  if (!cfg.configured) throw new GoogleNotConnectedError("Google isn't set up on the server yet (GOOGLE_CLIENT_ID).");
   const { data: row, error } = await admin
     .from("google_connections")
-    .select("id, status, refresh_token_enc, access_token_enc, access_expires_at, drive_folder_id")
+    .select("id, account_id, status, refresh_token_enc, access_token_enc, access_expires_at, drive_folder_id")
     .eq("user_id", userId)
     .maybeSingle();
   if (error) {
@@ -44,6 +42,8 @@ export async function getGoogleAccess(
     throw new Error("Couldn't load the Google connection");
   }
   if (!row) throw new GoogleNotConnectedError();
+  const cfg = opts.cfg ?? (opts.loadCfg ? await opts.loadCfg(row.account_id as string) : googleConfig());
+  if (!cfg.configured) throw new GoogleNotConnectedError("Google isn't set up yet: the owner adds it in Settings → Google Drive & Sheets.");
   if (row.status === "error") throw new GoogleNotConnectedError("Your Google connection stopped working: connect it again (Settings → Google).");
 
   const now = (opts.now ?? new Date()).getTime();

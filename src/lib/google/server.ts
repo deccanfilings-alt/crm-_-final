@@ -7,6 +7,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { supabaseAdmin } from "@/lib/flows/admin-client";
 import { decrypt, encrypt } from "@/lib/whatsapp/encryption";
 
+import { loadGoogleConfig } from "./app-settings";
 import { getGoogleAccess, GoogleNotConnectedError, type GoogleAccess } from "./connection";
 import { googleConfig } from "./oauth";
 
@@ -25,9 +26,14 @@ export function settingsRedirect(result: string): NextResponse {
   return NextResponse.redirect(`${appOrigin()}/settings?tab=google&google=${encodeURIComponent(result)}`, 302);
 }
 
+/** The CRM's Google key for an account (Settings, else environment). */
+export function configFor(accountId: string) {
+  return loadGoogleConfig(supabaseAdmin(), accountId, decrypt);
+}
+
 export async function accessFor(userId: string): Promise<{ admin: SupabaseClient; access: GoogleAccess; saveFolderId: (id: string) => Promise<void> }> {
   const admin = supabaseAdmin();
-  const access = await getGoogleAccess(admin, userId, googleCrypto);
+  const access = await getGoogleAccess(admin, userId, googleCrypto, { loadCfg: (accountId) => loadGoogleConfig(admin, accountId, decrypt) });
   const saveFolderId = async (id: string) => {
     await admin.from("google_connections").update({ drive_folder_id: id, updated_at: new Date().toISOString() }).eq("id", access.connectionId);
   };

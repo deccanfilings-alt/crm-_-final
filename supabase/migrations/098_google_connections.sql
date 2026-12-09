@@ -39,4 +39,24 @@ GRANT SELECT (id, account_id, user_id, google_email, status, last_error, last_us
 COMMENT ON TABLE public.google_connections IS
   'Optional per-person Google connection (Drive/Sheets, drive.file scope). Token columns are encrypted and server-only.';
 
+-- The CRM's own Google sign-in key (one per account, from Google Cloud
+-- Console), entered by the owner in Settings → Google Drive & Sheets.
+-- Falls back to GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET in the environment.
+CREATE TABLE IF NOT EXISTS public.google_app_settings (
+  account_id         UUID PRIMARY KEY REFERENCES public.accounts(id) ON DELETE CASCADE,
+  client_id          TEXT NOT NULL CHECK (client_id ~ '^[0-9A-Za-z._-]+\.apps\.googleusercontent\.com$'),
+  client_secret_enc  TEXT NOT NULL,
+  updated_by         UUID REFERENCES auth.users(id) ON DELETE SET NULL,
+  updated_at         TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+ALTER TABLE public.google_app_settings ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS google_app_settings_select ON public.google_app_settings;
+CREATE POLICY google_app_settings_select ON public.google_app_settings
+  FOR SELECT USING (is_account_member(account_id, 'owner'));
+REVOKE ALL ON public.google_app_settings FROM anon, authenticated;
+GRANT SELECT (account_id, client_id, updated_at) ON public.google_app_settings TO authenticated;
+
+COMMENT ON TABLE public.google_app_settings IS
+  'The CRM''s Google OAuth client per account (owner-entered). client_secret_enc is encrypted and server-only.';
+
 NOTIFY pgrst, 'reload schema';

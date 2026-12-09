@@ -68,7 +68,11 @@ describe("getGoogleAccess", () => {
   });
   it("not connected / server not set up", async () => {
     await expect(getGoogleAccess(db(null).admin, "u", crypto, { cfg, now })).rejects.toBeInstanceOf(GoogleNotConnectedError);
-    await expect(getGoogleAccess(db(null).admin, "u", crypto, { cfg: googleConfig({}), now })).rejects.toThrow(/isn't set up/);
+    const row = { id: "g1", account_id: "acc", status: "active", refresh_token_enc: "enc(r)" };
+    await expect(getGoogleAccess(db(row).admin, "u", crypto, { cfg: googleConfig({}), now })).rejects.toThrow(/isn't set up/);
+    const loadCfg = vi.fn().mockResolvedValue(googleConfig({}));
+    await expect(getGoogleAccess(db(row).admin, "u", crypto, { loadCfg, now })).rejects.toThrow(/owner adds it/);
+    expect(loadCfg).toHaveBeenCalledWith("acc");
   });
 });
 
@@ -123,5 +127,34 @@ describe("drive", () => {
     expect(r.id).toBe("FILE");
     expect(f.mock.calls[1][0]).toBe("https://upload/session1");
     expect(JSON.parse(f.mock.calls[0][1].body)).toEqual({ name: "a.pdf", parents: ["FOLDER"] });
+  });
+});
+
+describe("Google key from Settings", async () => {
+  const { loadGoogleConfig } = await import("./app-settings");
+  const { isValidClientId, isValidClientSecret } = await import("./oauth");
+  const admin = (row: Record<string, unknown> | null) =>
+    ({ from: () => ({ select: () => ({ eq: () => ({ maybeSingle: () => Promise.resolve({ data: row, error: null }) }) }) }) }) as never;
+  const dec = (s: string) => s.replace(/^enc:/, "");
+  it("Settings win over the environment", async () => {
+    const cfg = await loadGoogleConfig(admin({ client_id: "1-a.apps.googleusercontent.com", client_secret_enc: "enc:GOCSPX-abc" }), "acc", dec, {
+      GOOGLE_CLIENT_ID: "env.apps.googleusercontent.com",
+      GOOGLE_CLIENT_SECRET: "envsecret",
+    });
+    expect(cfg).toMatchObject({ source: "settings", clientId: "1-a.apps.googleusercontent.com", clientSecret: "GOCSPX-abc", configured: true });
+  });
+  it("falls back to the environment, else not set up", async () => {
+    expect(await loadGoogleConfig(admin(null), "acc", dec, { GOOGLE_CLIENT_ID: "e.apps.googleusercontent.com", GOOGLE_CLIENT_SECRET: "s" })).toMatchObject({ source: "env" });
+    expect(await loadGoogleConfig(admin(null), "acc", dec, {})).toMatchObject({ source: "none", configured: false });
+    const broken = await loadGoogleConfig(admin({ client_id: "x.apps.googleusercontent.com", client_secret_enc: "bad" }), "acc", () => {
+      throw new Error("bad key");
+    }, {});
+    expect(broken.source).toBe("none");
+  });
+  it("checks the pasted values", () => {
+    expect(isValidClientId("123456-abc.apps.googleusercontent.com")).toBe(true);
+    expect(isValidClientId("https://evil.example.com")).toBe(false);
+    expect(isValidClientSecret("GOCSPX-AbCdEfGhIjKlMnOpQrStUvWx")).toBe(true);
+    expect(isValidClientSecret("short")).toBe(false);
   });
 });

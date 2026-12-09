@@ -11,6 +11,7 @@ import { toast } from 'sonner';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { resetGoogleStatus } from '@/hooks/use-google';
+import { GoogleSetupCard } from './google-setup-card';
 import { SettingsPanelHead } from './settings-panel-head';
 
 interface Status {
@@ -18,6 +19,7 @@ interface Status {
   ready: boolean;
   mine: { google_email: string; status: string; last_error: string | null; created_at: string } | null;
   team: { name: string | null; google_email: string; status: string }[];
+  isOwner?: boolean;
 }
 
 const RESULT: Record<string, [ok: boolean, text: string]> = {
@@ -26,7 +28,7 @@ const RESULT: Record<string, [ok: boolean, text: string]> = {
   'no-drive': [false, 'Tick the Google Drive box on Google’s screen, then try again.'],
   expired: [false, 'That took too long. Please try again.'],
   'signed-out': [false, 'Sign in to the CRM first, then connect Google.'],
-  'not-configured': [false, 'Google isn’t set up on the server yet.'],
+  'not-configured': [false, 'Google isn’t set up yet: the owner adds the Google key on this page.'],
   'not-ready': [false, 'Google isn’t switched on yet (migration 098).'],
   failed: [false, 'Google connection failed. Please try again.'],
 };
@@ -73,6 +75,8 @@ export function GooglePanel() {
         description="Optional. Connect your work Google account to open CRM lists in Google Sheets and save files to your Drive."
       />
       <div className="space-y-4">
+        {s?.isOwner && <GoogleSetupCard onSaved={() => { resetGoogleStatus(); void load(); }} />}
+
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
@@ -89,7 +93,11 @@ export function GooglePanel() {
         <Card>
           <CardContent className="space-y-3 pt-6">
             {!s && <Loader2 className="size-4 animate-spin text-muted-foreground" />}
-            {s && !s.configured && <p className="text-sm text-muted-foreground">Google isn&apos;t set up on the server yet. Ask the owner.</p>}
+            {s && !s.configured && (
+              <p className="text-sm text-muted-foreground">
+                {s.isOwner ? 'Add the Google key above first.' : 'Google isn’t set up yet. Ask the owner to add it in this page.'}
+              </p>
+            )}
             {s && s.configured && !s.ready && <p className="text-sm text-muted-foreground">Google isn&apos;t switched on yet.</p>}
             {s && s.configured && s.ready && mine && (
               <>

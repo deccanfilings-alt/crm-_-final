@@ -3,8 +3,8 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { requireRole } from "@/lib/auth/account";
 import { isGoogleSchemaMissing } from "@/lib/google/connection";
-import { exchangeCode, googleConfig, googleEmail, hasDriveScope, revokeToken, STATE_COOKIE } from "@/lib/google/oauth";
-import { googleCrypto, settingsRedirect } from "@/lib/google/server";
+import { exchangeCode, googleEmail, hasDriveScope, revokeToken, STATE_COOKIE } from "@/lib/google/oauth";
+import { configFor, googleCrypto, settingsRedirect } from "@/lib/google/server";
 import { supabaseAdmin } from "@/lib/flows/admin-client";
 
 function done(result: string): NextResponse {
@@ -28,7 +28,8 @@ export async function GET(request: NextRequest) {
   const code = url.searchParams.get("code");
   if (!code) return done("failed");
 
-  const cfg = googleConfig();
+  const cfg = await configFor(ctx.accountId);
+  if (!cfg.configured) return done("not-configured");
   let tokens;
   try {
     tokens = await exchangeCode(cfg, code);

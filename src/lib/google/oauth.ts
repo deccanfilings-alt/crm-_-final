@@ -18,13 +18,24 @@ export interface GoogleConfig {
   redirectUri: string;
 }
 
-export function googleConfig(env: Env = process.env): GoogleConfig {
-  const clientId = env.GOOGLE_CLIENT_ID?.trim() || "";
-  const clientSecret = env.GOOGLE_CLIENT_SECRET?.trim() || "";
+/** The CRM's Google key: from Settings (override) if saved there, else the environment. */
+export function googleConfig(env: Env = process.env, override?: { clientId: string; clientSecret: string } | null): GoogleConfig {
+  const clientId = override?.clientId || env.GOOGLE_CLIENT_ID?.trim() || "";
+  const clientSecret = override?.clientSecret || env.GOOGLE_CLIENT_SECRET?.trim() || "";
   const base = (env.GOOGLE_REDIRECT_BASE || env.APP_URL || env.NEXT_PUBLIC_SITE_URL || "https://crm.deccanfilings.com")
     .trim()
     .replace(/\/+$/, "");
   return { configured: !!clientId && !!clientSecret, clientId, clientSecret, redirectUri: `${base}/api/google/callback` };
+}
+
+/** "1234-abc.apps.googleusercontent.com" */
+export function isValidClientId(v: unknown): v is string {
+  return typeof v === "string" && /^[0-9A-Za-z._-]+.apps.googleusercontent.com$/.test(v) && v.length <= 200;
+}
+
+/** Google client secrets look like "GOCSPX-…" (older ones are 24 characters). */
+export function isValidClientSecret(v: unknown): v is string {
+  return typeof v === "string" && /^[0-9A-Za-z_-]{20,100}$/.test(v);
 }
 
 export function authUrl(cfg: GoogleConfig, state: string, loginHint?: string): string {

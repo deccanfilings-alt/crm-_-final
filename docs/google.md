@@ -25,16 +25,21 @@ People who don't connect see no Google buttons.
 - Disconnect revokes the access in Google and deletes the tokens. Files already in Drive stay there.
 - If someone removes the access in their Google account, the connection shows **Stopped** until they connect again.
 
-## One-time setup (owner)
+## One-time setup (owner, once for the whole CRM)
+
+Not per PC and not per staff Gmail: the CRM has **one** Google key. Staff only click **Connect Google**.
 
 1. https://console.cloud.google.com, signed in with the firm's Google account → create a project "DF CRM".
 2. **APIs & Services → Library**: enable **Google Drive API** and **Google Sheets API**.
-3. **OAuth consent screen** (Google Auth Platform): app name "Deccan Filings CRM", support email, audience **External**.
+3. **Google Auth Platform**: app name "Deccan Filings CRM", support email, audience **External**.
    Data access: add scope `.../auth/drive.file` (plus `openid`, `email`). Then **Publish app** (In production):
    in "Testing" mode Google signs people out every 7 days.
 4. **Clients → Create client → Web application**. Authorised redirect URI:
    `https://crm.deccanfilings.com/api/google/callback`
-5. hPanel → the CRM's environment variables: `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` (never paste them in chat),
-   then restart.
+5. In the CRM, as owner: **Settings → Google Drive & Sheets → Google setup**: paste the Client ID and Client secret,
+   Save. The secret is stored encrypted (`google_app_settings.client_secret_enc`) and never shown again, even to owners.
+
+Fallback: `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` in the environment are used when nothing is saved in Settings.
+Changing the key later means everyone connects Google again (their old sign-in belonged to the old key).
 
 Optional: `GOOGLE_REDIRECT_BASE` if the CRM moves to another address (default `APP_URL`).

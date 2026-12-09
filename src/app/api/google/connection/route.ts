@@ -5,20 +5,21 @@ import { NextResponse } from "next/server";
 import { requireRole, toErrorResponse } from "@/lib/auth/account";
 import { hasMinRole } from "@/lib/auth/roles";
 import { isGoogleSchemaMissing } from "@/lib/google/connection";
-import { googleConfig, revokeToken } from "@/lib/google/oauth";
-import { googleCrypto } from "@/lib/google/server";
+import { revokeToken } from "@/lib/google/oauth";
+import { configFor, googleCrypto } from "@/lib/google/server";
 import { supabaseAdmin } from "@/lib/flows/admin-client";
 
 export async function GET() {
   try {
     const ctx = await requireRole("viewer");
-    const configured = googleConfig().configured;
+    const cfg = await configFor(ctx.accountId);
+    const configured = cfg.configured;
     const { data, error } = await ctx.supabase
       .from("google_connections")
       .select("user_id, google_email, status, last_error, last_used_at, created_at")
       .eq("account_id", ctx.accountId);
     if (error) {
-      if (isGoogleSchemaMissing(error)) return NextResponse.json({ configured, ready: false, mine: null, team: [] });
+      if (isGoogleSchemaMissing(error)) return NextResponse.json({ configured, ready: false, mine: null, team: [], isOwner: ctx.role === "owner" });
       return NextResponse.json({ error: "Couldn't load the Google connection" }, { status: 500 });
     }
     const rows = data ?? [];
@@ -33,7 +34,7 @@ export async function GET() {
       const names = new Map((people ?? []).map((p) => [p.user_id as string, p.full_name as string]));
       team = others.map((r) => ({ name: names.get(r.user_id as string) ?? null, google_email: r.google_email as string, status: r.status as string }));
     }
-    return NextResponse.json({ configured, ready: true, mine, team });
+    return NextResponse.json({ configured, ready: true, mine, team, isOwner: ctx.role === "owner" });
   } catch (err) {
     return toErrorResponse(err);
   }
