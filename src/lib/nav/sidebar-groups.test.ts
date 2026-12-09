@@ -15,10 +15,10 @@ describe("sidebar categories", () => {
     const { pinned, groups } = buildNavGroups(DEFAULT_CUSTOMIZABLE_HREFS, [], all);
     expect(pinned).toEqual([]);
     expect(groups.map((g) => [g.label, g.hrefs])).toEqual([
-      ["Communication", ["/inbox", "/team-chat", "/broadcasts"]],
+      ["Communication", ["/inbox", "/emails", "/team-chat", "/broadcasts"]],
       ["Clients & Sales", ["/contacts", "/pipelines", "/billing"]],
       ["Work", ["/my-work", "/to-assign", "/jobs", "/tasks"]],
-      ["Productivity", ["/attendance", "/workspace", "/reports"]],
+      ["Productivity", ["/attendance", "/workspace", "/reports", "/drive"]],
       ["Automation", ["/automations", "/flows", "/knowledge-bases"]],
     ]);
   });
@@ -26,7 +26,7 @@ describe("sidebar categories", () => {
   it("keeps the saved order inside a category, Inbox always first", () => {
     const order = ["/broadcasts", "/team-chat", "/inbox", "/billing", "/contacts"];
     const { groups } = buildNavGroups(order, [], all);
-    expect(groups[0].hrefs).toEqual(["/inbox", "/broadcasts", "/team-chat"]);
+    expect(groups[0].hrefs).toEqual(["/inbox", "/broadcasts", "/team-chat", "/emails"]);
     expect(groups[1].hrefs.slice(0, 2)).toEqual(["/billing", "/contacts"]);
   });
 
@@ -37,7 +37,7 @@ describe("sidebar categories", () => {
   });
 
   it("hides what the person can't see, and empty categories", () => {
-    const hidden = new Set(["/tasks", "/attendance", "/workspace", "/reports"]);
+    const hidden = new Set(["/tasks", "/attendance", "/workspace", "/reports", "/drive"]);
     const { groups } = buildNavGroups(DEFAULT_CUSTOMIZABLE_HREFS, [], (h) => !hidden.has(h));
     expect(groups.find((g) => g.id === "work")?.hrefs).not.toContain("/tasks");
     expect(groups.find((g) => g.id === "productivity")).toBeUndefined();

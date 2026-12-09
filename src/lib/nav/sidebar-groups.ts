@@ -2,10 +2,10 @@
 // each category from the person's saved order and pins.
 //
 //   (top)            Dashboard
-//   Communication    Inbox, Team Chat, Broadcasts
+//   Communication    Inbox, Emails, Team Chat, Broadcasts
 //   Clients & Sales  Contacts, Pipelines, Billing
 //   Work             To assign, Jobs, My Action Items, Team Action Items (leads)
-//   Productivity     Attendance, Workspace
+//   Productivity     Attendance, Workspace, Monthly report, Drive & Sheets
 //   Automation       Automations, Flows, Knowledge
 //   (bottom)         Settings
 //
@@ -19,10 +19,10 @@ export interface NavGroupDef {
 }
 
 export const NAV_GROUPS: readonly NavGroupDef[] = [
-  { id: "communication", label: "Communication", hrefs: ["/inbox", "/team-chat", "/broadcasts"] },
+  { id: "communication", label: "Communication", hrefs: ["/inbox", "/emails", "/team-chat", "/broadcasts"] },
   { id: "clients", label: "Clients & Sales", hrefs: ["/contacts", "/pipelines", "/billing"] },
   { id: "work", label: "Work", hrefs: ["/my-work", "/to-assign", "/jobs", "/tasks"] },
-  { id: "productivity", label: "Productivity", hrefs: ["/attendance", "/workspace", "/reports"] },
+  { id: "productivity", label: "Productivity", hrefs: ["/attendance", "/workspace", "/reports", "/drive"] },
   { id: "automation", label: "Automation", hrefs: ["/automations", "/flows", "/knowledge-bases"] },
 ];
 

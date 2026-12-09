@@ -5,6 +5,7 @@ import { arrayMove } from "@dnd-kit/sortable";
 
 export const DEFAULT_CUSTOMIZABLE_HREFS = [
   "/inbox",
+  "/emails",
   "/team-chat",
   "/contacts",
   "/pipelines",
@@ -19,6 +20,7 @@ export const DEFAULT_CUSTOMIZABLE_HREFS = [
   "/attendance",
   "/workspace",
   "/reports",
+  "/drive",
   "/knowledge-bases",
 ];
 
