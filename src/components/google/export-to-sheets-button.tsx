@@ -8,6 +8,7 @@ import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { useGoogle } from "@/hooks/use-google";
+import { fetchWithTimeout, openPendingTab } from "@/lib/google/pending-tab";
 
 export function ExportToSheetsButton({
   title,
@@ -28,23 +29,23 @@ export function ExportToSheetsButton({
 
   const run = async () => {
     // Open the tab now (a click), fill it in when the sheet exists: avoids popup blockers.
-    const win = window.open("about:blank", "_blank");
+    const tab = openPendingTab(`Creating the Google Sheet "${title}" in your Drive.`);
     setBusy(true);
     try {
       const csv = await getCsv();
-      const res = await fetch("/api/google/sheets", {
+      const res = await fetchWithTimeout("/api/google/sheets", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ title, csv }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || "Couldn't create the sheet");
-      if (win) win.location.href = data.url;
-      else window.open(data.url, "_blank");
+      tab.go(data.url);
       toast.success("Google Sheet created in your Drive (DF CRM folder)");
     } catch (err) {
-      win?.close();
-      toast.error(err instanceof Error ? err.message : "Couldn't create the sheet");
+      const msg = err instanceof Error ? err.message : "Couldn't create the sheet";
+      tab.fail(msg);
+      toast.error(msg);
     } finally {
       setBusy(false);
     }

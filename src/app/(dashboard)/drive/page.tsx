@@ -14,6 +14,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { ExportToSheetsButton } from "@/components/google/export-to-sheets-button";
 import { useGoogle } from "@/hooks/use-google";
+import { fetchWithTimeout, openPendingTab } from "@/lib/google/pending-tab";
 import { createClient } from "@/lib/supabase/client";
 import { jobsToCsv } from "@/lib/jobs/export";
 import type { Job } from "@/lib/jobs/types";
@@ -89,16 +90,17 @@ export default function DrivePage() {
   }, [google.connected, loadFiles]);
 
   const openFolder = async () => {
-    const win = window.open("about:blank", "_blank");
+    const tab = openPendingTab("Opening your DF CRM folder in Google Drive.");
     setBusy("folder");
     try {
-      const res = await fetch("/api/google/drive/folder", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+      const res = await fetchWithTimeout("/api/google/drive/folder", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || "Couldn't open the folder");
-      if (win) win.location.href = data.url;
+      tab.go(data.url);
     } catch (err) {
-      win?.close();
-      toast.error(err instanceof Error ? err.message : "Couldn't open the folder");
+      const msg = err instanceof Error ? err.message : "Couldn't open the folder";
+      tab.fail(msg);
+      toast.error(msg);
     } finally {
       setBusy(null);
     }

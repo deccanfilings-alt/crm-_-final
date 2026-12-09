@@ -8,6 +8,7 @@ import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { useGoogle } from "@/hooks/use-google";
+import { fetchWithTimeout, openPendingTab } from "@/lib/google/pending-tab";
 
 export function JobDriveButtons({ jobId }: { jobId: string }) {
   const google = useGoogle();
@@ -16,20 +17,21 @@ export function JobDriveButtons({ jobId }: { jobId: string }) {
   if (!google.connected) return null;
 
   const open = async () => {
-    const win = window.open("about:blank", "_blank");
+    const tab = openPendingTab("Opening this job's Drive folder.");
     setBusy("open");
     try {
-      const res = await fetch("/api/google/drive/folder", {
+      const res = await fetchWithTimeout("/api/google/drive/folder", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ jobId }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || "Couldn't open the folder");
-      if (win) win.location.href = data.url;
+      tab.go(data.url);
     } catch (err) {
-      win?.close();
-      toast.error(err instanceof Error ? err.message : "Couldn't open the folder");
+      const msg = err instanceof Error ? err.message : "Couldn't open the folder";
+      tab.fail(msg);
+      toast.error(msg);
     } finally {
       setBusy(null);
     }
