@@ -60,6 +60,8 @@ export interface ActionItem {
     avatar_url: string | null;
   };
   events?: ActionItemEvent[];
-  /** Only on Tasks -> All open. */
+  /** Only on Tasks -> All open and My tasks -> Today. */
   contact?: { id: string; name: string | null } | null;
+  job?: { id: string; service_name: string | null } | null;
+  job_id?: string | null;
 }
