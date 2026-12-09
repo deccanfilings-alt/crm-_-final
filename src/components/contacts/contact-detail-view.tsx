@@ -49,6 +49,7 @@ import { UserCheck } from 'lucide-react';
 import { CONTACT_SOURCE_LABELS, isContactSource } from '@/lib/contacts/handled-by';
 import { MergeContactModal } from './merge-contact-modal';
 import { ContactRecurrencesTab } from './contact-recurrences-tab';
+import { ContactEmailsTab } from './contact-emails-tab';
 
 interface ContactDetailViewProps {
   open: boolean;
@@ -511,6 +512,12 @@ export function ContactDetailView({
                 >
                   Compliance
                 </TabsTrigger>
+                <TabsTrigger
+                  value="emails"
+                  className="data-active:bg-muted data-active:text-primary text-muted-foreground"
+                >
+                  Emails
+                </TabsTrigger>
               </TabsList>
 
               {/* Details Tab */}
@@ -720,6 +727,11 @@ export function ContactDetailView({
               {/* Compliance Recurrences Tab (Task 10) */}
               <TabsContent value="compliance" className="flex-1 overflow-y-auto px-4 py-3">
                 <ContactRecurrencesTab contactId={contact.id} />
+              </TabsContent>
+
+              {/* Client emails (migration 097) */}
+              <TabsContent value="emails" className="flex-1 overflow-y-auto px-4 py-3">
+                <ContactEmailsTab key={contact.id} contactId={contact.id} contactEmail={contact.email ?? null} />
               </TabsContent>
 
               {/* Deals Tab */}

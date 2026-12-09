@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { ExportToSheetsButton } from "@/components/google/export-to-sheets-button";
 import { format, subDays, startOfWeek, startOfMonth, endOfMonth, addDays } from "date-fns";
 import { AlertTriangle, CheckCircle2, Circle, Clock, Download, Loader2, Search, XCircle } from "lucide-react";
 import { toast } from "sonner";
@@ -226,9 +227,16 @@ export function MemberTasksSheet({ userId, fallbackName, open, onOpenChange, onO
                 </option>
               ))}
             </select>
-            <Button size="sm" variant="outline" onClick={exportCsv} disabled={!visible.length}>
-              <Download className="mr-1.5 h-3.5 w-3.5" /> Export CSV
-            </Button>
+            <div className="flex gap-2">
+              <Button size="sm" variant="outline" onClick={exportCsv} disabled={!visible.length}>
+                <Download className="mr-1.5 h-3.5 w-3.5" /> Export CSV
+              </Button>
+              <ExportToSheetsButton
+                title={`Tasks – ${member?.full_name || fallbackName || "member"} – ${today}`}
+                getCsv={() => memberTasksToCsv(visible, today)}
+                disabled={!visible.length}
+              />
+            </div>
           </div>
 
           {/* Summary */}

@@ -7,7 +7,9 @@ import { requireRole, toErrorResponse } from "@/lib/auth/account";
 import { dbErrorResponse, UUID_RE } from "@/lib/billing/api";
 import { buildQuotationEmail, defaultInvoiceMessage } from "@/lib/billing/quotation-email";
 import { checkRateLimit, rateLimitResponse, RATE_LIMITS } from "@/lib/rate-limit";
+import { recordSentEmail } from "@/lib/email/contact-emails";
 import { emailConfig, EmailNotConfiguredError, parseEmailList, sendEmail } from "@/lib/email/mailer";
+import { supabaseAdmin } from "@/lib/flows/admin-client";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -103,7 +105,19 @@ export async function POST(request: Request, { params }: Params) {
     });
 
     try {
-      await sendEmail({ to, cc, subject, html, text, fromName: company });
+      const sent = await sendEmail({ to, cc, subject, html, text, fromName: company });
+      // Shows on the client's Emails tab (migration 097); never fails the send.
+      await recordSentEmail(supabaseAdmin, {
+        accountId: ctx.accountId,
+        userId: ctx.userId,
+        from: emailConfig().user,
+        fromName: company,
+        to,
+        cc,
+        subject,
+        text,
+        messageId: sent.messageId,
+      });
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       console.error("[billing/invoices/email] send failed:", msg);
@@ -111,7 +125,7 @@ export async function POST(request: Request, { params }: Params) {
       return NextResponse.json(
         {
           error: auth
-            ? "Gmail rejected the login. Check SMTP_USER and that SMTP_PASS is a valid Google App Password."
+            ? "The mail server rejected the login. Check SMTP_USER and SMTP_PASS (for Gmail, a Google App Password; for Hostinger, the mailbox password)."
             : "The email couldn't be sent. Please try again in a minute.",
         },
         { status: 502 },

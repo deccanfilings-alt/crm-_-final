@@ -11,6 +11,8 @@ import { JobCard, formatDueDate } from "@/components/jobs/job-card";
 import { JobDrawer, StageChip } from "@/components/jobs/job-drawer";
 import { NewJobDialog } from "@/components/jobs/new-job-dialog";
 import { ImportJobsDialog } from "@/components/jobs/import-jobs-dialog";
+import { ExportToSheetsButton } from "@/components/google/export-to-sheets-button";
+import { jobsToCsv } from "@/lib/jobs/export";
 import { useAuth } from "@/hooks/use-auth";
 import { useCan } from "@/hooks/use-can";
 import { cn } from "@/lib/utils";
@@ -167,6 +169,7 @@ export default function JobsPage() {
           <Button variant="outline" size="sm" onClick={() => void load()} disabled={loading} aria-label="Refresh">
             <RefreshCw className={cn("h-4 w-4", loading && "animate-spin")} />
           </Button>
+          <ExportToSheetsButton title={`Jobs – ${today}`} getCsv={() => jobsToCsv(filtered)} disabled={!filtered.length} />
           {canImport && (
             <Button variant="outline" size="sm" onClick={() => setImportOpen(true)}>
               <CloudDownload className="h-4 w-4" /> Import website orders

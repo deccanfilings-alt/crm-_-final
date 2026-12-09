@@ -113,8 +113,9 @@ function EmailForm({ base, quotation, onClose, onSent }: { base: string; quotati
         <div className="flex gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
           <span>
-            Email isn&apos;t set up yet. Add <code className="font-mono text-xs">SMTP_USER</code> and{" "}
-            <code className="font-mono text-xs">SMTP_PASS</code> (a Gmail App Password) to the server&apos;s environment variables,
+            Email isn&apos;t set up yet. Add <code className="font-mono text-xs">SMTP_HOST</code>,{" "}
+            <code className="font-mono text-xs">SMTP_USER</code> and <code className="font-mono text-xs">SMTP_PASS</code> (the
+            mailbox password) to the server&apos;s environment variables,
             then restart the app.
           </span>
         </div>

@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { todayIST } from "@/lib/dates";
 import { WORKSPACE_OPEN_LINK, formatSeconds } from "@/lib/workspace/links";
 import { isBehind } from "@/lib/workspace/app-version";
+import { ExportToSheetsButton } from "@/components/google/export-to-sheets-button";
 
 interface Device {
   id: string;
@@ -355,6 +356,15 @@ export default function WorkspacePage() {
         >
           <Download className="h-4 w-4" /> Sites CSV
         </a>
+        <ExportToSheetsButton
+          className="h-9"
+          title="Workspace time report"
+          getCsv={async () => {
+            const r = await fetch(`/api/workspace/report?${query}&format=csv`);
+            if (!r.ok) throw new Error("Couldn't load the report");
+            return r.text();
+          }}
+        />
       </div>
 
       {error && <p role="alert" className="rounded-md border border-red-500/40 bg-red-500/10 p-3 text-sm text-red-700 dark:text-red-300">{error}</p>}

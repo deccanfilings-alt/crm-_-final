@@ -39,6 +39,7 @@ import { JobWorkspacePanel } from "@/components/workspace/job-workspace-panel";
 import { DueReasonFields, dueReasonProblem, type DueReasonValue } from "@/components/due-reason-fields";
 import { describeDueReason, needsDueReason } from "@/lib/due-change";
 import { SyncBadge } from "./job-card";
+import { JobDriveButtons } from "@/components/google/job-drive-buttons";
 
 const SELECT_CLASS =
   "h-9 w-full rounded-lg border border-border bg-muted px-2.5 text-sm text-foreground outline-none focus:border-primary disabled:opacity-60";
@@ -585,6 +586,8 @@ export function JobDrawer({ jobId, open, onOpenChange, members, canEdit, onChang
             </section>
 
             <JobWorkspacePanel jobId={job.id} />
+
+            <JobDriveButtons jobId={job.id} />
 
             {/* History */}
             <section className="space-y-2 px-4" aria-labelledby="job-history-heading">

@@ -13,6 +13,7 @@ import { Input } from "@/components/ui/input";
 import { DUE_CHANGE_REASONS } from "@/lib/due-change";
 import { pct, type PersonMonth } from "@/lib/reports/monthly";
 import { todayIST } from "@/lib/dates";
+import { ExportToSheetsButton } from "@/components/google/export-to-sheets-button";
 
 interface Report {
   month: string;
@@ -99,6 +100,15 @@ export default function MonthlyReportPage() {
         >
           <Download className="size-4" /> CSV
         </a>
+        <ExportToSheetsButton
+          className="h-9"
+          title={`Monthly report ${month}`}
+          getCsv={async () => {
+            const r = await fetch(`/api/reports/monthly?month=${month}&format=csv`);
+            if (!r.ok) throw new Error("Couldn't load the report");
+            return r.text();
+          }}
+        />
       </div>
 
       {!data || !totals ? (
