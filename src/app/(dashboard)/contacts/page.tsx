@@ -65,6 +65,8 @@ import { HandlerImportDialog } from '@/components/contacts/handler-import-dialog
 import { useCan } from '@/hooks/use-can';
 import { GatedButton } from '@/components/ui/gated-button';
 import { Checkbox } from '@/components/ui/checkbox';
+import { ExportToSheetsButton } from '@/components/google/export-to-sheets-button';
+import { toCsv } from '@/lib/wam/report';
 
 const PAGE_SIZE = 25;
 
@@ -192,6 +194,29 @@ export default function ContactsPage() {
       setTagsMap(map);
     }
   }, [supabase]);
+
+  // All contacts matching the current search / tag (not just this page), for Google Sheets.
+  const contactsCsv = async () => {
+    const all: Record<string, unknown>[] = [];
+    for (let from = 0; from < 20000; from += 1000) {
+      let q =
+        filterTagId === 'all'
+          ? supabase.from('contacts').select('name, phone, email, company, created_at')
+          : supabase.from('contacts').select('name, phone, email, company, created_at, contact_tags!inner(tag_id)').eq('contact_tags.tag_id', filterTagId);
+      if (search.trim()) {
+        const term = `%${search.trim()}%`;
+        q = q.or(`name.ilike.${term},phone.ilike.${term},email.ilike.${term}`);
+      }
+      const { data, error } = await q.order('created_at', { ascending: false }).range(from, from + 999);
+      if (error) throw new Error('Couldn’t load contacts');
+      all.push(...((data ?? []) as Record<string, unknown>[]));
+      if (!data || data.length < 1000) break;
+    }
+    return toCsv(
+      ['Name', 'Phone', 'Email', 'Services', 'Added'],
+      all.map((c) => [c.name ?? '', c.phone ?? '', c.email ?? '', c.company ?? '', String(c.created_at ?? '').slice(0, 10)]),
+    );
+  };
 
   const fetchContacts = useCallback(async () => {
     setLoading(true);
@@ -425,6 +450,7 @@ export default function ContactsPage() {
               Custom fields
             </Button>
           )}
+          <ExportToSheetsButton title="Contacts" getCsv={contactsCsv} size="default" disabled={totalCount === 0} />
           <GatedButton
             variant="outline"
             canAct={canEdit}

@@ -19,6 +19,7 @@ import { cn } from "@/lib/utils";
 import { TimeTracker } from "@/components/wam/time-tracker";
 import { MemberTimesheetSheet } from "@/components/wam/member-timesheet-sheet";
 import { AttendanceSettingsDialog } from "@/components/wam/attendance-settings-dialog";
+import { ExportToSheetsButton } from "@/components/google/export-to-sheets-button";
 import { downloadCsv, initials, memberName, type WamReportPayload } from "@/components/wam/attendance-types";
 import {
   fmtHM,
@@ -92,12 +93,11 @@ export default function AttendancePage() {
 
   const selectedMember = data?.members.find((m) => m.user_id === selected) ?? null;
 
+  const teamCsv = () =>
+    teamReportCsv(report.map((r) => ({ name: memberName(r.member), email: r.member.email, summary: r.summary, productivity: r.productivity })));
   const exportTeam = () => {
     if (!data) return;
-    downloadCsv(
-      `attendance_${data.range.from}_${data.range.to}.csv`,
-      teamReportCsv(report.map((r) => ({ name: memberName(r.member), email: r.member.email, summary: r.summary, productivity: r.productivity }))),
-    );
+    downloadCsv(`attendance_${data.range.from}_${data.range.to}.csv`, teamCsv());
   };
 
   return (
@@ -127,6 +127,11 @@ export default function AttendancePage() {
               <Button size="sm" variant="outline" onClick={exportTeam} disabled={!report.length}>
                 <Download className="mr-1.5 h-3.5 w-3.5" /> Export CSV
               </Button>
+              <ExportToSheetsButton
+                title={`Attendance ${data.range.from} to ${data.range.to}`}
+                getCsv={teamCsv}
+                disabled={!report.length}
+              />
               <Button size="sm" variant="outline" onClick={() => setSettingsOpen(true)}>
                 <Settings2 className="mr-1.5 h-3.5 w-3.5" /> Rule
               </Button>

@@ -25,6 +25,7 @@ import {
   type WamSettings,
 } from "@/lib/wam/report";
 import { downloadCsv, initials, memberName, type WamMember } from "./attendance-types";
+import { ExportToSheetsButton } from "@/components/google/export-to-sheets-button";
 
 interface Props {
   member: WamMember | null;
@@ -91,6 +92,11 @@ export function MemberTimesheetSheet({ member, rows, productivity, range, today,
             >
               <Download className="mr-1.5 h-3.5 w-3.5" /> Export CSV
             </Button>
+            <ExportToSheetsButton
+              className="ml-2"
+              title={`Timesheet – ${name} – ${range.from} to ${range.to}`}
+              getCsv={() => timesheetCsv([...days].reverse(), byDay, settings)}
+            />
           </div>
 
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">

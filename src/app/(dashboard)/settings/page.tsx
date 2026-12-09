@@ -11,6 +11,7 @@ import { ProfileForm } from '@/components/settings/profile-form';
 import { SecurityPanel } from '@/components/settings/security-panel';
 import { AppearancePanel } from '@/components/settings/appearance-panel';
 import { EmailPanel } from '@/components/settings/email-panel';
+import { GooglePanel } from '@/components/settings/google-panel';
 import { WhatsAppConfig } from '@/components/settings/whatsapp-config';
 import { ChannelsPanel } from '@/components/settings/channels-panel';
 import { TemplateManager } from '@/components/settings/template-manager';
@@ -62,6 +63,7 @@ export default function SettingsPage() {
     security: <SecurityPanel />,
     appearance: <AppearancePanel />,
     email: <EmailPanel />,
+    google: <GooglePanel />,
     whatsapp: <WhatsAppConfig />,
     channels: <ChannelsPanel />,
     templates: <TemplateManager />,
