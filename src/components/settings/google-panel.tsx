@@ -19,7 +19,7 @@ interface Status {
   ready: boolean;
   mine: { google_email: string; status: string; last_error: string | null; created_at: string } | null;
   team: { name: string | null; google_email: string; status: string }[];
-  isOwner?: boolean;
+  canSetup?: boolean;
 }
 
 const RESULT: Record<string, [ok: boolean, text: string]> = {
@@ -28,7 +28,7 @@ const RESULT: Record<string, [ok: boolean, text: string]> = {
   'no-drive': [false, 'Tick the Google Drive box on Google’s screen, then try again.'],
   expired: [false, 'That took too long. Please try again.'],
   'signed-out': [false, 'Sign in to the CRM first, then connect Google.'],
-  'not-configured': [false, 'Google isn’t set up yet: the owner adds the Google key on this page.'],
+  'not-configured': [false, 'Google isn’t set up yet: the owner or a Team Leader adds the Google key on this page.'],
   'not-ready': [false, 'Google isn’t switched on yet (migration 098).'],
   failed: [false, 'Google connection failed. Please try again.'],
 };
@@ -75,7 +75,7 @@ export function GooglePanel() {
         description="Optional. Connect your work Google account to open CRM lists in Google Sheets and save files to your Drive."
       />
       <div className="space-y-4">
-        {s?.isOwner && <GoogleSetupCard onSaved={() => { resetGoogleStatus(); void load(); }} />}
+        {s?.canSetup && <GoogleSetupCard onSaved={() => { resetGoogleStatus(); void load(); }} />}
 
         <Card>
           <CardHeader>
@@ -84,7 +84,7 @@ export function GooglePanel() {
             </CardTitle>
             <CardDescription>
               Only create and open its own files in your Drive: exported sheets and files you upload from the CRM, kept in a
-              <b> DF CRM</b> folder. It can&apos;t see your other files or your Gmail. Changes you make in a sheet don&apos;t
+              <b>DF CRM</b>{' '}folder. It can&apos;t see your other files or your Gmail. Changes you make in a sheet don&apos;t
               change the CRM. Client files the firm must keep belong on the office server, not here.
             </CardDescription>
           </CardHeader>
@@ -95,7 +95,7 @@ export function GooglePanel() {
             {!s && <Loader2 className="size-4 animate-spin text-muted-foreground" />}
             {s && !s.configured && (
               <p className="text-sm text-muted-foreground">
-                {s.isOwner ? 'Add the Google key above first.' : 'Google isn’t set up yet. Ask the owner to add it in this page.'}
+                {s.canSetup ? 'Add the Google key above first.' : 'Google isn’t set up yet. Ask the owner or a Team Leader to add it on this page.'}
               </p>
             )}
             {s && s.configured && !s.ready && <p className="text-sm text-muted-foreground">Google isn&apos;t switched on yet.</p>}

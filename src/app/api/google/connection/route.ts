@@ -19,7 +19,7 @@ export async function GET() {
       .select("user_id, google_email, status, last_error, last_used_at, created_at")
       .eq("account_id", ctx.accountId);
     if (error) {
-      if (isGoogleSchemaMissing(error)) return NextResponse.json({ configured, ready: false, mine: null, team: [], isOwner: ctx.role === "owner" });
+      if (isGoogleSchemaMissing(error)) return NextResponse.json({ configured, ready: false, mine: null, team: [], canSetup: hasMinRole(ctx.role, "admin") });
       return NextResponse.json({ error: "Couldn't load the Google connection" }, { status: 500 });
     }
     const rows = data ?? [];
@@ -34,7 +34,7 @@ export async function GET() {
       const names = new Map((people ?? []).map((p) => [p.user_id as string, p.full_name as string]));
       team = others.map((r) => ({ name: names.get(r.user_id as string) ?? null, google_email: r.google_email as string, status: r.status as string }));
     }
-    return NextResponse.json({ configured, ready: true, mine, team, isOwner: ctx.role === "owner" });
+    return NextResponse.json({ configured, ready: true, mine, team, canSetup: hasMinRole(ctx.role, "admin") });
   } catch (err) {
     return toErrorResponse(err);
   }

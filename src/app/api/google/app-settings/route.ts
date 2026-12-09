@@ -1,4 +1,4 @@
-// Owner only. The CRM's Google sign-in key (one for the whole CRM, from Google Cloud Console).
+// Owners and Team Leaders. The CRM's Google sign-in key (one for the whole CRM, from Google Cloud Console).
 // GET    -> { clientId, hasSecret, source, redirectUri }   (the secret is never returned)
 // PUT    { clientId, clientSecret }   save (secret stored encrypted)
 // DELETE remove (falls back to GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET in the environment, if set)
@@ -15,8 +15,9 @@ const NOT_READY = { error: "Google isn't switched on yet (migration 098)." };
 
 export async function GET() {
   try {
-    const ctx = await requireRole("owner");
-    const { data, error } = await ctx.supabase
+    const ctx = await requireRole("admin");
+    // Read with the server client: the table's own policy is owner-only, the role check above lets TLs in.
+    const { data, error } = await supabaseAdmin()
       .from("google_app_settings")
       .select("client_id, updated_at")
       .eq("account_id", ctx.accountId)
@@ -37,7 +38,7 @@ export async function GET() {
 
 export async function PUT(request: Request) {
   try {
-    const ctx = await requireRole("owner");
+    const ctx = await requireRole("admin");
     const limit = checkRateLimit(`google:app-settings:${ctx.userId}`, RATE_LIMITS.adminAction);
     if (!limit.success) return rateLimitResponse(limit);
     const body = (await request.json().catch(() => ({}))) as { clientId?: unknown; clientSecret?: unknown };
@@ -73,7 +74,7 @@ export async function PUT(request: Request) {
 
 export async function DELETE() {
   try {
-    const ctx = await requireRole("owner");
+    const ctx = await requireRole("admin");
     const { error } = await supabaseAdmin().from("google_app_settings").delete().eq("account_id", ctx.accountId);
     if (error && !isGoogleSchemaMissing(error)) return NextResponse.json({ error: "Couldn't remove the Google key" }, { status: 500 });
     return NextResponse.json({ ok: true });
