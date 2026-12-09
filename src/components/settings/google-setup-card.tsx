@@ -1,6 +1,6 @@
 'use client';
 
-// Owner only: the CRM's Google sign-in key, entered once for everyone.
+// Owners and Team Leaders: the CRM's Google sign-in key, entered once for everyone.
 import { useCallback, useEffect, useState } from 'react';
 import { Check, Copy, KeyRound, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -72,7 +72,7 @@ export function GoogleSetupCard({ onSaved }: { onSaved: () => void }) {
     <Card>
       <CardHeader>
         <CardTitle className="flex items-center gap-2 text-base">
-          <KeyRound className="size-4" /> Google setup (owner, once for everyone)
+          <KeyRound className="size-4" /> Google setup (once for everyone)
         </CardTitle>
         <CardDescription>
           {s.source === 'settings' && 'Set up. Staff can connect their own Google accounts below.'}
@@ -156,7 +156,7 @@ export function GoogleSetupCard({ onSaved }: { onSaved: () => void }) {
                 autoComplete="new-password"
                 required
               />
-              <p className="text-xs text-muted-foreground">Stored encrypted. It’s never shown again, to anyone.</p>
+              <p className="text-xs text-muted-foreground">Stored encrypted. It’s never shown again, to anyone. Changing it later means everyone connects Google again.</p>
             </div>
             {error && (
               <p className="text-sm text-red-600" role="alert">

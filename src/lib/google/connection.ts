@@ -43,7 +43,7 @@ export async function getGoogleAccess(
   }
   if (!row) throw new GoogleNotConnectedError();
   const cfg = opts.cfg ?? (opts.loadCfg ? await opts.loadCfg(row.account_id as string) : googleConfig());
-  if (!cfg.configured) throw new GoogleNotConnectedError("Google isn't set up yet: the owner adds it in Settings → Google Drive & Sheets.");
+  if (!cfg.configured) throw new GoogleNotConnectedError("Google isn't set up yet: the owner or a Team Leader adds it in Settings → Google Drive & Sheets.");
   if (row.status === "error") throw new GoogleNotConnectedError("Your Google connection stopped working: connect it again (Settings → Google).");
 
   const now = (opts.now ?? new Date()).getTime();

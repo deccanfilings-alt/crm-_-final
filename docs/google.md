@@ -25,7 +25,7 @@ People who don't connect see no Google buttons.
 - Disconnect revokes the access in Google and deletes the tokens. Files already in Drive stay there.
 - If someone removes the access in their Google account, the connection shows **Stopped** until they connect again.
 
-## One-time setup (owner, once for the whole CRM)
+## One-time setup (owner or Team Leader, once for the whole CRM)
 
 Not per PC and not per staff Gmail: the CRM has **one** Google key. Staff only click **Connect Google**.
 
@@ -36,8 +36,8 @@ Not per PC and not per staff Gmail: the CRM has **one** Google key. Staff only c
    in "Testing" mode Google signs people out every 7 days.
 4. **Clients → Create client → Web application**. Authorised redirect URI:
    `https://crm.deccanfilings.com/api/google/callback`
-5. In the CRM, as owner: **Settings → Google Drive & Sheets → Google setup**: paste the Client ID and Client secret,
-   Save. The secret is stored encrypted (`google_app_settings.client_secret_enc`) and never shown again, even to owners.
+5. In the CRM, as owner or Team Leader: **Settings → Google Drive & Sheets → Google setup**: paste the Client ID and Client secret,
+   Save. The secret is stored encrypted (`google_app_settings.client_secret_enc`) and never shown again, to anyone. (The table's read policy is owner-only; the API lets Team Leaders in after its own role check, 9 Dec 2026.)
 
 Fallback: `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` in the environment are used when nothing is saved in Settings.
 Changing the key later means everyone connects Google again (their old sign-in belonged to the old key).

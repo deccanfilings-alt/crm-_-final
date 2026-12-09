@@ -71,7 +71,7 @@ describe("getGoogleAccess", () => {
     const row = { id: "g1", account_id: "acc", status: "active", refresh_token_enc: "enc(r)" };
     await expect(getGoogleAccess(db(row).admin, "u", crypto, { cfg: googleConfig({}), now })).rejects.toThrow(/isn't set up/);
     const loadCfg = vi.fn().mockResolvedValue(googleConfig({}));
-    await expect(getGoogleAccess(db(row).admin, "u", crypto, { loadCfg, now })).rejects.toThrow(/owner adds it/);
+    await expect(getGoogleAccess(db(row).admin, "u", crypto, { loadCfg, now })).rejects.toThrow(/Team Leader adds it/);
     expect(loadCfg).toHaveBeenCalledWith("acc");
   });
 });
