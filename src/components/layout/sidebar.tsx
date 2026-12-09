@@ -23,6 +23,8 @@ import {
   Inbox,
   ClipboardList,
   BarChart3,
+  Mail,
+  HardDrive,
   LayoutDashboard,
   LogOut,
   MonitorSmartphone,
@@ -107,6 +109,7 @@ const topFixedItem: NavItem = {
 
 const customizableNavItems: NavItem[] = [
   { href: "/team-chat", label: "Team Chat", icon: UsersRound },
+  { href: "/emails", label: "Emails", icon: Mail },
   { href: "/contacts", label: "Contacts", icon: Users },
   { href: "/pipelines", label: "Pipelines", icon: GitBranch },
   { href: "/my-work", label: "My work", icon: ClipboardList },
@@ -121,6 +124,7 @@ const customizableNavItems: NavItem[] = [
   { href: "/attendance", label: "Attendance", icon: Clock },
   { href: "/workspace", label: "Workspace", icon: MonitorSmartphone },
   { href: "/reports", label: "Monthly report", icon: BarChart3 },
+  { href: "/drive", label: "Drive & Sheets", icon: HardDrive },
   { href: "/knowledge-bases", label: "Knowledge", icon: BrainCircuit },
 ];
 

@@ -114,7 +114,9 @@ export async function proxy(request: NextRequest) {
     '/quotations',
     '/team-action-items',
     '/team-chat',
-    '/workspace'
+    '/workspace',
+    '/emails',
+    '/drive'
   ]
   if (!user && protectedPaths.some(path => request.nextUrl.pathname.startsWith(path))) {
     const url = request.nextUrl.clone()
