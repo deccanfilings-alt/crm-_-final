@@ -1,8 +1,9 @@
 // ============================================================
-// Outgoing email through Gmail SMTP (deccanfilings@gmail.com).
-//   SMTP_USER  the Gmail address
-//   SMTP_PASS  a Google "App Password" (16 chars, needs 2-Step Verification)
-// Optional: SMTP_HOST / SMTP_PORT for a non-Gmail server, SMTP_FROM_NAME.
+// Outgoing email over SMTP (docs/email.md).
+//   SMTP_USER  the mailbox address
+//   SMTP_PASS  its password (Gmail: a Google "App Password")
+//   SMTP_HOST / SMTP_PORT  default smtp.gmail.com:465; Hostinger: smtp.hostinger.com:465
+// Optional: SMTP_FROM_NAME.
 // Server-only.
 // ============================================================
 
@@ -10,7 +11,7 @@ import nodemailer, { type Transporter } from "nodemailer";
 
 export class EmailNotConfiguredError extends Error {
   constructor() {
-    super("Email isn't set up yet — add SMTP_USER and SMTP_PASS (a Gmail App Password) to the environment.");
+    super("Email isn't set up yet — add SMTP_HOST, SMTP_USER and SMTP_PASS to the environment.");
     this.name = "EmailNotConfiguredError";
   }
 }
