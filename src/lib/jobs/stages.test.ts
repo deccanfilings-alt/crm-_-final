@@ -4,6 +4,7 @@ import {
   JOB_STAGES,
   STAGE_INFO,
   checkStageChange,
+  NO_ACK_NEEDED,
   isJobOverdue,
   isJobStage,
   websiteStatusFor,
@@ -39,10 +40,21 @@ describe("stage → website status mapping (bridge plan §1.1)", () => {
 });
 
 describe("checkStageChange", () => {
-  it("refuses to close without the acknowledgement", () => {
+  it("closes without an acknowledgement, recording that none was needed (11 Dec 2026)", () => {
     expect(checkStageChange({ from: "filed", to: "closed", hasAcknowledgement: false })).toEqual({
-      ok: false,
-      error: "Upload the acknowledgement before closing the job",
+      ok: true,
+      reason: null,
+      ackWaived: NO_ACK_NEEDED,
+    });
+    expect(checkStageChange({ from: "new", to: "closed", hasAcknowledgement: false, closeWithoutAck: "  " })).toEqual({
+      ok: true,
+      reason: null,
+      ackWaived: NO_ACK_NEEDED,
+    });
+    expect(checkStageChange({ from: "filed", to: "closed", hasAcknowledgement: false, closeWithoutAck: " US accounting " })).toEqual({
+      ok: true,
+      reason: null,
+      ackWaived: "US accounting",
     });
     expect(checkStageChange({ from: "filed", to: "closed", hasAcknowledgement: true })).toEqual({
       ok: true,

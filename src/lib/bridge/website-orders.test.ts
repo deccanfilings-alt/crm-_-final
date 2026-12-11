@@ -106,9 +106,9 @@ describe("planImport", () => {
     });
   });
 
-  it("completed items come in as Filed when asked", () => {
+  it("completed items come in as Closed when asked (11 Dec 2026, was Filed)", () => {
     const plan = planImport([item({ status: "completed" })], new Set(), { includeCompleted: true });
-    expect(plan.rows[0].stage).toBe("filed");
+    expect(plan.rows[0].stage).toBe("closed");
   });
 });
 
@@ -206,6 +206,13 @@ describe("sync badge", () => {
     expect(jobSyncState({ ...base, stage: "new" })?.label).toBe("Syncing…");
     expect(jobSyncState({ ...base, sync_error: "Retrying: x" })?.label).toBe("Sync failed (retrying)");
     expect(jobSyncState({ ...base, sync_error: "not_found" })?.tone).toBe("error");
+  });
+  it("says the website has it completed when the job is still open here", () => {
+    for (const stage of ["filed", "review", "preparing"] as const) {
+      expect(jobSyncState({ ...base, stage, last_website_status: "completed" })).toMatchObject({ tone: "pending", label: "Website: completed" });
+    }
+    expect(jobSyncState({ ...base, stage: "closed", last_website_status: "completed" })?.label).toBe("Synced");
+    expect(jobSyncState({ ...base, stage: "filed", last_website_status: "in_progress" })?.label).toBe("Synced");
   });
   it("isInStep", () => {
     expect(isInStep("filed", "completed")).toBe(true);

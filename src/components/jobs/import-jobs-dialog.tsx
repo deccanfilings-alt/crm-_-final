@@ -146,7 +146,7 @@ export function ImportJobsDialog({
             <span>
               Also import completed items
               <span className="block text-xs text-muted-foreground">
-                They arrive as &quot;Filed&quot;; upload the acknowledgement to close each one.
+                They arrive as &quot;Closed&quot;.
               </span>
             </span>
           </label>

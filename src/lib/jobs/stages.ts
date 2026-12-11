@@ -63,13 +63,13 @@ export const STAGE_INFO: Record<JobStage, StageInfo> = {
   },
   filed: {
     label: "Filed",
-    hint: "Submitted on the government portal, waiting for the acknowledgement",
+    hint: "Submitted on the government portal",
     websiteStatus: "in_progress",
     tone: "border-teal-500/30 bg-teal-500/10 text-teal-700 dark:text-teal-300",
   },
   closed: {
     label: "Closed",
-    hint: "Acknowledgement uploaded; work done",
+    hint: "Work done",
     websiteStatus: "completed",
     tone: "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
   },
@@ -101,10 +101,18 @@ export type StageChangeCheck =
 export const MAX_ACK_WAIVER_LENGTH = 500;
 
 /**
+ * Recorded on a job closed with no acknowledgement file (11 Dec 2026: the
+ * acknowledgement step was removed; closing needs nothing). The database
+ * still wants a file or a reason on a closed job (094), so this fills it.
+ */
+export const NO_ACK_NEEDED = "Closed without an acknowledgement (not needed)";
+/** Same, when the website marked the order completed. */
+export const NO_ACK_WEBSITE = "Marked completed on the website";
+
+/**
  * Rules for moving a job to `to`:
- *   - `closed` needs the acknowledgement file on record (uploaded
- *     already, or in the same request), or `closeWithoutAck`: the reason
- *     there is none (Team Leaders and owners; the caller checks the role);
+ *   - `closed` needs nothing (11 Dec 2026). With no acknowledgement file,
+ *     `ackWaived` is the reason to record: the one given, or NO_ACK_NEEDED;
  *   - `awaiting_client` needs a short reason, which the client sees;
  *   - moving to the stage it's already in is rejected (nothing to do).
  * Any other move is allowed, including re-opening a closed job, so
@@ -124,10 +132,10 @@ export function checkStageChange(args: {
 
   if (to === "closed" && !hasAcknowledgement) {
     if (args.closeWithoutAck === undefined || args.closeWithoutAck === null) {
-      return { ok: false, error: "Upload the acknowledgement before closing the job" };
+      return { ok: true, reason: null, ackWaived: NO_ACK_NEEDED };
     }
     const why = typeof args.closeWithoutAck === "string" ? args.closeWithoutAck.replace(/\s+/g, " ").trim() : "";
-    if (!why) return { ok: false, error: "Say why there's no acknowledgement" };
+    if (!why) return { ok: true, reason: null, ackWaived: NO_ACK_NEEDED };
     if (why.length > MAX_ACK_WAIVER_LENGTH) {
       return { ok: false, error: `Keep the reason under ${MAX_ACK_WAIVER_LENGTH} characters` };
     }

@@ -8,8 +8,9 @@ import type { WebsiteStatus } from "./events";
  *   placed       -> new
  *   rejected     -> awaiting_client (with a reason)
  *   in_progress  -> preparing, unless already preparing / review / filed
- *   completed    -> filed (if earlier) + a task to upload the
- *                   acknowledgement; only the acknowledgement closes a job
+ *   completed    -> closed (11 Dec 2026: the acknowledgement step was
+ *                   removed; before, it moved to filed + an "upload the
+ *                   acknowledgement" task)
  *
  * Closed and cancelled jobs are never changed.
  */
@@ -18,14 +19,13 @@ export interface WebsiteStatusEffect {
   to: JobStage | null;
   /** Reason to store (awaiting_client only). */
   reason: string | null;
-  /** Create the "upload the acknowledgement" task. */
+  /** Create the "upload the acknowledgement" task. Always false since 11 Dec 2026. */
   ackTask: boolean;
 }
 
 export const DEFAULT_REJECT_REASON = "Action required on the website";
 
 const LATER_THAN_PREPARING: readonly JobStage[] = ["preparing", "review", "filed"];
-const BEFORE_FILED: readonly JobStage[] = ["new", "awaiting_client", "docs_received", "preparing", "review"];
 
 export function websiteStatusEffect(
   current: JobStage,
@@ -43,6 +43,6 @@ export function websiteStatusEffect(
     case "in_progress":
       return LATER_THAN_PREPARING.includes(current) ? none : { to: "preparing", reason: null, ackTask: false };
     case "completed":
-      return { to: BEFORE_FILED.includes(current) ? "filed" : null, reason: null, ackTask: true };
+      return { to: "closed", reason: null, ackTask: false };
   }
 }

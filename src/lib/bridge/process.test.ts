@@ -220,17 +220,17 @@ describe("item_status_changed", () => {
     expect(job).toMatchObject({ stage: "awaiting_client", stage_reason: "Upload a clearer copy of the trademark logo" });
   });
 
-  it("completed -> Filed plus one acknowledgement task, never Closed", async () => {
+  it("completed closes the job, with no acknowledgement task (11 Dec 2026)", async () => {
     await send(example("order_paid"));
     await send(status("completed", "c2e5a1d9-8f34-4b6a-a0f1-3e7d2c9b8a11"));
     const job = jobs().find((j) => j.website_item_id === 312)!;
-    expect(job.stage).toBe("filed");
-    expect(tasks()).toEqual([expect.objectContaining({ job_id: job.id, source: "bridge", status: "todo", priority: "high" })]);
+    expect(job).toMatchObject({ stage: "closed", ack_waived_reason: "Marked completed on the website", last_website_status: "completed" });
+    expect(job.closed_at).toBeTruthy();
+    expect(tasks()).toEqual([]);
 
-    // A second "completed" doesn't add another task.
+    // A second "completed" changes nothing.
     const again = await send(status("completed", "c2e5a1d9-8f34-4b6a-a0f1-3e7d2c9b8a12"));
     expect(again.body).toMatchObject({ result: "ignored" });
-    expect(tasks()).toHaveLength(1);
   });
 
   it("remembers what the website shows, so the CRM doesn't echo it back", async () => {

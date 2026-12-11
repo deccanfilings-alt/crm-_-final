@@ -140,8 +140,10 @@ describe("website status -> job stage (contract §4.3)", () => {
     expect(websiteStatusEffect("docs_received", "in_progress", null)).toMatchObject({ to: "preparing" });
     expect(websiteStatusEffect("review", "in_progress", null)).toMatchObject({ to: null });
     expect(websiteStatusEffect("filed", "in_progress", null)).toMatchObject({ to: null });
-    expect(websiteStatusEffect("preparing", "completed", null)).toMatchObject({ to: "filed", ackTask: true });
-    expect(websiteStatusEffect("filed", "completed", null)).toMatchObject({ to: null, ackTask: true });
+    // 11 Dec 2026: no acknowledgement step; completed closes the job.
+    expect(websiteStatusEffect("preparing", "completed", null)).toEqual({ to: "closed", reason: null, ackTask: false });
+    expect(websiteStatusEffect("filed", "completed", null)).toEqual({ to: "closed", reason: null, ackTask: false });
+    expect(websiteStatusEffect("new", "completed", null)).toMatchObject({ to: "closed" });
   });
 
   it("never touches closed or cancelled jobs", () => {
