@@ -73,7 +73,15 @@ function useWamShift() {
     // Re-sync when the tab regains focus (another tab/device may have changed it).
     const onFocus = () => refresh();
     window.addEventListener("focus", onFocus);
-    return () => window.removeEventListener("focus", onFocus);
+    // The Workspace app can start or end a break (linked break), so also
+    // check every minute while the page is visible.
+    const id = window.setInterval(() => {
+      if (document.visibilityState === "visible") refresh();
+    }, 60_000);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      window.clearInterval(id);
+    };
   }, [refresh]);
 
   const run = useCallback(
