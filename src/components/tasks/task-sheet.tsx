@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -9,7 +9,10 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Plus, X, Trash2, User2, Search, UserCheck, Ban, History, Repeat, MessageSquare, Paperclip, Send, FileText, Download, Loader2, Clock, CheckCircle2 } from "lucide-react";
+import { Plus, X, Trash2, User2, Search, UserCheck, Ban, History, Repeat, MessageSquare, Paperclip, Send, FileText, Download, Loader2, Clock, CheckCircle2, Briefcase } from "lucide-react";
+import Link from "next/link";
+import { useCan } from "@/hooks/use-can";
+import { NewJobDialog } from "@/components/jobs/new-job-dialog";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { useAuth } from "@/hooks/use-auth";
@@ -131,6 +134,29 @@ export function TaskSheet({ task, open, onOpenChange, onUpdate, onDelete }: Task
   const [searchResults, setSearchResults] = useState<any[]>([]);
   const [selectedContact, setSelectedContact] = useState<any | null>(null);
   const [dueTime, setDueTime] = useState("");
+  // "Make this a job" (pre-orders): the task's work shows in Jobs and the Workspace app.
+  const canCreateJobs = useCan("send-messages"); // Team Member and up
+  const [makeJobOpen, setMakeJobOpen] = useState(false);
+  const [madeJob, setMadeJob] = useState<{ taskId: string; id: string; service_name: string } | null>(null);
+  // Stable while the dialog is open (it resets its form when this changes).
+  const taskId = task?.id;
+  const taskTitle = task?.title;
+  const taskContactId = task?.contact_id;
+  const taskAssigneeId = task?.assignee_id;
+  const contactName: string | null = selectedContact?.name ?? null;
+  const contactPhone: string | null = selectedContact?.phone ?? null;
+  const jobFromTask = useMemo(
+    () =>
+      taskId
+        ? {
+            taskId,
+            title: taskTitle ?? "",
+            contact: taskContactId ? { id: taskContactId, name: contactName, phone: contactPhone } : null,
+            assigneeId: taskAssigneeId ?? null,
+          }
+        : null,
+    [taskId, taskTitle, taskContactId, taskAssigneeId, contactName, contactPhone],
+  );
 
   // Events history state
   const [events, setEvents] = useState<ActionItemEvent[]>([]);
@@ -776,6 +802,48 @@ export function TaskSheet({ task, open, onOpenChange, onUpdate, onDelete }: Task
               </span>
             </div>
           )}
+
+          {/* Job */}
+          {(() => {
+            const job = madeJob && madeJob.taskId === task.id ? madeJob : task.job ?? (task.job_id ? { id: task.job_id, service_name: null } : null);
+            if (job) {
+              return (
+                <div className="flex flex-col gap-1.5">
+                  <Label className="px-1">Job</Label>
+                  <Link
+                    href={`/jobs?job=${job.id}`}
+                    className="flex items-center gap-1.5 rounded-md border bg-muted/40 p-2 text-sm font-medium hover:bg-muted"
+                  >
+                    <Briefcase className="h-4 w-4 shrink-0 text-primary" />
+                    <span className="truncate">{job.service_name || "Open the job"}</span>
+                  </Link>
+                </div>
+              );
+            }
+            if (!canCreateJobs || task.status === "completed" || task.status === "cancelled") return null;
+            return (
+              <div className="flex flex-col gap-1.5">
+                <Label className="px-1">Job</Label>
+                <Button type="button" variant="outline" size="sm" className="justify-start" onClick={() => setMakeJobOpen(true)}>
+                  <Briefcase className="h-4 w-4" /> Make this a job
+                </Button>
+                <span className="px-1 text-xs text-muted-foreground">
+                  For client work not in Jobs yet (office order, or work started before payment).
+                </span>
+                <NewJobDialog
+                  open={makeJobOpen}
+                  onOpenChange={setMakeJobOpen}
+                  members={members.map((m) => ({ user_id: m.user_id, full_name: m.full_name ?? "", email: m.email ?? null }))}
+                  fromTask={jobFromTask}
+                  onCreated={(created) => {
+                    const job = { id: created.id, service_name: created.service_name };
+                    setMadeJob({ taskId: task.id, ...job });
+                    onUpdate({ ...task, job_id: created.id, job });
+                  }}
+                />
+              </div>
+            );
+          })()}
 
           {/* Linked Contact */}
           <div className="flex flex-col gap-1.5">

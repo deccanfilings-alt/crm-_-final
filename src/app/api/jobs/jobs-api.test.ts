@@ -84,6 +84,7 @@ vi.mock("@/lib/auth/account", async () => {
 
 vi.mock("@/lib/flows/admin-client", () => ({
   supabaseAdmin: () => ({
+    from: (t: string) => builder(t),
     storage: {
       from: () => ({
         remove: async (paths: string[]) => {
@@ -281,6 +282,15 @@ describe("PATCH /api/jobs/:id", () => {
     expect(state.calls.some((c) => c.table === "job_events")).toBe(false);
   });
 
+  it("marks a job paid or not paid", async () => {
+    const res = await patch({ paid: true });
+    expect(res.status).toBe(200);
+    expect(state.calls.find((c) => c.table === "jobs" && c.op === "update")!.payload).toEqual({ payment_status: "paid" });
+    await patch({ paid: false });
+    expect(state.calls.filter((c) => c.table === "jobs" && c.op === "update").at(-1)!.payload).toEqual({ payment_status: "unpaid" });
+    expect((await patch({ paid: "yes" })).status).toBe(400);
+  });
+
   it("rejects bad input and empty changes", async () => {
     expect((await patch({ due_date: "02/12/2026" })).status).toBe(400);
     expect((await patch({ stage: "nope" })).status).toBe(400);
@@ -403,6 +413,89 @@ describe("GET / POST /api/jobs", () => {
     expect(made.status).toBe(201);
     expect((await made.json()).job.website_order_id).toMatch(/^OFF-\d{6}-[A-Z2-9]{4}$/);
     expect((await createJob(new Request("http://x", { method: "POST", body: JSON.stringify({ service_name: "GST", offline: true, offline_ref: "<x>" }) }))).status).toBe(400);
+  });
+
+  it("pre-orders: creates a job marked not paid", async () => {
+    state.respond = (c) =>
+      c.table === "jobs" && c.op === "insert"
+        ? { data: { id: JOB_ID, stage: "new", ...(c.payload as object) }, error: null }
+        : { data: null, error: null };
+    const res = await createJob(
+      new Request("http://x", { method: "POST", body: JSON.stringify({ service_name: "GST", offline: true, paid: false }) }),
+    );
+    expect(res.status).toBe(201);
+    const ins = state.calls.find((c) => c.table === "jobs" && c.op === "insert")!;
+    expect(ins.payload).toMatchObject({ payment_status: "unpaid" });
+
+    // Paid (the default) doesn't send the column, so it works before migration 101.
+    state.calls = [];
+    await createJob(new Request("http://x", { method: "POST", body: JSON.stringify({ service_name: "GST", offline: true }) }));
+    expect(state.calls.find((c) => c.table === "jobs" && c.op === "insert")!.payload).not.toHaveProperty("payment_status");
+
+    // Before migration 101, a not-paid job is refused rather than saved as paid.
+    state.respond = (c) =>
+      c.table === "jobs" && c.op === "insert"
+        ? { data: null, error: { code: "PGRST204", message: "no payment_status column" } }
+        : { data: null, error: null };
+    const early = await createJob(
+      new Request("http://x", { method: "POST", body: JSON.stringify({ service_name: "GST", offline: true, paid: false }) }),
+    );
+    expect(early.status).toBe(503);
+    expect((await early.json()).error).toContain("101");
+  });
+
+  it("makes a task a job: uses the task's client and assignee, then links the task", async () => {
+    const TASK = "33333333-3333-4333-8333-333333333333";
+    const CLIENT = "44444444-4444-4444-8444-444444444444";
+    state.respond = (c) => {
+      if (c.table === "action_items" && c.op === "select") {
+        return { data: { id: TASK, job_id: null, contact_id: CLIENT, assignee_id: MEMBER }, error: null };
+      }
+      if (c.table === "contacts") return { data: { id: CLIENT }, error: null };
+      if (c.table === "jobs" && c.op === "insert") return { data: { id: JOB_ID, stage: "new", ...(c.payload as object) }, error: null };
+      return { data: null, error: null };
+    };
+    const res = await createJob(
+      new Request("http://x", { method: "POST", body: JSON.stringify({ service_name: "GST", offline: true, task_id: TASK }) }),
+    );
+    expect(res.status).toBe(201);
+    expect(state.calls.find((c) => c.table === "jobs" && c.op === "insert")!.payload).toMatchObject({
+      contact_id: CLIENT,
+      assignee_id: MEMBER,
+    });
+    const link = state.calls.find((c) => c.table === "action_items" && c.op === "update")!;
+    expect(link.payload).toEqual({ job_id: JOB_ID });
+    expect(link.filters).toEqual(expect.arrayContaining([["eq", "id", TASK], ["is", "job_id", null]]));
+
+    // A task already in a job is refused.
+    state.respond = (c) =>
+      c.table === "action_items" ? { data: { id: TASK, job_id: JOB_ID }, error: null } : { data: null, error: null };
+    const again = await createJob(
+      new Request("http://x", { method: "POST", body: JSON.stringify({ service_name: "GST", offline: true, task_id: TASK }) }),
+    );
+    expect(again.status).toBe(409);
+  });
+
+  it("filters the list by payment and attaches linked invoices", async () => {
+    state.role = "viewer";
+    state.respond = (c) => {
+      if (c.table === "invoices") {
+        return { data: [{ id: "inv-1", invoice_number: "INV-1", status: "paid", total_amount: 10, paid_amount: 10 }], error: null };
+      }
+      return {
+        data: [
+          jobRow({ id: "a" }),
+          jobRow({ id: "b", payment_status: "unpaid" }),
+          jobRow({ id: "c", payment_status: "unpaid", invoice_id: "inv-1" }),
+        ],
+        error: null,
+      };
+    };
+    const owed = await (await listJobs(new Request("http://x/api/jobs?payment=owed"))).json();
+    expect(owed.jobs.map((j: { id: string }) => j.id)).toEqual(["b"]);
+    const all = await (await listJobs(new Request("http://x/api/jobs"))).json();
+    expect(all.jobs.find((j: { id: string }) => j.id === "c").invoice.status).toBe("paid");
+    expect((await listJobs(new Request("http://x/api/jobs?payment=bogus"))).status).toBe(400);
   });
 
   it("rejects bad new-job input", async () => {

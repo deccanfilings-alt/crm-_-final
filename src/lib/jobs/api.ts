@@ -2,6 +2,7 @@
 import { NextResponse } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isOfflineOrder } from "./offline";
+import type { LinkedInvoice } from "./payment";
 
 type PgError = { code?: string; message?: string } | null | undefined;
 
@@ -79,4 +80,34 @@ export async function recordJobEvents(
     })),
   );
   return error;
+}
+
+/** Postgres / PostgREST "column or table doesn't exist" (a migration not run yet). */
+export function isMissingColumn(err: PgError): boolean {
+  return isSchemaMissing(err);
+}
+
+/**
+ * Add `invoice` (id, number, status, totals) to each job that has an
+ * invoice_id (migration 101). Jobs without one, or before the migration,
+ * get invoice: null. A failed lookup leaves them null; never throws.
+ */
+export async function attachInvoices<T extends { invoice_id?: string | null }>(
+  supabase: SupabaseClient,
+  jobs: T[],
+): Promise<(T & { invoice: LinkedInvoice | null })[]> {
+  const ids = [...new Set(jobs.map((j) => j.invoice_id).filter((v): v is string => !!v))];
+  const byId = new Map<string, LinkedInvoice>();
+  for (let i = 0; i < ids.length; i += 200) {
+    const { data, error } = await supabase
+      .from("invoices")
+      .select("id, invoice_number, status, total_amount, paid_amount")
+      .in("id", ids.slice(i, i + 200));
+    if (error) {
+      console.warn("[jobs] linked invoices not loaded:", error.message);
+      break;
+    }
+    for (const row of (data ?? []) as LinkedInvoice[]) byId.set(row.id, row);
+  }
+  return jobs.map((j) => ({ ...j, invoice: (j.invoice_id && byId.get(j.invoice_id)) || null }));
 }

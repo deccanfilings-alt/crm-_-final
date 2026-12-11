@@ -34,7 +34,8 @@ import { clientLabel, orderLabel, type Job, type JobEvent, type TeamMember } fro
 import { JobWorkspacePanel } from "@/components/workspace/job-workspace-panel";
 import { DueReasonFields, dueReasonProblem, type DueReasonValue } from "@/components/due-reason-fields";
 import { describeDueReason, needsDueReason } from "@/lib/due-change";
-import { SyncBadge } from "./job-card";
+import { PaymentBadge, SyncBadge } from "./job-card";
+import { jobPayment } from "@/lib/jobs/payment";
 import { JobDriveButtons } from "@/components/google/job-drive-buttons";
 
 const SELECT_CLASS =
@@ -77,6 +78,8 @@ function describeEvent(e: JobEvent, members: TeamMember[]): string {
     }
     case "notes_updated":
       return "Updated the notes";
+    case "payment_changed":
+      return e.details?.paid ? "Marked paid" : "Marked not paid yet";
     case "acknowledgement_uploaded":
       return `Uploaded the acknowledgement${e.details?.ack_number ? ` (${String(e.details.ack_number)})` : ""}`;
     default:
@@ -299,6 +302,44 @@ export function JobDrawer({ jobId, open, onOpenChange, members, canEdit, onChang
                 )}
               </div>
             )}
+
+            {/* Payment (pre-orders, migration 101; hidden until it's run) */}
+            {"payment_status" in job && (() => {
+              const pay = jobPayment(job);
+              return (
+                <div className="mx-4 flex items-center justify-between gap-3 rounded-md border border-border px-3 py-2 text-xs">
+                  <div className="min-w-0 space-y-0.5">
+                    <PaymentBadge payment={pay} showPaid />
+                    <p className="text-muted-foreground">
+                      {pay.hint}
+                      {job.invoice && (
+                        <>
+                          {" · "}
+                          <Link href={`/billing/invoices/${job.invoice.id}/edit`} className="underline underline-offset-2">
+                            Open invoice
+                          </Link>
+                        </>
+                      )}
+                    </p>
+                  </div>
+                  {canEdit && !job.invoice && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={disabled}
+                      onClick={() =>
+                        void patch(
+                          { paid: pay.key === "not_paid" },
+                          pay.key === "not_paid" ? "Marked paid" : "Marked not paid yet",
+                        )
+                      }
+                    >
+                      {pay.key === "not_paid" ? "Mark paid" : "Not paid yet"}
+                    </Button>
+                  )}
+                </div>
+              );
+            })()}
 
             {/* Stage */}
             <section className="space-y-2 px-4" aria-labelledby="job-stage-heading">

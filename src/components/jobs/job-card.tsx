@@ -1,11 +1,31 @@
 "use client";
 
-import { CalendarDays, CloudAlert, CloudCheck, FileCheck2, RefreshCw, UserRound } from "lucide-react";
+import { CalendarDays, CloudAlert, CloudCheck, FileCheck2, IndianRupee, RefreshCw, UserRound } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import { isJobOverdue } from "@/lib/jobs/stages";
 import { jobSyncState, type SyncState } from "@/lib/jobs/sync-state";
 import { clientLabel, orderLabel, type Job } from "@/lib/jobs/types";
+import { jobPayment, type JobPayment } from "@/lib/jobs/payment";
+
+/** "Not paid / Invoiced / Part paid" (pre-orders). Paid jobs show nothing unless `showPaid`. */
+export function PaymentBadge({ payment, showPaid = false }: { payment: JobPayment; showPaid?: boolean }) {
+  if (!payment.owed && !showPaid) return null;
+  return (
+    <span
+      title={payment.hint}
+      className={cn(
+        "inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 font-medium",
+        payment.key === "not_paid" && "bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300",
+        (payment.key === "invoiced" || payment.key === "part_paid") && "bg-sky-100 text-sky-800 dark:bg-sky-500/15 dark:text-sky-300",
+        payment.key === "paid" && "bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300",
+      )}
+    >
+      <IndianRupee className="h-3 w-3" />
+      {payment.label}
+    </span>
+  );
+}
 
 /** "Synced ✓ / Syncing… / Sync failed" for website order items. */
 export function SyncBadge({ state }: { state: SyncState }) {
@@ -80,6 +100,7 @@ export function JobCard({
           </span>
         )}
         {sync && <SyncBadge state={sync} />}
+        <PaymentBadge payment={jobPayment(job)} />
       </div>
     </button>
   );

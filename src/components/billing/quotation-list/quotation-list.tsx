@@ -17,6 +17,7 @@ import { toast } from "sonner";
 import {
   ArrowRight,
   CheckCheck,
+  Briefcase,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -222,6 +223,21 @@ export function QuotationList() {
     void load();
   };
 
+  // Pre-orders: start the work before payment (one job per line).
+  const startWork = async (r: QuotationRow) => {
+    if (!window.confirm(`Start work on ${r.quote_number}? One job is made for each service, marked "Not paid" until it's paid.`)) return;
+    const res = await fetch(`/api/quotations/${r.id}/start-work`, { method: "POST" });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      toast.error(json.error ?? "Could not start the work");
+      return;
+    }
+    const n = Array.isArray(json.created) ? json.created.length : 0;
+    toast.success(`${n} job${n === 1 ? "" : "s"} started from ${r.quote_number}`, {
+      action: { label: "Open Jobs", onClick: () => router.push("/jobs") },
+    });
+  };
+
   const deleteQuote = async (r: QuotationRow) => {
     if (!window.confirm(`Delete ${r.quote_number}? It will be removed from the list.`)) return;
     const res = await fetch(`/api/billing/quotations/${r.id}`, { method: "DELETE" });
@@ -424,6 +440,14 @@ export function QuotationList() {
                           >
                             <Copy className="mr-2 h-3.5 w-3.5" /> Copy client link
                           </DropdownMenuItem>
+                          {r.status !== "cancelled" && (
+                            <>
+                              <DropdownMenuSeparator />
+                              <DropdownMenuItem onClick={() => startWork(r)}>
+                                <Briefcase className="mr-2 h-3.5 w-3.5" /> Start work (jobs)
+                              </DropdownMenuItem>
+                            </>
+                          )}
                           {editable && (
                             <>
                               <DropdownMenuSeparator />
