@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { format, subDays } from 'date-fns';
 import { supabaseAdmin } from '@/lib/flows/admin-client';
 import { todayIST } from '@/lib/dates';
+import { insertNotifications } from '@/lib/notifications/insert';
 
 function verifyCronAuth(request: Request): NextResponse | null {
   const cronSecret = process.env.CRON_SECRET;
@@ -100,7 +101,7 @@ async function handleTaskDigest(request: Request) {
           .map((t) => `• ${t.title}`)
           .join('\n');
 
-        await supabaseAdmin().from('notifications').insert({
+        await insertNotifications(supabaseAdmin(), {
           account_id,
           user_id: assigneeId,
           type: 'task_assigned',
@@ -191,7 +192,7 @@ async function handleTaskDigest(request: Request) {
         const body = bodyParts.join('. ') || 'All tasks on track.';
 
         for (const adm of accAdmins) {
-          await supabaseAdmin().from('notifications').insert({
+          await insertNotifications(supabaseAdmin(), {
             account_id: accountId,
             user_id: adm.user_id,
             type: 'task_assigned',
@@ -235,7 +236,7 @@ async function handleTaskDigest(request: Request) {
         const notifTitle = `Overdue 2+ days: ${task.title} (${assigneeName})`;
 
         for (const adm of targetAdmins) {
-          await supabaseAdmin().from('notifications').insert({
+          await insertNotifications(supabaseAdmin(), {
             account_id: task.account_id,
             user_id: adm.user_id,
             type: 'task_assigned',

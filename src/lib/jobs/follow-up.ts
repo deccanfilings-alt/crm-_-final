@@ -13,6 +13,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { logTaskEvents } from "@/lib/tasks/events";
+import { insertNotifications } from "@/lib/notifications/insert";
 
 const OPEN_TASK = ["todo", "in_progress", "review"];
 
@@ -99,7 +100,7 @@ export async function notifyJobsAssigned(
     }));
   if (rows.length === 0) return null;
   try {
-    const { error } = await admin.from("notifications").insert(rows);
+    const { error } = await insertNotifications(admin, rows);
     if (error) console.error("[jobs] could not send the assignment notice:", error.message);
     return error?.message ?? null;
   } catch (e) {

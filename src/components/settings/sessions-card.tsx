@@ -6,6 +6,7 @@ import { Loader2, LogOut } from 'lucide-react';
 
 import { createClient } from '@/lib/supabase/client';
 import { Button } from '@/components/ui/button';
+import { dropPushSubscription } from "@/lib/notifications/push-client";
 import {
   Card,
   CardContent,
@@ -33,6 +34,8 @@ export function SessionsCard() {
       // scope: 'global' revokes every refresh token for this user
       // across all devices; the next auth-state change on this tab
       // triggers the usual redirect.
+      // Stop alerts in every browser too, while the session still works.
+      await dropPushSubscription({ everywhere: true });
       const { error } = await supabase.auth.signOut({ scope: 'global' });
       if (error) {
         toast.error(`Sign-out failed: ${error.message}`);

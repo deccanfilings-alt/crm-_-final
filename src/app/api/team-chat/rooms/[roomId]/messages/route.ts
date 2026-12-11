@@ -3,6 +3,7 @@ import { createClient } from '@/lib/supabase/server'
 import { supabaseAdmin } from '@/lib/flows/admin-client'
 import { canViewRoom } from '@/lib/team-chat/room-access'
 import { buildNotificationRows } from '@/lib/team-chat/mentions'
+import { insertNotifications } from '@/lib/notifications/insert'
 
 export async function GET(
   request: Request,
@@ -375,7 +376,7 @@ export async function POST(
         }
 
         if (finalRows.length > 0) {
-          await supabaseAdmin().from('notifications').insert(finalRows)
+          await insertNotifications(supabaseAdmin(), finalRows)
         }
       }
     } catch (notifErr) {

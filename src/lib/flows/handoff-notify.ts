@@ -1,4 +1,5 @@
 import { supabaseAdmin } from './admin-client'
+import { insertNotifications } from '@/lib/notifications/insert'
 
 type AdminClient = ReturnType<typeof supabaseAdmin>
 
@@ -71,7 +72,7 @@ export async function notifyHandoff(
       },
     }))
 
-    const { error: insertErr } = await db.from('notifications').insert(rows)
+    const { error: insertErr } = await insertNotifications(db, rows)
     if (insertErr) {
       console.error('[notifyHandoff] Failed to insert notifications:', insertErr)
       return 0

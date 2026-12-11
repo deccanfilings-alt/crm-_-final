@@ -1,8 +1,9 @@
 # Staff alerts (notifications)
 
-Alerts land in the bell (top bar). While a CRM tab is open, a new alert also plays a chime, shows a
-pop-up in the CRM and, if the browser allows it, a desktop notification. Alerts don't arrive while
-the CRM is closed yet; that's step 2 (web push).
+Alerts land in the bell (top bar). While a CRM tab is open, a new alert also plays a chime and
+shows a pop-up in the CRM. Once a person allows notifications (bell → **Enable**, or Alert
+settings → **Turn on**), alerts also reach that browser as desktop / phone notifications, **even
+when the CRM is closed** (web push, below).
 
 ## Client WhatsApp messages (`client_message`)
 
@@ -33,6 +34,30 @@ Sound, Quiet hours (India time) and desktop pop-ups.
   migration 103 is run, everything is on.
 - API: `GET/PUT /api/notifications/preferences`. `PATCH /api/notifications` with
   `{ "conversation_id": "…" }` marks a chat's alerts read.
+
+## Alerts with the CRM closed (web push)
+
+- **Turning it on:** allowing notifications is all it takes. The CRM then registers its service
+  worker (`public/sw.js`) and saves the browser (`POST /api/push`, table `push_subscriptions`,
+  migration 104). It's per browser: each computer or phone is turned on separately.
+- **Every alert is pushed**: all alerts go through `insertNotifications()`
+  (`src/lib/notifications/insert.ts`), which saves the alert and then pushes it
+  (`src/lib/notifications/push.ts`). Client-message alerts push each update, with one notice per
+  chat on the device (the newest replaces the last). **New code that alerts staff must use
+  `insertNotifications()`**, not a plain insert, or it won't be pushed.
+- **No doubles:** if a CRM tab is in front, the device notice is skipped (the tab already showed
+  it). With push on, the tab no longer shows its own desktop notice; the service worker does.
+- **Settings apply**: team chat / tasks switched off and quiet hours stop the push too; Sound off
+  makes it silent.
+- **Clicking** the notice opens or focuses the CRM on the right page (only CRM pages).
+- **Signing out** turns push off for that browser. **Sign out of all devices** (Settings →
+  Sessions) turns it off everywhere. Someone else signing in on the same browser takes it over.
+- Browsers that unsubscribe or expire are forgotten automatically.
+- **Phones:** Android Chrome works in the browser. iPhone (iOS 16.4+) only after **Share → Add to
+  Home Screen** and opening the CRM from that icon (`src/app/manifest.ts`).
+- **Set-up (server):** `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` and optionally `VAPID_SUBJECT` in
+  the environment (see `.env.local.example`). Without them, or before migration 104, nothing is
+  pushed and everything else works as before.
 
 ## Other alert types
 

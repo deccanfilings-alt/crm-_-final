@@ -2,6 +2,7 @@ import type { McpTool } from '../registry';
 import { McpUserError } from '../format';
 import { todayIST } from '@/lib/dates';
 import { decideCompletion } from '@/lib/tasks/completion';
+import { insertNotifications } from '@/lib/notifications/insert';
 
 export const taskTools: McpTool[] = [
   {
@@ -106,7 +107,7 @@ export const taskTools: McpTool[] = [
         if (error) throw error;
 
         if (decision === 'review' && existing.agent_id && existing.agent_id !== ctx.userId) {
-          const { error: nErr } = await ctx.db.from('notifications').insert({
+          const { error: nErr } = await insertNotifications(ctx.db, {
             user_id: existing.agent_id,
             account_id: ctx.accountId,
             type: 'task_review_needed',

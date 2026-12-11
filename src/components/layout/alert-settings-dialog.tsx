@@ -67,6 +67,7 @@ function SettingsForm({ onClose }: { onClose: () => void }) {
     savePreferences,
     desktopPermission,
     requestDesktopPermission,
+    pushActive,
   } = useGlobalNotifications();
   const [draft, setDraft] = useState<AlertPreferences>(preferences);
   const [quietOn, setQuietOn] = useState(!!preferences.quiet_from);
@@ -181,12 +182,14 @@ function SettingsForm({ onClose }: { onClose: () => void }) {
             <span className="block text-sm font-medium">Desktop pop-ups</span>
             <span className="text-muted-foreground block text-xs">
               {desktopPermission === 'granted'
-                ? 'On for this browser'
+                ? pushActive
+                  ? 'On in this browser, even when the CRM is closed'
+                  : 'On in this browser while a CRM tab is open'
                 : desktopPermission === 'denied'
                   ? 'Blocked. Allow notifications for this site in your browser settings.'
                   : desktopPermission === 'unsupported'
                     ? "This browser can't show them"
-                    : 'Show alerts outside the CRM tab'}
+                    : 'Get alerts even when the CRM is closed'}
             </span>
           </span>
           {desktopPermission === 'default' && (

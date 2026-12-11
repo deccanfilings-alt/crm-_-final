@@ -24,6 +24,7 @@ import OpenAI from 'openai'
 import { format, addDays } from 'date-fns'
 import { todayIST } from '@/lib/dates'
 import { DEFAULT_CURRENCY } from '@/lib/currency'
+import { insertNotifications } from '@/lib/notifications/insert'
 
 // ------------------------------------------------------------
 // Public API
@@ -775,7 +776,7 @@ async function runStep(step: AutomationStep, args: ExecuteArgs): Promise<string>
       if (insertErr) throw insertErr
 
       if (finalAssigneeId && insertedTask?.id) {
-        await db.from('notifications').insert({
+        await insertNotifications(db, {
           account_id: args.automation.account_id,
           user_id: finalAssigneeId,
           type: 'task_assigned',

@@ -5,6 +5,7 @@ import { claimClientIfUnhandled, getHandledBy } from "@/lib/contacts/handled-by"
 import { supabaseAdmin } from "@/lib/flows/admin-client";
 
 import { openTaskFilters } from '@/lib/tasks/open-filters';
+import { insertNotifications } from '@/lib/notifications/insert';
 
 export async function GET(req: Request) {
   const supabase = await createClient();
@@ -182,7 +183,7 @@ export async function POST(req: Request) {
 
     if (finalAssigneeId !== user.id) {
       try {
-        await supabase.from('notifications').insert({
+        await insertNotifications(supabase, {
           account_id: profile.account_id,
           user_id: finalAssigneeId,
           type: 'task_assigned',

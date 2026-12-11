@@ -11,6 +11,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { getPreferences, wantsClientAlert } from "./preferences";
+import { sendPush, type PushMessage } from "./push";
 
 export type ClientAlertReason = "my_chat" | "my_client" | "unassigned";
 
@@ -98,6 +99,7 @@ export async function notifyClientMessage(
     const link = `/inbox?c=${msg.conversationId}`;
 
     let notified = 0;
+    const pushes: PushMessage[] = [];
     for (const userId of recipients) {
       // The chat's unread alert for this person, if there is one.
       const { data: open } = await db
@@ -130,8 +132,13 @@ export async function notifyClientMessage(
             metadata,
           });
       if (error) console.error("[alerts] client message alert not saved:", error.message);
-      else notified++;
+      else {
+        notified++;
+        // One notice per chat on the device too: the newest replaces the last.
+        pushes.push({ userId, type: "client_message", title, body, link, tag: `chat-${msg.conversationId}` });
+      }
     }
+    await sendPush(db, pushes);
     return { notified, reason };
   } catch (e) {
     console.error("[alerts] client message alerts failed:", e instanceof Error ? e.message : e);
