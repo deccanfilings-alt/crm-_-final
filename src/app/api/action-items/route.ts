@@ -34,7 +34,7 @@ export async function GET(req: Request) {
   const open = searchParams.get('open') === 'true';
   // My tasks -> Today, "Done today": tasks I finished on this India day.
   const doneOn = searchParams.get('done_on');
-  if (doneOn !== null && !/^d{4}-d{2}-d{2}$/.test(doneOn)) {
+  if (doneOn !== null && !/^\d{4}-\d{2}-\d{2}$/.test(doneOn)) {
     return NextResponse.json({ error: "Invalid date" }, { status: 400 });
   }
   const withClient = open || doneOn !== null;

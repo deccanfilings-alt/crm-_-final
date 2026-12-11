@@ -122,6 +122,23 @@ Team Leaders and owners: **Tasks → Team → Audit** (`src/components/tasks/tea
 - Other ways of finishing a task (board drag, status in the task details) don't ask; enter the time in the details.
 - Before 100 is applied, Done still works: the API saves the rest and skips the time.
 
+### Team → Team today (12 Dec 2026)
+
+Replaces **Team → Daily Tasks**, which only showed tasks dated that exact day, so missed tasks disappeared the next
+morning. Screen `src/components/tasks/team-day-view.tsx`, logic `src/lib/tasks/team-day.ts`, list
+`GET /api/action-items/team-day?date=YYYY-MM-DD` (Team Leaders and owners; viewers hidden; the owner and their tasks
+are hidden from Team Leaders). No migration.
+
+- For the chosen day: **Late** (open, dated earlier), **Still to do** (open, dated that day), **Done** (completed that
+  IST day; a task with no completion time counts on its own date), **Waiting for your review**.
+- **Needs attention** at the top: late tasks, tasks in review, and urgent/high tasks not started; most late first.
+- **By person**: one row each with late / to do / done and a progress bar; open it to see the tasks. People with
+  late work come first. "Nothing planned" and (today only) "No task done yet today" list who to check on.
+- Search, person, status and priority filters; day arrows and "Back to today".
+- Row menu: open, **Move date…** (asks for the reason, same as My tasks), **Reassign**.
+- Fixed at the same time: `GET /api/action-items?done_on=` rejected every date (broken regex), so **My tasks → Done
+  today** was always empty.
+
 ## My work (8 Dec 2026)
 
 **Work → My work** (`/my-work`): one page per person with what needs them now. Everyone sees only their own.

@@ -169,7 +169,8 @@ function Section({
 }
 
 // ── Move date dialog ────────────────────────────────────────────────────────
-function MoveDialog({ task, today, onClose, onMoved }: { task: ActionItem | null; today: string; onClose: () => void; onMoved: (t: ActionItem) => void }) {
+/** Move a task to another day, with the reason (also used by Team today). */
+export function MoveDialog({ task, today, onClose, onMoved }: { task: ActionItem | null; today: string; onClose: () => void; onMoved: (t: ActionItem) => void }) {
   const [date, setDate] = useState("");
   const [reason, setReason] = useState<DueReasonValue>({ reason: "", note: "" });
   const [saving, setSaving] = useState(false);
