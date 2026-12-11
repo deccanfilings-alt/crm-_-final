@@ -3,7 +3,8 @@
 //   open  every open task in the account (any date), oldest due first
 //   done  tasks finished between from and to (India days), newest first
 // `audited: false` means migration 099 isn't applied yet: rows come back
-// without the Audited tick and the screen says so.
+// without the Audited tick and the screen says so. Time spent (100) is
+// included when the column exists.
 import { NextResponse } from "next/server";
 
 import { requireRole, toErrorResponse } from "@/lib/auth/account";
@@ -17,11 +18,10 @@ const BASE = `id, title, description, status, priority, target_date, due_at, com
   contact:contacts(id, name), job:jobs(id, service_name),
   assignee:profiles!action_items_assignee_id_fkey(full_name)`;
 const AUDIT = `, audited_at, audited_by, auditor:profiles!action_items_audited_by_fkey(full_name)`;
+const TIME = `, time_spent_minutes`;
 
-function missingAuditColumns(err: { code?: string; message?: string } | null): boolean {
-  if (!err) return false;
-  return err.code === "42703" || err.code === "PGRST200" || /audited/i.test(err.message ?? "");
-}
+type DbError = { code?: string; message?: string } | null;
+const missing = (err: DbError, col: RegExp) => !!err && (err.code === "42703" || err.code === "PGRST200" || col.test(err.message ?? ""));
 
 export async function GET(request: Request) {
   try {
@@ -58,9 +58,13 @@ export async function GET(request: Request) {
           .limit(MAX_ROWS),
       ]);
 
+    // Newest first: with 099 + 100, then without time (100), then without the tick (099).
     let audited = true;
-    let [open, done] = await load(BASE + AUDIT);
-    if (missingAuditColumns(open.error) || missingAuditColumns(done.error)) {
+    let [open, done] = await load(BASE + AUDIT + TIME);
+    if (missing(open.error, /time_spent/i) || missing(done.error, /time_spent/i)) {
+      [open, done] = await load(BASE + AUDIT);
+    }
+    if (missing(open.error, /audited/i) || missing(done.error, /audited/i)) {
       audited = false;
       [open, done] = await load(BASE);
     }

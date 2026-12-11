@@ -68,4 +68,6 @@ export interface ActionItem {
   audited_at?: string | null;
   audited_by?: string | null;
   auditor?: { full_name: string | null } | null;
+  /** Minutes spent, entered when marking done (migration 100). */
+  time_spent_minutes?: number | null;
 }

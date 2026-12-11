@@ -3,6 +3,7 @@ import { supabaseAdmin } from "@/lib/flows/admin-client";
 import { claimClientIfUnhandled } from "@/lib/contacts/handled-by";
 import { needsDueReason, parseDueChange, type DueChange } from "@/lib/due-change";
 import { logTaskEvents } from "@/lib/tasks/events";
+import { parseTimeSpent } from "@/lib/tasks/time-spent";
 import { NextResponse } from "next/server";
 
 const ALLOWED_UPDATE_FIELDS = new Set([
@@ -21,6 +22,7 @@ const ALLOWED_UPDATE_FIELDS = new Set([
   'cancel_reason',
   'requires_review',
   'review_feedback',
+  'time_spent_minutes',
 ]);
 
 const ASSIGNEE_ALLOWED_FIELDS = new Set([
@@ -29,6 +31,7 @@ const ASSIGNEE_ALLOWED_FIELDS = new Set([
   'subtasks',
   'estimated_hours',
   'review_feedback',
+  'time_spent_minutes',
 ]);
 
 const FORBIDDEN_FIELDS = new Set([
@@ -176,6 +179,13 @@ export async function PATCH(
       updates.audited_at = auditedRaw ? new Date().toISOString() : null;
     }
 
+    // Time spent in minutes (migration 100): whole number 0..6000, or null to clear.
+    if ('time_spent_minutes' in updates) {
+      const t = parseTimeSpent(updates.time_spent_minutes);
+      if (!t.ok) return NextResponse.json({ error: t.error }, { status: 400 });
+      updates.time_spent_minutes = t.value;
+    }
+
     if (Object.keys(updates).length === 0) {
       return NextResponse.json(
         { error: "No valid fields provided for update" },
@@ -321,12 +331,26 @@ export async function PATCH(
     // Reassigning: if assignee changes, notify the new assignee
     const isReassigned = updates.assignee_id && updates.assignee_id !== existing.assignee_id;
 
-    const { data, error } = await supabase
+    let { data, error } = await supabase
       .from('action_items')
       .update(updates)
       .eq('id', id)
       .select()
       .single();
+
+    // Before migration 100 is applied: save the rest, skip the time.
+    if (error && 'time_spent_minutes' in updates && /time_spent_minutes/.test(error.message ?? '')) {
+      delete updates.time_spent_minutes;
+      if (Object.keys(updates).length === 0) {
+        return NextResponse.json({ error: "Time spent can't be saved yet" }, { status: 409 });
+      }
+      ({ data, error } = await supabase
+        .from('action_items')
+        .update(updates)
+        .eq('id', id)
+        .select()
+        .single());
+    }
 
     if (error) throw error;
 

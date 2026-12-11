@@ -21,6 +21,8 @@ import { formatDateOnlyIST, todayIST } from "@/lib/dates";
 import { daysBetween, groupMyDay, lateLabel, matchesSearch, movedDueAt } from "@/lib/tasks/my-day";
 import type { ActionItem } from "@/components/tasks/types";
 import { PRIORITIES, patchTask, priorityMeta } from "@/components/tasks/task-quick";
+import { TimeSpentDialog } from "@/components/tasks/time-spent-dialog";
+import { formatMinutes, sumTimeSpent } from "@/lib/tasks/time-spent";
 
 const STATUS_BADGE: Record<string, string> = {
   in_progress: "In progress",
@@ -240,6 +242,8 @@ export function MyDayView({ reloadKey, onOpenTask }: { reloadKey: number; onOpen
   const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState("");
   const [moving, setMoving] = useState<ActionItem | null>(null);
+  const [finishing, setFinishing] = useState<ActionItem | null>(null);
+  const [savingDone, setSavingDone] = useState(false);
 
   const load = useCallback(async () => {
     const day = todayIST();
@@ -266,6 +270,7 @@ export function MyDayView({ reloadKey, onOpenTask }: { reloadKey: number; onOpen
 
   const groups = useMemo(() => groupMyDay(openTasks, today, query), [openTasks, today, query]);
   const done = useMemo(() => doneToday.filter((t) => matchesSearch(t, query)), [doneToday, query]);
+  const doneTime = useMemo(() => sumTimeSpent(done), [done]);
 
   const replace = (updated: ActionItem) => {
     // Keep the client/job names the PATCH response doesn't include.
@@ -282,19 +287,23 @@ export function MyDayView({ reloadKey, onOpenTask }: { reloadKey: number; onOpen
     }
   };
 
-  const markDone = async (task: ActionItem) => {
+  const markDone = async (task: ActionItem, minutes: number | null) => {
+    setSavingDone(true);
     try {
-      const updated = await patchTask(task.id, { status: "completed" });
+      const updated = await patchTask(task.id, { status: "completed", ...(minutes !== null ? { time_spent_minutes: minutes } : {}) });
+      setFinishing(null);
       if (updated.status === "review") {
         replace(updated);
         toast.success("Sent for review");
       } else {
         setOpenTasks((prev) => prev.filter((t) => t.id !== task.id));
         setDoneToday((prev) => [{ ...task, ...updated, contact: task.contact, job: task.job }, ...prev]);
-        toast.success("Done");
+        toast.success(minutes !== null ? `Done (${formatMinutes(minutes)})` : "Done");
       }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Couldn't mark it done");
+    } finally {
+      setSavingDone(false);
     }
   };
 
@@ -311,7 +320,7 @@ export function MyDayView({ reloadKey, onOpenTask }: { reloadKey: number; onOpen
           canApprove={canApprove(t)}
           onOpen={() => onOpenTask(t)}
           onPriority={(p) => void setPriority(t, p)}
-          onDone={() => void markDone(t)}
+          onDone={() => setFinishing(t)}
           onMove={() => setMoving(t)}
         />
       ))}
@@ -356,7 +365,7 @@ export function MyDayView({ reloadKey, onOpenTask }: { reloadKey: number; onOpen
             {groups.upcoming.length ? rows(groups.upcoming, "upcoming") : <p className="text-sm text-muted-foreground">Nothing scheduled ahead.</p>}
           </Section>
 
-          <Section title="Done today" count={done.length} collapsible defaultOpen={false}>
+          <Section title="Done today" count={done.length} collapsible defaultOpen={false} hint={doneTime.withTime ? `${formatMinutes(doneTime.minutes)} logged` : undefined}>
             {done.length ? (
               <div className="space-y-1.5">
                 {done.map((t) => (
@@ -371,7 +380,10 @@ export function MyDayView({ reloadKey, onOpenTask }: { reloadKey: number; onOpen
                       <span className="block truncate text-sm text-muted-foreground line-through">{t.title}</span>
                       {t.contact?.name && <span className="block truncate text-xs text-muted-foreground">{t.contact.name}</span>}
                     </span>
-                    {t.completed_at && <span className="shrink-0 text-xs text-muted-foreground">{timeIST(t.completed_at)}</span>}
+                    <span className="shrink-0 text-right text-xs text-muted-foreground">
+                      {typeof t.time_spent_minutes === "number" && <span className="block font-medium text-foreground">{formatMinutes(t.time_spent_minutes)}</span>}
+                      {t.completed_at && <span className="block">{timeIST(t.completed_at)}</span>}
+                    </span>
                   </button>
                 ))}
               </div>
@@ -383,6 +395,14 @@ export function MyDayView({ reloadKey, onOpenTask }: { reloadKey: number; onOpen
       )}
 
       <MoveDialog task={moving} today={today} onClose={() => setMoving(null)} onMoved={replace} />
+      <TimeSpentDialog
+        key={finishing?.id ?? "none"}
+        title={finishing?.title ?? ""}
+        open={finishing !== null}
+        saving={savingDone}
+        onClose={() => setFinishing(null)}
+        onSave={(m) => finishing && void markDone(finishing, m)}
+      />
     </div>
   );
 }

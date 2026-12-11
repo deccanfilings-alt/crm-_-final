@@ -400,3 +400,54 @@ describe('PATCH /api/action-items/[id] - Audited tick (migration 099)', () => {
     expect(mockUpdate).not.toHaveBeenCalled();
   });
 });
+
+describe('PATCH /api/action-items/[id] - time spent (migration 100)', () => {
+  const patch = (body: unknown) =>
+    PATCH(
+      new Request('http://localhost/api/action-items/task-123', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      }),
+      { params: Promise.resolve({ id: 'task-123' }) },
+    );
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockUser.id = 'user-assignee-1';
+    mockProfile.account_role = 'agent';
+    mockExistingTask.agent_id = 'user-creator-9';
+    mockExistingTask.assignee_id = 'user-assignee-1';
+    mockExistingTask.status = 'todo';
+    (mockExistingTask as Record<string, unknown>).requires_review = false;
+    mockSingle.mockResolvedValue({ data: { id: 'task-123' }, error: null });
+  });
+
+  it('the person doing the task saves the time when marking it done', async () => {
+    const res = await patch({ status: 'completed', time_spent_minutes: 45 });
+    expect(res.status).toBe(200);
+    expect(mockUpdate).toHaveBeenCalledWith(expect.objectContaining({ status: 'completed', time_spent_minutes: 45 }));
+  });
+
+  it('refuses parts of a minute, negatives, text and more than 100 hours', async () => {
+    for (const bad of [1.5, -5, '30', 6001]) {
+      expect((await patch({ time_spent_minutes: bad })).status).toBe(400);
+    }
+    expect(mockUpdate).not.toHaveBeenCalled();
+  });
+
+  it('can be cleared', async () => {
+    expect((await patch({ time_spent_minutes: null })).status).toBe(200);
+    expect(mockUpdate).toHaveBeenCalledWith({ time_spent_minutes: null });
+  });
+
+  it('before the database has the column, marks done anyway without the time', async () => {
+    mockSingle
+      .mockResolvedValueOnce({ data: null, error: { message: "Could not find the 'time_spent_minutes' column of 'action_items'" } })
+      .mockResolvedValueOnce({ data: { id: 'task-123', status: 'completed' }, error: null });
+    const res = await patch({ status: 'completed', time_spent_minutes: 30 });
+    expect(res.status).toBe(200);
+    expect(mockUpdate).toHaveBeenCalledTimes(2);
+    expect(mockUpdate).toHaveBeenLastCalledWith(expect.not.objectContaining({ time_spent_minutes: 30 }));
+  });
+});

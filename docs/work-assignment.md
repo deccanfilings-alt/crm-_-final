@@ -109,6 +109,19 @@ Team Leaders and owners: **Tasks → Team → Audit** (`src/components/tasks/tea
   clearing are logged in the task's history (`audited`, `audit_cleared`).
 - Before 099 is applied the screen works without the tick and says so.
 
+### Time spent (11 Dec 2026, migration 100)
+
+`action_items.time_spent_minutes` (whole minutes, 0–6000, empty = not entered).
+
+- **My tasks → Today → ✓ Done** asks "How long did it take?": one click on 5 min / 15 min / 30 min / 1 h / 2 h / 3 h,
+  or hours + minutes, or "Mark done without a time". Done today shows each time and the day's total.
+- **Task details**: a *Time spent (min)* field; the person doing the task can change it (no extra rule). It's only
+  sent when changed.
+- **Team → Audit**: each done task shows its time (or "no time"); each person's card shows time logged for tasks done
+  in the range and how many had no time. Open tasks don't count.
+- Other ways of finishing a task (board drag, status in the task details) don't ask; enter the time in the details.
+- Before 100 is applied, Done still works: the API saves the rest and skips the time.
+
 ## My work (8 Dec 2026)
 
 **Work → My work** (`/my-work`): one page per person with what needs them now. Everyone sees only their own.

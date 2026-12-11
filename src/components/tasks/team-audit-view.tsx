@@ -18,6 +18,7 @@ import { timeIST } from "@/components/tasks/my-day-view";
 import type { ActionItem } from "@/components/tasks/types";
 import { formatDateOnlyIST, todayIST } from "@/lib/dates";
 import { lateLabel } from "@/lib/tasks/my-day";
+import { formatMinutes } from "@/lib/tasks/time-spent";
 import { auditRange, filterAuditRows, finishedLate, groupByClient, summarizeTeam, type RangePreset } from "@/lib/tasks/audit";
 
 const SELECT_CLASS = "h-9 rounded-md border border-border bg-muted px-2.5 text-sm text-foreground outline-none focus:border-primary";
@@ -235,6 +236,12 @@ export function TeamAuditView({ onOpenTask, reloadKey }: { onOpenTask: (t: Actio
                 {p.done} done{p.doneLate ? <span className="text-destructive"> · {p.doneLate} late</span> : null}
                 {p.carried ? <span className="text-destructive"> · {p.carried} carried</span> : null} · {p.open} open
               </div>
+              {p.done > 0 && (
+                <div className="text-muted-foreground">
+                  {p.minutes ? `${formatMinutes(p.minutes)} logged` : "No time logged"}
+                  {p.minutes > 0 && p.noTime > 0 ? ` · ${p.noTime} without time` : ""}
+                </div>
+              )}
               {canAudit && <div className="text-muted-foreground">{p.unaudited} not audited</div>}
             </button>
           );
@@ -429,6 +436,9 @@ function AuditRow({
             <div className={late ? "font-semibold text-destructive" : "text-emerald-600 dark:text-emerald-400"}>{late ? "Done late" : "Done on time"}</div>
             <div className="text-muted-foreground">
               {task.completed_at ? `${formatDateOnlyIST(task.completed_at)}, ${timeIST(task.completed_at)}` : ""}
+            </div>
+            <div className={typeof task.time_spent_minutes === "number" ? "font-medium text-foreground" : "text-muted-foreground/70"}>
+              {typeof task.time_spent_minutes === "number" ? formatMinutes(task.time_spent_minutes) : "no time"}
             </div>
           </>
         ) : carried ? (
