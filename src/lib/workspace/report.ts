@@ -15,6 +15,33 @@ export interface ReportRow {
   idle_seconds: number;
   /** Count only; absent before migration 090. */
   clicks?: number | null;
+  /** Absent before migration 102. */
+  action_item_id?: string | null;
+  contact_id?: string | null;
+}
+
+export interface KeyTotal {
+  id: string;
+  active: number;
+  portal: number;
+}
+
+/** Active and portal seconds per task or per client (breaks left out), largest first. */
+export function totalsBy(rows: ReportRow[], key: "action_item_id" | "contact_id"): KeyTotal[] {
+  const map = new Map<string, Buckets>();
+  for (const r of rows) {
+    const id = r[key];
+    if (!id || r.category === "break") continue;
+    let b = map.get(id);
+    if (!b) {
+      b = empty();
+      map.set(id, b);
+    }
+    addRow(b, r);
+  }
+  return [...map.entries()]
+    .map(([id, b]) => ({ id, active: activeOf(b), portal: b.portal }))
+    .sort((a, b) => b.active - a.active);
 }
 
 export interface Buckets {

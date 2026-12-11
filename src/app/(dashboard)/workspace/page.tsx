@@ -72,6 +72,9 @@ interface Report {
   /** Absent from an older server build. */
   sites?: SiteRow[];
   jobs: JobRow[];
+  /** Migration 102; absent from an older server build. */
+  clients?: Array<{ id: string; active: number; portal: number; name: string | null }>;
+  tasks?: Array<{ id: string; active: number; portal: number; title: string | null; client: string | null }>;
   truncated: boolean;
 }
 
@@ -533,8 +536,67 @@ export default function WorkspacePage() {
           </table>
         </div>
       </section>
+
+      {/* Per client and per task (app 0.1.11 picks tasks and clients; job time counts for its client) */}
+      <div className="grid gap-4 lg:grid-cols-2">
+        <TimeTable
+          heading="By client"
+          empty="No time logged for a client in this range."
+          cols={["Client", "Active", "Portals"]}
+          rows={(report?.clients ?? []).map((c) => ({ key: c.id, cells: [c.name ?? "Deleted client", formatSeconds(c.active), formatSeconds(c.portal)] }))}
+        />
+        <TimeTable
+          heading="By task"
+          empty="No time logged against a task in this range."
+          cols={["Task", "Active", "Portals"]}
+          rows={(report?.tasks ?? []).map((t) => ({
+            key: t.id,
+            cells: [t.title ? (t.client ? `${t.title} · ${t.client}` : t.title) : "Deleted task", formatSeconds(t.active), formatSeconds(t.portal)],
+          }))}
+        />
+      </div>
       </>
       )}
     </div>
+  );
+}
+
+function TimeTable({ heading, empty, cols, rows }: { heading: string; empty: string; cols: string[]; rows: Array<{ key: string; cells: string[] }> }) {
+  return (
+    <section className="space-y-2">
+      <h2 className="text-sm font-semibold">{heading}</h2>
+      <div className="max-h-96 overflow-auto rounded-xl border border-border">
+        <table className="w-full text-sm">
+          <thead className="sticky top-0 bg-muted/50 text-left text-xs text-muted-foreground">
+            <tr>
+              {cols.map((c, i) => (
+                <th key={c} className={`px-3 py-2${i > 0 ? " text-right" : ""}`}>
+                  {c}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.length === 0 ? (
+              <tr>
+                <td colSpan={cols.length} className="px-3 py-6 text-center text-muted-foreground">
+                  {empty}
+                </td>
+              </tr>
+            ) : (
+              rows.map((r) => (
+                <tr key={r.key} className="border-t border-border">
+                  {r.cells.map((c, i) => (
+                    <td key={i} className={`px-3 py-2${i > 0 ? " text-right tabular-nums" : " max-w-[18rem] truncate"}${i === 1 ? " font-medium" : ""}`}>
+                      {c}
+                    </td>
+                  ))}
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+      </div>
+    </section>
   );
 }
