@@ -1,7 +1,7 @@
 "use client";
 
 // Tasks: one page for action items (docs/work-assignment.md, "Tasks").
-//   ?view=mine (default)  My tasks: planner, board and list for a day
+//   ?view=mine (default)  My tasks: overdue, today, next 7 days, later, done today
 //   ?view=open            All open: every open task across dates, with filters
 //   ?view=team            Team: dashboard, plans and daily view (Team Leaders and owners)
 // The old /action-items and /team-action-items addresses redirect here.
@@ -41,8 +41,8 @@ function TasksContent() {
 
   return (
     <div className="flex h-full w-full flex-col space-y-4 overflow-hidden">
-      <div className="flex flex-wrap items-center justify-between gap-3 shrink-0">
-        <h1 className="text-3xl font-bold tracking-tight">Tasks</h1>
+      {/* The page title ("Tasks") is in the top bar; one row of tabs here. */}
+      <div className="flex shrink-0 flex-wrap items-center gap-3">
         <Tabs value={view} onValueChange={setView}>
           <TabsList>
             <TabsTrigger value="mine" className="gap-1.5">

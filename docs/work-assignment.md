@@ -78,9 +78,9 @@ My Action Items and Team Action Items are one page, **Work → Tasks** (`/tasks`
 
 | Tab | Who | What |
 |---|---|---|
-| **My tasks** (`/tasks`) | everyone | The old My Action Items: planner, board and list for a day, overdue banner |
+| **My tasks** (`/tasks`) | everyone | Everything assigned to me in one list (see below), slim targets row, List / Board, Plan my week |
 | **All open** (`/tasks?view=open`) | everyone | Every open task across dates, oldest due first. Filters: person (Team Leaders and owners: anyone or everyone), status, due (overdue, today, next 7 days, later), client name. Staff only ever see their own. |
-| **Team** (`/tasks?view=team`) | Team Leaders, owners | The old Team Action Items: dashboard, weekly/quarterly plans, daily view |
+| **Team** (`/tasks?view=team`) | Team Leaders, owners | The old Team Action Items: dashboard, weekly/quarterly plans, Team today, Audit |
 
 The old addresses (`/action-items`, `/team-action-items`, with `?task=` / `?member=`) redirect, so old notification
 links still open the right task. Saved sidebars with the old items show one **Tasks** item.
@@ -92,6 +92,18 @@ task assigned to me in four groups: **Carried forward** (still open from earlier
 **Today**, **Upcoming**, **Done today**. A carried task keeps its original due date, so late counts stay honest; it only
 moves when someone moves it (with a reason). Row actions: priority dot, Done (goes to review when the task needs it),
 Move date (keeps the time of day). Search covers task, client and service. No database change.
+
+### My tasks layout (12 Dec 2026)
+
+- One row of tabs (My tasks / All open / Team); the top bar now says **Tasks** (it said Dashboard).
+- The list groups are **Overdue** (was Carried forward), **Today**, **Next 7 days** (tomorrow to 7 days ahead, open by
+  default), **Later** (collapsed, only when there is something), **Done today**.
+- **Quick add** at the top: type a title, press Enter. Due today unless a date is picked. It goes to me.
+- **Targets** are one slim row of chips (week / month, Set target); the big cards stay on Team → Dashboard.
+- **List / Board** switch (remembered on this computer). Board shows the same tasks (open + done today) in status
+  columns; dragging to Done doesn't ask for the time. The old date picker, the separate List tab and the overdue banner
+  are gone: All open and the Overdue group cover them.
+- **Plan my week** opens the weekly/quarterly planner in a side panel (was the Planner tab).
 
 ### Team → Audit (10 Dec 2026, migration 099)
 

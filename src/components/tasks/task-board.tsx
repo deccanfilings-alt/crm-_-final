@@ -19,7 +19,7 @@ import { TaskCard } from "./task-card";
 interface TaskBoardProps {
   tasks: ActionItem[];
   onTaskMoved: (taskId: string, newStatus: string) => void;
-  onAddTask: (status: string) => void;
+  onAddTask?: (status: string) => void;
   onEditTask: (task: ActionItem) => void;
 }
 
