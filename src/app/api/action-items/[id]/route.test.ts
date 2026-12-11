@@ -341,3 +341,62 @@ describe('PATCH /api/action-items/[id] - due date reason', () => {
     expect(mockInsertNotification).not.toHaveBeenCalled();
   });
 });
+
+describe('PATCH /api/action-items/[id] - Audited tick (migration 099)', () => {
+  const patch = (body: unknown) =>
+    PATCH(
+      new Request('http://localhost/api/action-items/task-123', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      }),
+      { params: Promise.resolve({ id: 'task-123' }) },
+    );
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockUser.id = 'user-assignee-1';
+    mockProfile.account_role = 'agent';
+    mockExistingTask.agent_id = 'user-creator-9';
+    mockExistingTask.assignee_id = 'user-assignee-1';
+    (mockExistingTask as Record<string, unknown>).target_date = '2026-12-08';
+    mockSingle.mockResolvedValue({ data: { id: 'task-123' }, error: null });
+  });
+
+  it('a team member cannot tick audited, even on their own task', async () => {
+    const res = await patch({ audited: true });
+    expect(res.status).toBe(403);
+    expect(mockUpdate).not.toHaveBeenCalled();
+  });
+
+  it('the person who created the task cannot tick it either unless a Team Leader', async () => {
+    mockUser.id = 'user-creator-9';
+    expect((await patch({ audited: true })).status).toBe(403);
+  });
+
+  it('a Team Leader ticks it; the time is set and the tick is logged', async () => {
+    mockUser.id = 'lead-1';
+    mockProfile.account_role = 'admin';
+    const res = await patch({ audited: true });
+    expect(res.status).toBe(200);
+    expect(mockUpdate).toHaveBeenCalledWith({ audited_at: expect.any(String) });
+    expect(mockInsertNotification).toHaveBeenCalledWith([
+      expect.objectContaining({ event: 'audited', actor_id: 'lead-1' }),
+    ]);
+  });
+
+  it('an owner can remove the tick', async () => {
+    mockUser.id = 'owner-1';
+    mockProfile.account_role = 'owner';
+    expect((await patch({ audited: false })).status).toBe(200);
+    expect(mockUpdate).toHaveBeenCalledWith({ audited_at: null });
+    expect(mockInsertNotification).toHaveBeenCalledWith([expect.objectContaining({ event: 'audit_cleared' })]);
+  });
+
+  it('refuses anything other than true/false, and audited_at sent directly', async () => {
+    mockProfile.account_role = 'admin';
+    expect((await patch({ audited: 'yes' })).status).toBe(400);
+    expect((await patch({ audited_at: '2020-01-01' })).status).toBe(400);
+    expect(mockUpdate).not.toHaveBeenCalled();
+  });
+});

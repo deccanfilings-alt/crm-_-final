@@ -140,6 +140,14 @@ export async function PATCH(
     delete rawBody?.due_reason;
     delete rawBody?.due_note;
 
+    // "Audited" tick (Tasks -> Team -> Audit, migration 099): true/false.
+    // Team Leaders/owners only; the database fills in who and when.
+    const auditedRaw = rawBody?.audited;
+    delete rawBody?.audited;
+    if (auditedRaw !== undefined && typeof auditedRaw !== 'boolean') {
+      return NextResponse.json({ error: "audited must be true or false" }, { status: 400 });
+    }
+
     // Reject attempts to update protected columns
     for (const key of Object.keys(rawBody)) {
       if (FORBIDDEN_FIELDS.has(key)) {
@@ -162,6 +170,10 @@ export async function PATCH(
         );
       }
       updates[key] = value;
+    }
+
+    if (typeof auditedRaw === 'boolean') {
+      updates.audited_at = auditedRaw ? new Date().toISOString() : null;
     }
 
     if (Object.keys(updates).length === 0) {
@@ -200,9 +212,14 @@ export async function PATCH(
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
+    if (typeof auditedRaw === 'boolean' && !isAdmin) {
+      return NextResponse.json({ error: "Only Team Leaders and owners can mark tasks as audited" }, { status: 403 });
+    }
+
     // Assignee-only check (neither creator nor admin)
     if (isAssignee && !isCreator && !isAdmin) {
       for (const field of Object.keys(updates)) {
+        if (field === 'audited_at') continue; // checked above
         if (!ASSIGNEE_ALLOWED_FIELDS.has(field)) {
           const creatorName = (existing.agent as any)?.full_name || "the creator";
           return NextResponse.json(
@@ -312,6 +329,15 @@ export async function PATCH(
       .single();
 
     if (error) throw error;
+
+    if (typeof auditedRaw === 'boolean') {
+      await logTaskEvents(supabaseAdmin(), [{
+        action_item_id: id,
+        account_id: existing.account_id,
+        actor_id: user.id,
+        event: auditedRaw ? 'audited' : 'audit_cleared',
+      }]);
+    }
 
     if (dueChange) {
       await logTaskEvents(supabaseAdmin(), [{

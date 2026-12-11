@@ -20,24 +20,14 @@ import { useAuth } from "@/hooks/use-auth";
 import { formatDateOnlyIST, todayIST } from "@/lib/dates";
 import { daysBetween, groupMyDay, lateLabel, matchesSearch, movedDueAt } from "@/lib/tasks/my-day";
 import type { ActionItem } from "@/components/tasks/types";
-
-const PRIORITIES = [
-  { value: "urgent", label: "Urgent", dot: "bg-red-500" },
-  { value: "high", label: "High", dot: "bg-amber-500" },
-  { value: "normal", label: "Normal", dot: "bg-blue-500" },
-  { value: "low", label: "Low", dot: "bg-muted-foreground/50" },
-] as const;
+import { PRIORITIES, patchTask, priorityMeta } from "@/components/tasks/task-quick";
 
 const STATUS_BADGE: Record<string, string> = {
   in_progress: "In progress",
   review: "Waiting for review",
 };
 
-function priorityMeta(p: string) {
-  return PRIORITIES.find((x) => x.value === p) ?? PRIORITIES[2];
-}
-
-function timeIST(iso: string): string {
+export function timeIST(iso: string): string {
   return new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit" }).format(new Date(iso));
 }
 
@@ -47,17 +37,6 @@ function dayLabel(date: string, today: string): string {
   const d = new Date(`${date}T00:00:00Z`);
   const opts: Intl.DateTimeFormatOptions = n < 7 ? { weekday: "short", day: "numeric", month: "short" } : { day: "numeric", month: "short" };
   return new Intl.DateTimeFormat("en-IN", { ...opts, timeZone: "UTC" }).format(d);
-}
-
-async function patchTask(id: string, body: Record<string, unknown>): Promise<ActionItem> {
-  const res = await fetch(`/api/action-items/${id}`, {
-    method: "PATCH",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || "Couldn't update the task");
-  return data as ActionItem;
 }
 
 // ── One task row ────────────────────────────────────────────────────────────

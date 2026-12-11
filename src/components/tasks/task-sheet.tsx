@@ -70,6 +70,14 @@ function renderEventLine(event: ActionItemEvent, taskTargetDate?: string) {
       description = `Reason for the new due date: ${describeDueReason(event.from_value, event.to_value)}`;
       break;
     }
+    case 'audited': {
+      description = `${actorName} marked it as audited`;
+      break;
+    }
+    case 'audit_cleared': {
+      description = `${actorName} removed the audited tick`;
+      break;
+    }
     case 'priority_changed': {
       description = `${actorName} changed priority to ${event.to_value}`;
       break;
