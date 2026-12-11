@@ -5,7 +5,10 @@
 // Idempotent on segment id: a batch sent twice stores each row once, and
 // ids already stored count as accepted so the app can delete them
 // locally. The privacy rules are re-applied here (lib/workspace/segments).
-// A job id that isn't in the device's account is dropped (row kept, no job).
+// A job, task or client id that isn't in the device's account is dropped
+// (row kept). The client is filled in from the task or job when the app
+// didn't pick one, and a task's job too, so time adds up per client even
+// from older apps (migration 102; before it these two fields are left out).
 // Chrome extension devices (lib/workspace/tokens isChromeDevice) are cut
 // down to work sites only: other sites are stored as "other", no clicks.
 // Click counts are saved once migration 090 is in; before that they're
@@ -54,24 +57,59 @@ export async function POST(request: Request) {
     }
   }
 
-  // Jobs must belong to the device's account.
-  const jobIds = [...new Set(rows.map((r) => r.job_id).filter((j): j is string => !!j))];
+  // Tasks, jobs and clients must belong to the device's account.
+  const ids = (k: "job_id" | "action_item_id" | "contact_id") => [...new Set(rows.map((r) => r[k]).filter((v): v is string => !!v))];
+  const acc = device.account_id;
+  const taskIds = ids("action_item_id");
+  const tasks = new Map<string, { job_id: string | null; contact_id: string | null }>();
+  if (taskIds.length > 0) {
+    const { data, error } = await admin.from("action_items").select("id, job_id, contact_id").eq("account_id", acc).in("id", taskIds);
+    if (error) return workspaceDbError(error, "check tasks");
+    for (const t of (data ?? []) as Array<{ id: string; job_id: string | null; contact_id: string | null }>) tasks.set(t.id, t);
+  }
+  for (const r of rows) {
+    if (!r.action_item_id) continue;
+    const t = tasks.get(r.action_item_id);
+    if (!t) r.action_item_id = null;
+    else {
+      r.job_id ??= t.job_id;
+      r.contact_id ??= t.contact_id;
+    }
+  }
+
+  const jobIds = ids("job_id");
   if (jobIds.length > 0) {
-    const { data: jobs, error } = await admin.from("jobs").select("id").eq("account_id", device.account_id).in("id", jobIds);
+    const { data: jobs, error } = await admin.from("jobs").select("id, contact_id").eq("account_id", acc).in("id", jobIds);
     if (error) return workspaceDbError(error, "check jobs");
-    const ok = new Set((jobs ?? []).map((j: { id: string }) => j.id));
-    for (const r of rows) if (r.job_id && !ok.has(r.job_id)) r.job_id = null;
+    const ok = new Map((jobs ?? []).map((j: { id: string; contact_id: string | null }) => [j.id, j.contact_id]));
+    for (const r of rows) {
+      if (!r.job_id) continue;
+      if (!ok.has(r.job_id)) r.job_id = null;
+      else r.contact_id ??= ok.get(r.job_id) ?? null;
+    }
+  }
+
+  const contactIds = ids("contact_id");
+  if (contactIds.length > 0) {
+    const { data, error } = await admin.from("contacts").select("id").eq("account_id", acc).in("id", contactIds);
+    if (error) return workspaceDbError(error, "check clients");
+    const ok = new Set((data ?? []).map((c: { id: string }) => c.id));
+    for (const r of rows) if (r.contact_id && !ok.has(r.contact_id)) r.contact_id = null;
   }
 
   if (rows.length > 0) {
-    const full = rows.map((r) => ({ ...r, account_id: device.account_id, user_id: device.user_id, device_id: device.id }));
-    let { error } = await admin.from("workspace_activity").upsert(full, { onConflict: "id", ignoreDuplicates: true });
-    if (error && (error.code === "PGRST204" || error.code === "42703")) {
-      // No clicks column yet (090 not applied).
-      ({ error } = await admin.from("workspace_activity").upsert(
-        full.map(({ clicks: _clicks, ...rest }) => rest),
-        { onConflict: "id", ignoreDuplicates: true },
-      ));
+    const full = rows.map((r) => ({ ...r, account_id: acc, user_id: device.user_id, device_id: device.id }));
+    const missing = (e: { code?: string } | null) => !!e && (e.code === "PGRST204" || e.code === "42703");
+    const save = (list: Array<Record<string, unknown>>) =>
+      admin.from("workspace_activity").upsert(list, { onConflict: "id", ignoreDuplicates: true });
+    let { error } = await save(full);
+    if (missing(error)) {
+      // No task / client columns yet (102 not applied).
+      ({ error } = await save(full.map(({ action_item_id: _t, contact_id: _c, ...rest }) => rest)));
+    }
+    if (missing(error)) {
+      // No clicks column either (090 not applied).
+      ({ error } = await save(full.map(({ action_item_id: _t, contact_id: _c, clicks: _clicks, ...rest }) => rest)));
     }
     if (error) return workspaceDbError(error, "save activity");
   }

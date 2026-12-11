@@ -142,3 +142,33 @@ reports (Google Workspace only) aren't available.
   (`checkSegment(..., { workOnly: true })`), so a modified extension can't store more. No migration needed.
 - **Report:** `other` shows as "Other sites (Chrome)" in By site.
 - Staff must be told (monitoring policy) before it's installed. Force-install via Chrome policy so it can't be removed.
+
+## 12. Picker: jobs, tasks, clients (11 Dec 2026, app 0.1.11, migration 102)
+
+The app's picker ("What are you working on?") has three tabs: **Jobs**, **Tasks** and **Clients**.
+
+- **Lists:**
+  - Mine by default: jobs and open tasks assigned to me, clients I handle.
+  - Tick "All …" for everyone's.
+  - Jobs and tasks are filtered in the app as you type. Clients are searched by the CRM (name, company, phone; 100 at a time).
+- **What each segment carries:** `job_id`, `action_item_id` and `contact_id`.
+  - A task sends its job and client too.
+  - A client sends only itself.
+  - Changing what you're on closes the segment.
+- **The CRM fills in and checks** (`/api/workspace/activity`):
+  - The client comes from the job or task when the app didn't send one. So job time from older apps also counts for the job's client.
+  - A task's job is filled in the same way.
+  - Ids from another account are dropped (the time is kept).
+- **Reports (owners only, as before):** the Workspace page adds **By client** and **By task** next to By job.
+- **Download folders:**
+  - Jobs keep their folders.
+  - A task saves under `<client>\Task - <title>`.
+  - A client saves under `<client>`.
+- **Saved session:** `session.json` keeps the kind and id (`work`); `jobId` is still written for jobs.
+- **API:** `GET /api/workspace/work?kind=job|task|client&scope=mine|all&q=&id=` (Bearer device token).
+  - Older apps keep using `/api/workspace/jobs` (unchanged).
+  - 0.1.11 falls back to it for jobs if `/work` returns 404.
+- **Database:** `workspace_activity.action_item_id`, `workspace_activity.contact_id` (nullable, ON DELETE SET NULL).
+  - Undo: `supabase/undo/102_workspace_task_client.undo.sql`.
+  - Before 102 the CRM stores the time without these two fields.
+- **Staff:** the monitoring policy should say time is now recorded per task and per client, not only per job.

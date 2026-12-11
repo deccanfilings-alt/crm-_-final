@@ -13,7 +13,7 @@ import { canSeeWorkspaceTime } from "@/lib/auth/roles";
 import { todayIST } from "@/lib/dates";
 import { DATE_RE, UUID_RE } from "@/lib/jobs/api";
 import { workspaceDbError } from "@/lib/workspace/http";
-import { jobTotals, personDays, personDaysCsv, siteTotals, siteTotalsCsv, type ReportRow } from "@/lib/workspace/report";
+import { jobTotals, personDays, personDaysCsv, siteTotals, siteTotalsCsv, totalsBy, type ReportRow } from "@/lib/workspace/report";
 
 const MAX_DAYS = 93;
 const PAGE = 1000;
@@ -51,8 +51,15 @@ export async function GET(request: Request) {
 
     const rows: ReportRow[] = [];
     let truncated = false;
-    // Click counts arrive with migration 090; until then read without them.
-    let cols = "user_id, job_id, domain, category, started_at, active_seconds, idle_seconds, clicks";
+    // Click counts arrive with migration 090, task + client with 102; until
+    // then read without them.
+    const COLS = [
+      "user_id, job_id, domain, category, started_at, active_seconds, idle_seconds, clicks, action_item_id, contact_id",
+      "user_id, job_id, domain, category, started_at, active_seconds, idle_seconds, clicks",
+      "user_id, job_id, domain, category, started_at, active_seconds, idle_seconds",
+    ];
+    let colIdx = 0;
+    let cols = COLS[0];
     for (let offset = 0; ; offset += PAGE) {
       let q = ctx.supabase
         .from("workspace_activity")
@@ -65,9 +72,10 @@ export async function GET(request: Request) {
         .range(offset, offset + PAGE - 1);
       if (userId) q = q.eq("user_id", userId);
       const { data, error } = await q;
-      if (error && cols.endsWith(", clicks") && (error.code === "42703" || error.code === "PGRST204")) {
-        cols = cols.replace(", clicks", "");
-        offset -= PAGE;
+      if (error && colIdx < COLS.length - 1 && (error.code === "42703" || error.code === "PGRST204")) {
+        cols = COLS[++colIdx];
+        rows.length = 0;
+        offset = -PAGE;
         continue;
       }
       if (error) return workspaceDbError(error, "load activity");
@@ -118,6 +126,34 @@ export async function GET(request: Request) {
       }
     }
 
+    // Per client and per task (migration 102; the client comes from the job or
+    // task when the app didn't pick one).
+    const clientTotals = totalsBy(rows, "contact_id").slice(0, 200);
+    const taskTotals = totalsBy(rows, "action_item_id").slice(0, 200);
+    const clientNames: Record<string, string> = {};
+    if (clientTotals.length > 0) {
+      const { data } = await ctx.supabase
+        .from("contacts")
+        .select("id, name, company")
+        .eq("account_id", ctx.accountId)
+        .in("id", clientTotals.map((c) => c.id));
+      for (const c of (data ?? []) as Array<{ id: string; name: string | null; company: string | null }>) {
+        clientNames[c.id] = c.company || c.name || "Unnamed";
+      }
+    }
+    const taskLabels: Record<string, { title: string; client: string | null }> = {};
+    if (taskTotals.length > 0) {
+      const { data } = await ctx.supabase
+        .from("action_items")
+        .select("id, title, contact:contacts(name, company)")
+        .eq("account_id", ctx.accountId)
+        .in("id", taskTotals.map((t) => t.id));
+      for (const t of (data ?? []) as Array<Record<string, unknown>>) {
+        const c = (Array.isArray(t.contact) ? t.contact[0] : t.contact) as { name?: string; company?: string } | null;
+        taskLabels[t.id as string] = { title: t.title as string, client: c?.company || c?.name || null };
+      }
+    }
+
     const people = [...new Set(days.map((d) => d.user_id))].map((id) => ({ user_id: id, name: names[id] ?? "Unknown" }));
     return NextResponse.json({
       from,
@@ -127,6 +163,8 @@ export async function GET(request: Request) {
       days,
       sites: siteTotals(rows).slice(0, 1000),
       jobs: totals.map((t) => ({ ...t, job: labels[t.job_id] ?? null })),
+      clients: clientTotals.map((c) => ({ ...c, name: clientNames[c.id] ?? null })),
+      tasks: taskTotals.map((t) => ({ ...t, title: taskLabels[t.id]?.title ?? null, client: taskLabels[t.id]?.client ?? null })),
       truncated,
     });
   } catch (err) {

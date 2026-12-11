@@ -22,6 +22,10 @@ export type SegmentCategory = ReturnType<typeof categorize> | "break" | "externa
 export interface ActivityRow {
   id: string;
   job_id: string | null;
+  /** The task picked in the app (0.1.11+, migration 102). */
+  action_item_id: string | null;
+  /** The client: picked in the app, or filled in from the job / task by the activity route. */
+  contact_id: string | null;
   domain: string;
   path: string | null;
   title: string | null;
@@ -96,15 +100,23 @@ export function checkSegment(raw: unknown, now: number, rules: CategoryRules = D
     clicks = Math.min(c, Math.max(span, 1) * MAX_CLICKS_PER_SECOND);
   }
 
-  let jobId: string | null = null;
-  if (s.job_id !== undefined && s.job_id !== null && s.job_id !== "") {
-    if (typeof s.job_id !== "string" || !UUID_RE.test(s.job_id)) return fail("job_id must be a UUID");
-    jobId = s.job_id.toLowerCase();
-  }
+  const optId = (v: unknown): string | null | false => {
+    if (v === undefined || v === null || v === "") return null;
+    if (typeof v !== "string" || !UUID_RE.test(v)) return false;
+    return v.toLowerCase();
+  };
+  const jobId = optId(s.job_id);
+  if (jobId === false) return fail("job_id must be a UUID");
+  const taskId = optId(s.action_item_id);
+  if (taskId === false) return fail("action_item_id must be a UUID");
+  const contactId = optId(s.contact_id);
+  if (contactId === false) return fail("contact_id must be a UUID");
 
   const base = {
     id,
     job_id: jobId,
+    action_item_id: taskId,
+    contact_id: contactId,
     started_at: new Date(started).toISOString(),
     ended_at: new Date(ended).toISOString(),
   };
@@ -113,7 +125,7 @@ export function checkSegment(raw: unknown, now: number, rules: CategoryRules = D
     // Duration only: no site, no job.
     return {
       ok: true,
-      row: { ...base, job_id: null, domain: "break", path: null, title: null, category: "break", active_seconds: Math.min(active + idle, span), idle_seconds: 0, clicks: 0 },
+      row: { ...base, job_id: null, action_item_id: null, contact_id: null, domain: "break", path: null, title: null, category: "break", active_seconds: Math.min(active + idle, span), idle_seconds: 0, clicks: 0 },
     };
   }
 
