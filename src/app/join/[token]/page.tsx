@@ -52,6 +52,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { createClient } from '@/lib/supabase/client';
+import { dropPushSubscription } from "@/lib/notifications/push-client";
 
 interface PeekOk {
   ok: true;
@@ -205,6 +206,7 @@ export default function JoinPage() {
   const handleSignOutAndRetry = useCallback(async () => {
     setSigningOut(true);
     try {
+      await dropPushSubscription();
       await createClient().auth.signOut();
       // Hard reload so the new auth state propagates everywhere
       // (middleware, AuthProvider). Preserves the invite token in

@@ -2,6 +2,7 @@ import { createClient } from "@/lib/supabase/server";
 import { supabaseAdmin } from "@/lib/flows/admin-client";
 import { logTaskEvents } from "@/lib/tasks/events";
 import { NextResponse } from "next/server";
+import { insertNotifications } from "@/lib/notifications/insert";
 
 export async function GET(
   req: Request,
@@ -156,7 +157,7 @@ export async function POST(
         read: false,
       }));
 
-      try { await supabase.from("notifications").insert(notifications); } catch {}
+      try { await insertNotifications(supabase, notifications); } catch {}
     }
 
     return NextResponse.json(comment);

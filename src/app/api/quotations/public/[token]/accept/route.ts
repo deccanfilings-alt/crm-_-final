@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/flows/admin-client';
+import { insertNotifications } from '@/lib/notifications/insert';
 
 export async function POST(
   request: Request,
@@ -38,7 +39,7 @@ export async function POST(
 
     // Insert notification for the account so staff is notified
     try {
-      await admin.from('notifications').insert({
+      await insertNotifications(admin, {
         account_id: quote.account_id,
         user_id: quote.created_by_user_id || '00000000-0000-0000-0000-000000000000',
         type: 'system',

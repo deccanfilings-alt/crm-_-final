@@ -1,6 +1,7 @@
 import { timingSafeEqual } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/flows/admin-client';
+import { insertNotifications } from '@/lib/notifications/insert';
 
 function verifyCronAuth(request: Request): NextResponse | null {
   const cronSecret = process.env.CRON_SECRET;
@@ -83,7 +84,7 @@ async function handleTaskReminders(request: Request) {
 
       const title = `Due at ${timeFormatted}: ${task.title}`;
 
-      await supabaseAdmin().from('notifications').insert({
+      await insertNotifications(supabaseAdmin(), {
         account_id: task.account_id,
         user_id: task.assignee_id,
         type: 'task_assigned',

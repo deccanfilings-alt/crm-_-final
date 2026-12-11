@@ -5,6 +5,7 @@ import { needsDueReason, parseDueChange, type DueChange } from "@/lib/due-change
 import { logTaskEvents } from "@/lib/tasks/events";
 import { parseTimeSpent } from "@/lib/tasks/time-spent";
 import { NextResponse } from "next/server";
+import { insertNotifications } from "@/lib/notifications/insert";
 
 const ALLOWED_UPDATE_FIELDS = new Set([
   'title',
@@ -278,7 +279,7 @@ export async function PATCH(
         try {
           const recipientId = existing.agent_id || existing.account_id;
           if (recipientId && recipientId !== user.id) {
-            await supabaseAdmin().from('notifications').insert({
+            await insertNotifications(supabaseAdmin(), {
               user_id: recipientId,
               account_id: existing.account_id,
               type: 'task_review_needed',
@@ -311,7 +312,7 @@ export async function PATCH(
         });
 
         if (existing.assignee_id && existing.assignee_id !== user.id) {
-          await supabaseAdmin().from('notifications').insert({
+          await insertNotifications(supabaseAdmin(), {
             user_id: existing.assignee_id,
             account_id: existing.account_id,
             type: 'task_review_rejected',
@@ -382,7 +383,7 @@ export async function PATCH(
 
     if (isReassigned) {
       try {
-        await supabaseAdmin().from('notifications').insert({
+        await insertNotifications(supabaseAdmin(), {
           user_id: updates.assignee_id,
           account_id: existing.account_id,
           type: 'task_assigned',

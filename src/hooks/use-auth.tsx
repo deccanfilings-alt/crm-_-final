@@ -13,6 +13,7 @@ import { createClient } from "@/lib/supabase/client";
 import type { User } from "@supabase/supabase-js";
 import type { AgentStatus } from "@/types";
 import { DEFAULT_CURRENCY } from "@/lib/currency";
+import { dropPushSubscription } from "@/lib/notifications/push-client";
 import {
   canEditSettings as canEditSettingsFor,
   canManageMembers as canManageMembersFor,
@@ -284,6 +285,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [fetchProfile]);
 
   const signOut = useCallback(async () => {
+    // Stop alerts in this browser first (needs the session to still be valid).
+    await dropPushSubscription();
     const supabase = createClient();
     await supabase.auth.signOut();
     setUser(null);

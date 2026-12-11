@@ -3,6 +3,7 @@ import { createClient } from '@/lib/supabase/server'
 import { supabaseAdmin } from '@/lib/flows/admin-client'
 import { canViewRoom } from '@/lib/team-chat/room-access'
 import { todayIST } from '@/lib/dates'
+import { insertNotifications } from '@/lib/notifications/insert'
 
 export async function POST(request: Request) {
   try {
@@ -73,7 +74,7 @@ export async function POST(request: Request) {
 
     if (assignedAgentId !== user.id) {
       try {
-        await supabaseAdmin().from('notifications').insert({
+        await insertNotifications(supabaseAdmin(), {
           account_id: accountId,
           user_id: assignedAgentId,
           type: 'task_assigned',

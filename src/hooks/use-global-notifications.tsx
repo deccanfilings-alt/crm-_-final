@@ -8,6 +8,7 @@ import { playNotificationChime } from "@/lib/sound/notification-sound";
 import { toast } from "sonner";
 import type { RealtimeChannel } from "@supabase/supabase-js";
 import { DEFAULT_PREFERENCES, shouldPopUp, type AlertPreferences } from "@/lib/notifications/preferences";
+import { ensurePushSubscription } from "@/lib/notifications/push-client";
 
 export interface NotificationItem {
   id: string;
@@ -35,6 +36,8 @@ interface GlobalNotificationContextType {
   loading: boolean;
   desktopPermission: NotificationPermission | "unsupported";
   requestDesktopPermission: () => Promise<boolean>;
+  /** This browser gets alerts while the CRM is closed (web push). */
+  pushActive: boolean;
   markAsRead: (id: string) => Promise<void>;
   markAllAsRead: () => Promise<void>;
   refreshNotifications: () => Promise<void>;
@@ -53,6 +56,7 @@ const GlobalNotificationContext = createContext<GlobalNotificationContextType>({
   loading: false,
   desktopPermission: "default",
   requestDesktopPermission: async () => false,
+  pushActive: false,
   markAsRead: async () => {},
   markAllAsRead: async () => {},
   refreshNotifications: async () => {},
@@ -83,6 +87,24 @@ export function GlobalNotificationProvider({ children }: { children: React.React
   const lastChimeRef = useRef<Map<string, number>>(new Map());
   const assignedAgentsRef = useRef<Map<string, string | null>>(new Map());
   const channelsRef = useRef<RealtimeChannel[]>([]);
+  const [pushActive, setPushActive] = useState(false);
+  // With push on, the service worker shows the desktop notice, not this tab.
+  const pushActiveRef = useRef(false);
+
+  // Alerts with the CRM closed: once notifications are allowed, (re)subscribe
+  // this browser for whoever is signed in.
+  useEffect(() => {
+    if (!user || desktopPermission !== "granted") return;
+    let live = true;
+    ensurePushSubscription().then((ok) => {
+      if (!live) return;
+      pushActiveRef.current = ok;
+      setPushActive(ok);
+    });
+    return () => {
+      live = false;
+    };
+  }, [user, desktopPermission]);
 
   // Check desktop notification permission on client mount
   useEffect(() => {
@@ -254,8 +276,10 @@ export function GlobalNotificationProvider({ children }: { children: React.React
           : undefined,
       });
 
-      // 3. Dispatch native browser notification if granted
+      // 3. Dispatch native browser notification if granted (unless push
+      //    is on: then the service worker shows it, so it isn't doubled)
       if (
+        !pushActiveRef.current &&
         typeof window !== "undefined" &&
         "Notification" in window &&
         Notification.permission === "granted"
@@ -406,6 +430,7 @@ export function GlobalNotificationProvider({ children }: { children: React.React
         loading,
         desktopPermission,
         requestDesktopPermission,
+        pushActive,
         markAsRead,
         markAllAsRead,
         refreshNotifications,
