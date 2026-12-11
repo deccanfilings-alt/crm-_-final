@@ -26,6 +26,8 @@ interface SortableNavItemProps {
   isCustomizing: boolean;
   showUnreadDot: boolean;
   totalUnread: number;
+  /** Unread count shown on the item (e.g. Team Chat), hidden when 0. */
+  badge?: number;
   onTogglePin: (href: string) => void;
 }
 
@@ -37,6 +39,7 @@ export function SortableNavItem({
   isCustomizing,
   showUnreadDot,
   totalUnread,
+  badge = 0,
   onTogglePin,
 }: SortableNavItemProps) {
   const {
@@ -121,11 +124,23 @@ export function SortableNavItem({
               <span className="relative inline-flex h-2 w-2 rounded-full bg-primary" />
             </span>
           )}
+          {isCollapsed && badge > 0 && (
+            <span aria-hidden className="absolute -right-1.5 -top-1.5 h-2 w-2 rounded-full bg-primary" />
+          )}
         </div>
 
         <span className={cn("flex-1 truncate tracking-tight text-left", isCollapsed && "lg:hidden")}>
           {item.label}
         </span>
+
+        {badge > 0 && !isCollapsed && (
+          <span
+            aria-label={`${badge} unread message${badge === 1 ? "" : "s"}`}
+            className="shrink-0 rounded-full bg-primary px-1.5 py-0.5 text-[10px] font-semibold leading-none text-primary-foreground"
+          >
+            {badge > 99 ? "99+" : badge}
+          </span>
+        )}
 
         {item.beta && !isCollapsed && (
           <span

@@ -4,6 +4,7 @@ import { supabaseAdmin } from '@/lib/flows/admin-client'
 import { canViewRoom } from '@/lib/team-chat/room-access'
 import { buildNotificationRows } from '@/lib/team-chat/mentions'
 import { insertNotifications } from '@/lib/notifications/insert'
+import { notifyRoomMessage } from '@/lib/team-chat/notify'
 
 export async function GET(
   request: Request,
@@ -348,9 +349,25 @@ export async function POST(
       return NextResponse.json({ error: 'Failed to send message' }, { status: 500 })
     }
 
-    // Create notifications for mentioned teammates and DM partners
+    // Everyone in the chat gets one grouped alert per chat (direct and channels),
+    // in the background; the @mentioned get the mention alert below instead.
+    void notifyRoomMessage(supabaseAdmin(), {
+      accountId,
+      roomId,
+      roomName: room.name,
+      isDirect: Boolean(room.is_direct),
+      isPrivate: Boolean(room.is_private),
+      dmUserIds: room.dm_user_ids,
+      senderId: user.id,
+      senderName: profile?.full_name || 'Teammate',
+      content: trimmedContent,
+      messageId: message.id,
+      mentionedUserIds: finalMentionedIds,
+    })
+
+    // Mention alerts (channels only; direct messages are covered above)
     try {
-      const notificationRows = buildNotificationRows({
+      const notificationRows = room.is_direct ? [] : buildNotificationRows({
         accountId,
         senderId: user.id,
         senderName: profile?.full_name || 'Teammate',

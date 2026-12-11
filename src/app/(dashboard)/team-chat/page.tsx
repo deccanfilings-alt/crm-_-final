@@ -26,6 +26,7 @@ import {
 import { cn } from "@/lib/utils"
 import { toast } from "sonner"
 import type { TeamRoom, TeamMessage, TaggedContactInfo, TeamChatAttachment } from "@/types"
+import { TEAM_CHAT_READ_EVENT } from "@/hooks/use-team-chat-unread"
 
 function playNotificationChime() {
   try {
@@ -154,6 +155,8 @@ export default function TeamChatPage() {
   const markRoomRead = useCallback(async (roomId: string) => {
     try {
       await fetch(`/api/team-chat/rooms/${roomId}/read`, { method: "POST" })
+      // The Team Chat menu badge recounts.
+      window.dispatchEvent(new Event(TEAM_CHAT_READ_EVENT))
       setUnreadCounts((prev) => ({ ...prev, [roomId]: 0 }))
     } catch (err) {
       console.error("[team-chat] Failed to mark room read:", err)
@@ -545,30 +548,25 @@ export default function TeamChatPage() {
         { event: "INSERT", schema: "public", table: "team_messages" },
         (payload) => {
           const msg = payload.new as any
-          if (msg.room_id && msg.room_id !== activeRoomId && msg.sender_id !== user.id) {
+          if (!msg.room_id) return
+          // Count and chime only for others' messages in chats not open now.
+          if (msg.room_id !== activeRoomId && msg.sender_id !== user.id) {
             playNotificationChime()
             setUnreadCounts((prev) => ({ ...prev, [msg.room_id]: (prev[msg.room_id] || 0) + 1 }))
-
-            // Bubble the room to the top
-            setRooms((prev) => {
-              const idx = prev.findIndex((r) => r.id === msg.room_id)
-              if (idx > 0) {
-                const u = [...prev]
-                const [r] = u.splice(idx, 1)
-                return [r, ...u]
-              }
-              return prev
-            })
-            setDirectMessages((prev) => {
-              const idx = prev.findIndex((r) => r.id === msg.room_id)
-              if (idx > 0) {
-                const u = [...prev]
-                const [r] = u.splice(idx, 1)
-                return [r, ...u]
-              }
-              return prev
-            })
           }
+
+          // Any new message (mine too, and in the open chat) moves its chat to the
+          // top, with the newest message as its preview, like WhatsApp.
+          const bump = (prev: any[]) => {
+            const idx = prev.findIndex((r) => r.id === msg.room_id)
+            if (idx < 0) return prev
+            const r = { ...prev[idx], last_message: { ...(prev[idx].last_message || {}), content: msg.content, created_at: msg.created_at, sender_id: msg.sender_id } }
+            const u = [...prev]
+            u.splice(idx, 1)
+            return [r, ...u]
+          }
+          setRooms(bump)
+          setDirectMessages(bump)
         }
       )
       .subscribe()

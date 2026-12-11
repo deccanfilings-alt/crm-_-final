@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/hooks/use-auth";
 import { useTotalUnread } from "@/hooks/use-total-unread";
+import { useTeamChatUnread } from "@/hooks/use-team-chat-unread";
 import { useSidebarPreferences } from "@/hooks/use-sidebar-preferences";
 import { toast } from "sonner";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
@@ -148,6 +149,7 @@ export function Sidebar({ open = false, onClose, isCollapsed = false, onToggleCo
   const pathname = usePathname();
   const { user, profile, profileLoading, account, accountRole, signOut } = useAuth();
   const totalUnread = useTotalUnread();
+  const teamChatUnread = useTeamChatUnread(user?.id);
 
   const {
     order,
@@ -517,6 +519,7 @@ export function Sidebar({ open = false, onClose, isCollapsed = false, onToggleCo
                             isCustomizing={isCustomizing}
                             showUnreadDot={false}
                             totalUnread={totalUnread}
+                            badge={item.href === "/team-chat" ? teamChatUnread : 0}
                             onTogglePin={handleTogglePin}
                           />
                         ))}
