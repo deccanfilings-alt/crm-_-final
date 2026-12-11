@@ -172,3 +172,30 @@ The app's picker ("What are you working on?") has three tabs: **Jobs**, **Tasks*
   - Undo: `supabase/undo/102_workspace_task_client.undo.sql`.
   - Before 102 the CRM stores the time without these two fields.
 - **Staff:** the monitoring policy should say time is now recorded per task and per client, not only per job.
+
+## 13. Linked break: CRM clock and app (11 Dec 2026, app 0.1.12, migration 105)
+
+One break button is enough: the app's break and the CRM clock (Clock in / Break / Resume / Clock out) move together.
+
+| Done in | What happens |
+|---|---|
+| App: **Take a break** (while clocked in) | The CRM shift goes on break (same as pressing Break in the CRM). |
+| App: **End break** | The CRM shift resumes. |
+| CRM: **Break** | The app pauses tracking within 30 s. |
+| CRM: **Resume** | The app resumes tracking within 30 s. |
+| CRM: **Clock out** | The app ends any break and tracks nothing ("Clocked out") until the person clocks in again. Only for the rest of that day (India time). |
+| App break while **not clocked in** | A private break only, as before. The CRM is not changed. |
+
+- **The CRM clock is the truth.** The app checks it every 30 s and after each press (`shared/shift-link.ts`).
+  - A press made offline is sent on the next check.
+  - Locking or sleeping the PC never changes the CRM clock. After sleep, the app goes back on break if the CRM shift is still on one.
+- **Clocking in and out stay in the CRM.** The app can only start or end a break.
+- **The CRM clock widget** checks every minute, so a break started in the app shows up there too.
+- **Staff who don't use the CRM clock** see no change.
+- **API:** `GET /api/workspace/shift` gives `{ status: none|active|paused, clocked_out_today, break_started_at }`. `POST /api/workspace/shift { action: start_break|resume }` changes the break. Both use the Bearer device token.
+  - 409 = not possible now (e.g. not clocked in), with the current state.
+  - 503 before migration 105: the app's break stays private, and CRM breaks still pause the app.
+  - Older CRM (404): the app asks again every 10 minutes.
+- **Database:** `wam_app_break(user, action)` (migration 105). It is like `wam_transition()` but only for the server, and only for start_break and resume. Undo: `supabase/undo/105_wam_app_break.undo.sql`.
+- **Not linked:** the Chrome extension's break is still separate.
+- **Staff:** a break in either place now pauses both. "Clocked out" in the app means it is not tracking.
