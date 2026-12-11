@@ -1,5 +1,7 @@
 // GET   /api/jobs/:id   the job, its history and the client's chat (any member)
-// PATCH /api/jobs/:id   { stage?, reason?, close_without_ack?, assignee_id?, due_date?, due_reason?, due_note?, notes? }
+// PATCH /api/jobs/:id   { stage?, reason?, close_without_ack?, assignee_id?, due_date?, due_reason?, due_note?, notes?, paid? }
+//                       (paid: true / false marks a pre-order paid or not paid yet; migration 101,
+//                       src/lib/jobs/payment.ts. A linked invoice still decides what shows.)
 //                       (close_without_ack: why a job closes with no acknowledgement; Team Leaders+, migration 094)
 //                       (moving or clearing a set due date needs due_reason: src/lib/due-change.ts)
 //                       (Team Member and up)
@@ -19,6 +21,8 @@ import {
   JOB_SELECT,
   MAX_NOTES_LENGTH,
   UUID_RE,
+  attachInvoices,
+  isMissingColumn,
   jobsDbError,
   recordJobEvents,
   websiteOrderUrl,
@@ -83,8 +87,9 @@ export async function GET(_request: Request, { params }: Params) {
       actors = Object.fromEntries((people ?? []).map((p) => [p.user_id, p.full_name]));
     }
 
+    const [withInvoice] = await attachInvoices(ctx.supabase, [job]);
     return NextResponse.json({
-      job: { ...job, website_order_url: websiteOrderUrl(job.website_order_id) },
+      job: { ...withInvoice, website_order_url: websiteOrderUrl(job.website_order_id) },
       events: (eventsRes.data ?? []).map((e) => ({
         ...e,
         actor_name: e.actor_id ? actors[e.actor_id] ?? null : null,
@@ -207,6 +212,13 @@ export async function PATCH(request: Request, { params }: Params) {
       }
     }
 
+    // --- payment (pre-orders, migration 101) ---
+    if (body.paid !== undefined) {
+      if (typeof body.paid !== "boolean") return NextResponse.json({ error: "paid must be true or false" }, { status: 400 });
+      update.payment_status = body.paid ? "paid" : "unpaid";
+      events.push({ job_id: id, event_type: "payment_changed", details: { paid: body.paid } });
+    }
+
     if (Object.keys(update).length === 0) {
       return NextResponse.json({ error: "Nothing to change" }, { status: 400 });
     }
@@ -230,6 +242,12 @@ export async function PATCH(request: Request, { params }: Params) {
       if (waived && ["42703", "PGRST204"].includes(updErr.code ?? "")) {
         return NextResponse.json(
           { error: "Closing without an acknowledgement isn't set up yet (migration 094)." },
+          { status: 503 },
+        );
+      }
+      if (update.payment_status !== undefined && isMissingColumn(updErr)) {
+        return NextResponse.json(
+          { error: "Paid / not paid isn't set up yet (migration 101)." },
           { status: 503 },
         );
       }
@@ -282,7 +300,8 @@ export async function PATCH(request: Request, { params }: Params) {
         console.error("[jobs] could not queue the website update:", e instanceof Error ? e.message : e);
       }
     }
-    return NextResponse.json({ job: { ...saved, website_order_url: websiteOrderUrl(saved.website_order_id) } });
+    const [savedWithInvoice] = await attachInvoices(ctx.supabase, [saved]);
+    return NextResponse.json({ job: { ...savedWithInvoice, website_order_url: websiteOrderUrl(saved.website_order_id) } });
   } catch (err) {
     return toErrorResponse(err);
   }

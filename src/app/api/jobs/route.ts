@@ -1,11 +1,15 @@
 // GET  /api/jobs   list the account's jobs (any member)
 //      ?stage=<stage>  ?assignee=<user id>|me|none  ?service=<text>
 //      ?overdue=1      ?include_finished=1 (closed/cancelled hidden by default)
+//      ?payment=owed|not_paid|invoiced|paid  (src/lib/jobs/payment.ts)
 // POST /api/jobs   create a job by hand (Team Member and up)
 //      { service_name, website_order_id, website_item_id?, contact_id?,
 //        offline?: true, offline_ref?  (offline order: no website order id;
 //        stored as OFF-<ref> or a made-up OFF-<yymmdd>-<code>, src/lib/jobs/offline.ts)
-//        assignee_id?, due_date?, amount?, notes? }
+//        assignee_id?, due_date?, amount?, notes?,
+//        paid?: false  (pre-order: work starts before payment; migration 101)
+//        task_id?      (make this task a job: the task joins the job, and
+//                       its client and assignee are the defaults) }
 //
 // Website-created jobs arrive through the bridge (phase 2); this POST
 // is for jobs entered by staff.
@@ -18,7 +22,9 @@ import {
   JOB_SELECT,
   MAX_NOTES_LENGTH,
   UUID_RE,
+  attachInvoices,
   escapeLike,
+  isMissingColumn,
   jobsDbError,
   recordJobEvents,
   websiteOrderUrl,
@@ -29,6 +35,7 @@ import { supabaseAdmin } from "@/lib/flows/admin-client";
 import { actorName, notifyJobsAssigned } from "@/lib/jobs/follow-up";
 import { normalizeOrderRef } from "@/lib/orders/order-task-match";
 import { offlineOrderId } from "@/lib/jobs/offline";
+import { isPaymentFilter, jobPayment, matchesPaymentFilter } from "@/lib/jobs/payment";
 
 const LIST_LIMIT = 500;
 
@@ -41,6 +48,10 @@ export async function GET(request: Request) {
     const service = url.searchParams.get("service")?.trim().slice(0, 100);
     const overdue = url.searchParams.get("overdue") === "1";
     const includeFinished = url.searchParams.get("include_finished") === "1";
+    const payment = url.searchParams.get("payment");
+    if (payment && !isPaymentFilter(payment)) {
+      return NextResponse.json({ error: "Unknown payment filter" }, { status: 400 });
+    }
 
     let query = ctx.supabase
       .from("jobs")
@@ -75,11 +86,12 @@ export async function GET(request: Request) {
     const { data, error } = await query;
     if (error) return jobsDbError(error, "load jobs");
 
-    const jobs = (data ?? []).map((j) => ({
-      ...j,
-      website_order_url: websiteOrderUrl(j.website_order_id),
-    }));
-    return NextResponse.json({ jobs, truncated: jobs.length === LIST_LIMIT });
+    const rows = data ?? [];
+    const withInvoices = await attachInvoices(ctx.supabase, rows);
+    const jobs = withInvoices
+      .filter((j) => !payment || !isPaymentFilter(payment) || matchesPaymentFilter(jobPayment(j), payment))
+      .map((j) => ({ ...j, website_order_url: websiteOrderUrl(j.website_order_id) }));
+    return NextResponse.json({ jobs, truncated: rows.length === LIST_LIMIT });
   } catch (err) {
     return toErrorResponse(err);
   }
@@ -126,6 +138,28 @@ export async function POST(request: Request) {
     if (!contact.ok) return NextResponse.json({ error: contact.error }, { status: 400 });
     const assignee = optionalUuid(body.assignee_id, "assignee");
     if (!assignee.ok) return NextResponse.json({ error: assignee.error }, { status: 400 });
+    const taskRef = optionalUuid(body.task_id, "task");
+    if (!taskRef.ok) return NextResponse.json({ error: taskRef.error }, { status: 400 });
+    if (body.paid !== undefined && typeof body.paid !== "boolean") {
+      return NextResponse.json({ error: "paid must be true or false" }, { status: 400 });
+    }
+    const unpaid = body.paid === false;
+
+    // "Make this a job": the task must be this account's and not in a job yet.
+    // Its client and assignee are used when none were picked.
+    if (taskRef.value) {
+      const { data: task, error: taskErr } = await ctx.supabase
+        .from("action_items")
+        .select("id, job_id, contact_id, assignee_id")
+        .eq("id", taskRef.value)
+        .eq("account_id", ctx.accountId)
+        .maybeSingle();
+      if (taskErr) return jobsDbError(taskErr, "check the task");
+      if (!task) return NextResponse.json({ error: "Task not found" }, { status: 400 });
+      if (task.job_id) return NextResponse.json({ error: "This task is already part of a job" }, { status: 409 });
+      if (!contact.value && task.contact_id) contact.value = task.contact_id;
+      if (!assignee.value && task.assignee_id) assignee.value = task.assignee_id;
+    }
 
     let dueDate: string | null = null;
     if (body.due_date) {
@@ -162,6 +196,8 @@ export async function POST(request: Request) {
     // Nobody picked: the person who handles the client gets it.
     const assigneeId = assignee.value ?? (await getHandledBy(ctx.supabase, ctx.accountId, contact.value));
 
+    // Before migration 101 there is no payment_status column: a pre-order
+    // can't be stored, so say so rather than silently saving it as paid.
     const insert = (website_order_id: string) =>
       ctx.supabase
         .from("jobs")
@@ -175,6 +211,7 @@ export async function POST(request: Request) {
           due_date: dueDate,
           amount,
           notes,
+          ...(unpaid ? { payment_status: "unpaid" } : {}),
         })
         .select(JOB_SELECT)
         .single();
@@ -183,10 +220,27 @@ export async function POST(request: Request) {
     for (let attempt = 2; offline && error?.code === "23505" && attempt <= 20; attempt++) {
       ({ data: job, error } = await insert(orderFor(attempt)!));
     }
+    if (unpaid && isMissingColumn(error)) {
+      return NextResponse.json({ error: "'Not paid yet' isn't set up yet (migration 101)." }, { status: 503 });
+    }
     if (error || !job) return jobsDbError(error, "create the job");
 
+    if (taskRef.value) {
+      const { error: linkErr } = await supabaseAdmin()
+        .from("action_items")
+        .update({ job_id: job.id })
+        .eq("id", taskRef.value)
+        .eq("account_id", ctx.accountId)
+        .is("job_id", null);
+      if (linkErr) console.error("[jobs] task not linked to the new job:", linkErr.message);
+    }
+
     const evErr = await recordJobEvents(ctx.supabase, ctx.userId, [
-      { job_id: job.id, event_type: "created", to_stage: job.stage, details: { source: offline ? "offline" : "manual" } },
+      { job_id: job.id, event_type: "created", to_stage: job.stage, details: {
+          source: offline ? "offline" : "manual",
+          ...(unpaid ? { unpaid: true } : {}),
+          ...(taskRef.value ? { task_id: taskRef.value } : {}),
+        } },
     ]);
     if (evErr) console.error("[jobs] history write failed:", evErr);
     // A new client's first job: whoever it went to now handles the client.

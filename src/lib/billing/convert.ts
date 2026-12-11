@@ -2,7 +2,8 @@
 // Convert a quotation into a proforma or tax invoice (single or bulk).
 // Copies client, company, Billed From / To, items (SAC, discounts, GST),
 // ledger lines and the CGST/SGST/IGST split; the quotation becomes
-// "Invoiced" and remembers its invoice.
+// "Invoiced" and remembers its invoice. Jobs started from the quotation
+// (pre-orders) are linked to the new invoice.
 // ============================================================
 
 import { randomBytes } from "node:crypto";
@@ -193,6 +194,18 @@ export async function convertQuotationToInvoice(
     .update({ status: "invoiced", converted_invoice_id: invoice.id, updated_at: new Date().toISOString() })
     .eq("id", quote.id);
   if (qErr) console.warn("[billing/convert] quotation status not updated:", qErr.message);
+
+  // Pre-orders (migration 101): work started from this quotation now shows
+  // the invoice's payment status. Before the migration the column is
+  // missing and this is skipped.
+  const { error: jobsErr } = await supabase
+    .from("jobs")
+    .update({ invoice_id: invoice.id })
+    .eq("account_id", quote.account_id)
+    .eq("quotation_id", quote.id);
+  if (jobsErr && !["42703", "PGRST204"].includes(jobsErr.code ?? "")) {
+    console.warn("[billing/convert] jobs not linked to the invoice:", jobsErr.message);
+  }
 
   const { data: complete } = await supabase.from("invoices").select("*, items:invoice_items(*)").eq("id", invoice.id).single();
   return { ok: true, invoice: (complete ?? invoice) as Record<string, unknown> & { id: string; invoice_number: string } };

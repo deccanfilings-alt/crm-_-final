@@ -206,6 +206,42 @@ Orders taken at the office, by phone or walk-in have no website order. **Jobs �
 - Everything else is the same as any job: stages, assignee, due date (with reasons), My work and the monthly report.
 - API: `POST /api/jobs` with `offline: true` and optional `offline_ref`. Rules: `src/lib/jobs/offline.ts`. No migration.
 
+## Pre-orders: work before payment (11 Dec 2026, migration 101)
+
+Work often starts before the client pays. A job can now exist before payment and shows where its money stands.
+
+- **Payment on a job** (`src/lib/jobs/payment.ts`):
+  - linked to an invoice → the invoice decides: **Paid**, **Part paid** or **Invoiced** (not paid yet);
+  - otherwise `payment_status = unpaid` → **Not paid** (pre-order);
+  - otherwise **Paid**: website orders and every job from before this.
+  - A cancelled invoice is ignored.
+- **Three ways to start one:**
+  - **Jobs → New job → Offline order**, tick **Not paid yet**.
+  - **Quotation → ⋯ → Start work (jobs)**: one job per quotation line (service name, line amount), stored as
+    `OFF-<quote number>` (`-2`, `-3` for more lines), not paid, linked to the quotation. Clicking again only adds
+    services that have no job yet. Tasks linked to a line join its job. Route: `POST /api/quotations/:id/start-work`.
+  - **Task → Make this a job**: the job takes the task's client and assignee, and the task joins the job, so the work
+    shows in Jobs and in the Workspace app. `POST /api/jobs` with `task_id`.
+- **Getting paid:**
+  - Converting the quotation to an invoice links its jobs to that invoice, so payments recorded in Billing show on the
+    jobs by themselves.
+  - Without an invoice, **Mark paid** in the job drawer (`PATCH /api/jobs/:id` `{ paid: true }`, history: "Marked paid").
+- **Where it shows:**
+  - a badge on job cards (only when money is owed);
+  - a Payment column in the list;
+  - the Payment filter;
+  - "· N not paid" in the Jobs header (click it to filter);
+  - the drawer;
+  - the Sheets export.
+- **Who sees it:** everyone who sees Jobs.
+- **Database:** `jobs.payment_status` (`unpaid` / `paid` / NULL = paid), `jobs.quotation_id`, `jobs.invoice_id`.
+  Undo: `supabase/undo/101_job_pre_orders.undo.sql`.
+- **Before migration 101 is run:**
+  - existing screens work as before;
+  - "Not paid yet", Mark paid and Start work say the migration is needed.
+- **Fixed with it:** the New job **Create job** button stayed greyed out for offline orders (it wanted a website
+  order number), so no offline job could be made from the screen.
+
 ## Close without acknowledgement (8 Dec 2026)
 
 > **11 Dec 2026: the acknowledgement step is gone.** Clicking **Closed** closes the job with nothing to upload or type

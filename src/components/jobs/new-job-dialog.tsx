@@ -26,16 +26,26 @@ interface ContactHit {
   phone: string | null;
 }
 
+/** Pre-fill from a task ("Make this a job"). */
+export interface NewJobFromTask {
+  taskId: string;
+  title: string;
+  contact: ContactHit | null;
+  assigneeId: string | null;
+}
+
 export function NewJobDialog({
   open,
   onOpenChange,
   members,
   onCreated,
+  fromTask = null,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   members: TeamMember[];
   onCreated: (job: Job) => void;
+  fromTask?: NewJobFromTask | null;
 }) {
   const [serviceName, setServiceName] = useState("");
   // Most hand-made jobs are offline orders (office, phone, walk-in);
@@ -50,22 +60,25 @@ export function NewJobDialog({
   const [contactQuery, setContactQuery] = useState("");
   const [contactHits, setContactHits] = useState<ContactHit[]>([]);
   const [contact, setContact] = useState<ContactHit | null>(null);
+  // Pre-orders: work often starts before the client pays.
+  const [notPaid, setNotPaid] = useState(false);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (!open) return;
-    setServiceName("");
+    setServiceName(fromTask?.title.slice(0, 200) ?? "");
+    setNotPaid(false);
     setKind("offline");
     setOfflineRef("");
     setOrderId("");
     setItemId("");
-    setAssigneeId("");
+    setAssigneeId(fromTask?.assigneeId ?? "");
     setDueDate("");
     setAmount("");
     setContactQuery("");
     setContactHits([]);
-    setContact(null);
-  }, [open]);
+    setContact(fromTask?.contact ?? null);
+  }, [open, fromTask]);
 
   // Client search, debounced.
   useEffect(() => {
@@ -99,6 +112,8 @@ export function NewJobDialog({
           assignee_id: assigneeId || null,
           due_date: dueDate || null,
           amount: amount || null,
+          ...(notPaid ? { paid: false } : {}),
+          ...(fromTask ? { task_id: fromTask.taskId } : {}),
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -119,10 +134,11 @@ export function NewJobDialog({
       <DialogContent className="sm:max-w-md">
         <form onSubmit={submit} className="space-y-4">
           <DialogHeader>
-            <DialogTitle>New job</DialogTitle>
+            <DialogTitle>{fromTask ? "Make this task a job" : "New job"}</DialogTitle>
             <DialogDescription>
-              Offline orders (office, phone, walk-in) are entered here. Website orders usually arrive by
-              themselves; add one by hand only if it&apos;s missing.
+              {fromTask
+                ? "The task joins the new job, so the work shows in Jobs and in the Workspace app."
+                : "Offline orders (office, phone, walk-in) are entered here. Website orders usually arrive by themselves; add one by hand only if it's missing."}
             </DialogDescription>
           </DialogHeader>
 
@@ -243,11 +259,28 @@ export function NewJobDialog({
             <Input id="nj-amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
           </div>
 
+          {kind === "offline" && (
+            <label className="flex items-start gap-2 rounded-lg border border-border px-3 py-2 text-sm">
+              <input
+                type="checkbox"
+                className="mt-0.5 h-4 w-4 accent-primary"
+                checked={notPaid}
+                onChange={(e) => setNotPaid(e.target.checked)}
+              />
+              <span>
+                <span className="font-medium">Not paid yet</span>
+                <span className="block text-xs text-muted-foreground">
+                  Work starts before payment. The job shows &quot;Not paid&quot; until it&apos;s marked paid or its invoice is paid.
+                </span>
+              </span>
+            </label>
+          )}
+
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>
               Cancel
             </Button>
-            <Button type="submit" disabled={saving || !serviceName.trim() || !orderId.trim()}>
+            <Button type="submit" disabled={saving || !serviceName.trim() || (kind === "website" && !orderId.trim())}>
               {saving && <Loader2 className="h-4 w-4 animate-spin" />}
               Create job
             </Button>

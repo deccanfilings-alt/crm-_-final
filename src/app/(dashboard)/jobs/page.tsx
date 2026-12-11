@@ -7,7 +7,7 @@ import { Briefcase, CloudDownload, Columns3, List, Loader2, Plus, RefreshCw } fr
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { GatedButton } from "@/components/ui/gated-button";
-import { JobCard, formatDueDate } from "@/components/jobs/job-card";
+import { JobCard, PaymentBadge, formatDueDate } from "@/components/jobs/job-card";
 import { JobDrawer, StageChip } from "@/components/jobs/job-drawer";
 import { NewJobDialog } from "@/components/jobs/new-job-dialog";
 import { ImportJobsDialog } from "@/components/jobs/import-jobs-dialog";
@@ -19,6 +19,7 @@ import { cn } from "@/lib/utils";
 import { todayIST } from "@/lib/dates";
 import { FINISHED_STAGES, JOB_STAGES, STAGE_INFO, isJobOverdue, type JobStage } from "@/lib/jobs/stages";
 import { clientLabel, orderLabel, type Job, type TeamMember } from "@/lib/jobs/types";
+import { jobPayment, matchesPaymentFilter, type PaymentFilter } from "@/lib/jobs/payment";
 
 type View = "board" | "list";
 
@@ -42,6 +43,7 @@ export default function JobsPage() {
   const [assigneeFilter, setAssigneeFilter] = useState<string>("");
   const [serviceFilter, setServiceFilter] = useState("");
   const [overdueOnly, setOverdueOnly] = useState(false);
+  const [paymentFilter, setPaymentFilter] = useState<"" | PaymentFilter>("");
   const [showFinished, setShowFinished] = useState(false);
 
   const [openJobId, setOpenJobId] = useState<string | null>(null);
@@ -105,9 +107,10 @@ export default function JobsPage() {
       if (assigneeFilter && !["me", "none"].includes(assigneeFilter) && j.assignee_id !== assigneeFilter) return false;
       if (svc && !j.service_name.toLowerCase().includes(svc)) return false;
       if (overdueOnly && !isJobOverdue(j, today)) return false;
+      if (paymentFilter && !matchesPaymentFilter(jobPayment(j), paymentFilter)) return false;
       return true;
     });
-  }, [jobs, stageFilter, assigneeFilter, serviceFilter, overdueOnly, user?.id, today]);
+  }, [jobs, stageFilter, assigneeFilter, serviceFilter, overdueOnly, paymentFilter, user?.id, today]);
 
   const boardStages = useMemo(
     () => JOB_STAGES.filter((s) => showFinished || !FINISHED_STAGES.includes(s)),
@@ -125,6 +128,7 @@ export default function JobsPage() {
   }, []);
 
   const overdueCount = useMemo(() => jobs.filter((j) => isJobOverdue(j, today)).length, [jobs, today]);
+  const owedCount = useMemo(() => jobs.filter((j) => jobPayment(j).owed).length, [jobs]);
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-4">
@@ -135,9 +139,18 @@ export default function JobsPage() {
             <Briefcase className="h-6 w-6 text-primary" /> Jobs
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            One job per service a client bought. {jobs.length} open
+            One job per service, paid or not paid yet. {jobs.length} open
             {overdueCount > 0 && (
               <span className="font-medium text-red-600 dark:text-red-400"> · {overdueCount} overdue</span>
+            )}
+            {owedCount > 0 && (
+              <button
+                type="button"
+                onClick={() => setPaymentFilter(paymentFilter === "owed" ? "" : "owed")}
+                className="font-medium text-amber-700 hover:underline dark:text-amber-300"
+              >
+                {" "}· {owedCount} not paid
+              </button>
             )}
           </p>
         </div>
@@ -224,6 +237,18 @@ export default function JobsPage() {
             </option>
           ))}
         </select>
+        <select
+          aria-label="Payment"
+          className={SELECT_CLASS}
+          value={paymentFilter}
+          onChange={(e) => setPaymentFilter(e.target.value as "" | PaymentFilter)}
+        >
+          <option value="">Any payment</option>
+          <option value="owed">Not paid (all)</option>
+          <option value="not_paid">Not paid, not invoiced</option>
+          <option value="invoiced">Invoiced, not paid</option>
+          <option value="paid">Paid</option>
+        </select>
         <Input
           aria-label="Service"
           value={serviceFilter}
@@ -261,7 +286,7 @@ export default function JobsPage() {
           <Briefcase className="h-10 w-10 text-muted-foreground" />
           <p className="mt-3 font-medium">No jobs yet</p>
           <p className="mt-1 max-w-sm text-sm text-muted-foreground">
-            Paid website orders will appear here once the website is connected. You can also add a job by hand.
+            Website orders arrive by themselves. Add office orders with New job (tick “Not paid yet” for pre-orders), start work from a quotation, or make a task a job.
           </p>
         </div>
       ) : view === "board" ? (
@@ -304,12 +329,13 @@ export default function JobsPage() {
                 <th className="px-3 py-2 font-medium">Stage</th>
                 <th className="px-3 py-2 font-medium">Assignee</th>
                 <th className="px-3 py-2 font-medium">Due</th>
+                <th className="px-3 py-2 font-medium">Payment</th>
               </tr>
             </thead>
             <tbody>
               {filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-3 py-8 text-center text-muted-foreground">
+                  <td colSpan={7} className="px-3 py-8 text-center text-muted-foreground">
                     No jobs match these filters.
                   </td>
                 </tr>
@@ -347,6 +373,9 @@ export default function JobsPage() {
                         )}
                       >
                         {job.due_date ? formatDueDate(job.due_date) : "—"}
+                      </td>
+                      <td className="px-3 py-2 text-[11px]">
+                        <PaymentBadge payment={jobPayment(job)} showPaid />
                       </td>
                     </tr>
                   );

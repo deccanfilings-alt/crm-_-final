@@ -1,5 +1,6 @@
 import type { JobStage } from "./stages";
 import { isOfflineOrder, offlineLabel } from "./offline";
+import type { JobPaymentStatus, LinkedInvoice } from "./payment";
 
 /** A job as the /api/jobs routes return it. */
 export interface Job {
@@ -27,6 +28,12 @@ export interface Job {
   contact: { id: string; name: string | null; phone: string | null; company: string | null } | null;
   assignee: { user_id: string; full_name: string | null; avatar_url: string | null } | null;
   website_order_url: string | null;
+  /** Migration 101 (absent before it runs). NULL = paid. */
+  payment_status?: JobPaymentStatus | null;
+  quotation_id?: string | null;
+  invoice_id?: string | null;
+  /** The linked invoice, added by the API. */
+  invoice?: LinkedInvoice | null;
 }
 
 export interface JobEvent {
