@@ -85,6 +85,30 @@ My Action Items and Team Action Items are one page, **Work → Tasks** (`/tasks`
 The old addresses (`/action-items`, `/team-action-items`, with `?task=` / `?member=`) redirect, so old notification
 links still open the right task. Saved sidebars with the old items show one **Tasks** item.
 
+### My tasks → Today: carry-forward (9 Dec 2026)
+
+My tasks opens on **Today** (`src/components/tasks/my-day-view.tsx`, logic `src/lib/tasks/my-day.ts`): every open
+task assigned to me in four groups: **Carried forward** (still open from earlier days, oldest first, "N days late"),
+**Today**, **Upcoming**, **Done today**. A carried task keeps its original due date, so late counts stay honest; it only
+moves when someone moves it (with a reason). Row actions: priority dot, Done (goes to review when the task needs it),
+Move date (keeps the time of day). Search covers task, client and service. No database change.
+
+### Team → Audit (10 Dec 2026, migration 099)
+
+Team Leaders and owners: **Tasks → Team → Audit** (`src/components/tasks/team-audit-view.tsx`, logic
+`src/lib/tasks/audit.ts`, list `GET /api/action-items/audit?from&to`).
+
+- One card per person: done in the range, done late, carried, open, not audited. People with 3+ carried or 3+ late
+  come first, marked.
+- **Open now** (every open task) or **Done** in a range (this/last week, this/last month).
+- Filters: person, audited / not audited (default: not audited yet), priority, search; one list or grouped by client.
+- On each row: change priority, reassign (open tasks), **Audit** tick; tick many rows to set priority, reassign or
+  mark audited at once.
+- **Audited** = `action_items.audited_at` / `audited_by` (099). Only Team Leaders/owners may set or clear it: the
+  API refuses others (403) and a database trigger enforces it too, filling in who and when itself. Ticking and
+  clearing are logged in the task's history (`audited`, `audit_cleared`).
+- Before 099 is applied the screen works without the tick and says so.
+
 ## My work (8 Dec 2026)
 
 **Work → My work** (`/my-work`): one page per person with what needs them now. Everyone sees only their own.

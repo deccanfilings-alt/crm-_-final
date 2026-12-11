@@ -24,6 +24,7 @@ import {
   Clock,
   TrendingUp,
   Crown,
+  ShieldCheck,
 } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
 import { Button } from "@/components/ui/button";
@@ -53,6 +54,7 @@ import { TeamPlanner } from "@/components/tasks/team-planner";
 import { KpiProgressCards } from "@/components/tasks/kpi-progress-cards";
 import { TaskSheet } from "@/components/tasks/task-sheet";
 import { MemberTasksSheet } from "@/components/tasks/member-tasks-sheet";
+import { TeamAuditView } from "@/components/tasks/team-audit-view";
 import type { ActionItem } from "@/components/tasks/types";
 import { todayIST } from "@/lib/dates";
 
@@ -93,6 +95,7 @@ function TeamActionItemsContent() {
   // Member drill-down: ?member=<user_id> opens their full action-item history.
   const memberParam = searchParams?.get("member") ?? null;
   const [memberRefresh, setMemberRefresh] = useState(0);
+  const [auditRefresh, setAuditRefresh] = useState(0);
 
   const setMemberInUrl = useCallback(
     (userId: string | null) => {
@@ -324,6 +327,7 @@ function TeamActionItemsContent() {
   }, [groupedByAgent, isToday]);
 
   const handleUpdateTask = (updated: ActionItem) => {
+    setAuditRefresh((n) => n + 1);
     setItems((prev) =>
       prev.map((item) => (item.id === updated.id ? updated : item))
     );
@@ -340,6 +344,7 @@ function TeamActionItemsContent() {
   };
 
   const handleDeleteTask = (id: string) => {
+    setAuditRefresh((n) => n + 1);
     setItems((prev) => prev.filter((item) => item.id !== id));
     setTeamOverdueTasks((prev) => prev.filter((item) => item.id !== id));
     setActiveTask(null);
@@ -365,6 +370,9 @@ function TeamActionItemsContent() {
             <TabsList>
               <TabsTrigger value="dashboard" className="gap-1.5">
                 <LayoutDashboard className="h-4 w-4" /> Dashboard
+              </TabsTrigger>
+              <TabsTrigger value="audit" className="gap-1.5">
+                <ShieldCheck className="h-4 w-4" /> Audit
               </TabsTrigger>
               <TabsTrigger value="plans" className="gap-1.5">
                 <CalendarDays className="h-4 w-4" /> Weekly/Quarterly Plans
@@ -708,6 +716,18 @@ function TeamActionItemsContent() {
         )}
 
         {/* TAB 2: PLANS */}
+        {activeTab === "audit" && (
+          <div className="min-h-0 flex-1">
+            <TeamAuditView
+              reloadKey={auditRefresh}
+              onOpenTask={(task) => {
+                setActiveTask(task);
+                setSheetOpen(true);
+              }}
+            />
+          </div>
+        )}
+
         {activeTab === "plans" && <TeamPlanner />}
 
         {/* TAB 3: DAILY TASKS */}

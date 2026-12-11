@@ -26,7 +26,10 @@ export type TaskEventName =
   | "completed_with_job"
   | "cancelled_with_job"
   /** Why the due date moved: from_value = reason code, to_value = note (src/lib/due-change.ts). */
-  | "due_reason";
+  | "due_reason"
+  /** Tasks -> Team -> Audit: a Team Leader/owner ticked or cleared "Audited" (migration 099). */
+  | "audited"
+  | "audit_cleared";
 
 export interface TaskEventRow {
   action_item_id: string;

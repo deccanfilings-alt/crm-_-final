@@ -8,7 +8,7 @@ export interface ActionItemEvent {
     // Added by the app (lib/tasks/events.ts), not the trigger:
     | 'comment_added' | 'created_from_order' | 'created_from_quotation_followup'
     | 'created_from_recurrence' | 'completed_by_document_upload' | 'due_reason'
-    | 'completed_with_job' | 'cancelled_with_job';
+    | 'completed_with_job' | 'cancelled_with_job' | 'audited' | 'audit_cleared';
   from_value: string | null;
   to_value: string | null;
   created_at: string;
@@ -64,4 +64,8 @@ export interface ActionItem {
   contact?: { id: string; name: string | null } | null;
   job?: { id: string; service_name: string | null } | null;
   job_id?: string | null;
+  /** "Audited" tick (migration 099): set by a Team Leader/owner. */
+  audited_at?: string | null;
+  audited_by?: string | null;
+  auditor?: { full_name: string | null } | null;
 }
