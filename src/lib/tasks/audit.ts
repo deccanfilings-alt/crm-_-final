@@ -25,6 +25,7 @@ export interface AuditTask {
   contact?: { name: string | null } | null;
   job?: { service_name: string | null } | null;
   assignee?: { full_name: string | null } | null;
+  time_spent_minutes?: number | null;
 }
 
 export interface PersonSummary {
@@ -35,6 +36,10 @@ export interface PersonSummary {
   done: number;
   doneLate: number;
   unaudited: number;
+  /** Minutes entered on tasks done in the range (migration 100). */
+  minutes: number;
+  /** Tasks done in the range with no time entered. */
+  noTime: number;
   /** Many tasks carried or finished late: worth a look. */
   needsAttention: boolean;
 }
@@ -50,7 +55,7 @@ export function summarizeTeam(open: AuditTask[], done: AuditTask[], today: strin
     const id = t.assignee_id ?? "none";
     let p = by.get(id);
     if (!p) {
-      p = { userId: id, name: t.assignee?.full_name || "Unassigned", open: 0, carried: 0, done: 0, doneLate: 0, unaudited: 0, needsAttention: false };
+      p = { userId: id, name: t.assignee?.full_name || "Unassigned", open: 0, carried: 0, done: 0, doneLate: 0, unaudited: 0, minutes: 0, noTime: 0, needsAttention: false };
       by.set(id, p);
     }
     return p;
@@ -66,6 +71,8 @@ export function summarizeTeam(open: AuditTask[], done: AuditTask[], today: strin
     p.done++;
     if (finishedLate(t)) p.doneLate++;
     if (!t.audited_at) p.unaudited++;
+    if (typeof t.time_spent_minutes === "number") p.minutes += t.time_spent_minutes;
+    else p.noTime++;
   }
   const list = [...by.values()];
   for (const p of list) p.needsAttention = p.carried >= 3 || p.doneLate >= 3;

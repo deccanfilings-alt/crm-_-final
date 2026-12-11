@@ -379,12 +379,16 @@ export function TaskSheet({ task, open, onOpenChange, onUpdate, onDelete }: Task
     }
     setSaving(true);
     try {
+      // Time spent (migration 100): only sent when changed, so saving works before 100 is applied.
+      const timeChanged = (formData.time_spent_minutes ?? null) !== (task.time_spent_minutes ?? null);
+      const timePart = timeChanged ? { time_spent_minutes: formData.time_spent_minutes ?? null } : {};
       const payload: Record<string, any> = isAssigneeOnly
         ? {
             status: formData.status,
             description: formData.description,
             subtasks: formData.subtasks,
             estimated_hours: formData.estimated_hours,
+            ...timePart,
           }
         : {
             title: formData.title,
@@ -403,6 +407,7 @@ export function TaskSheet({ task, open, onOpenChange, onUpdate, onDelete }: Task
             conversation_id: formData.conversation_id,
             estimated_hours: formData.estimated_hours,
             ...(dueMoved ? { due_reason: dueReason.reason, due_note: dueReason.note.trim() || null } : {}),
+            ...timePart,
           };
 
       const res = await fetch(`/api/action-items/${task.id}`, {
@@ -611,7 +616,7 @@ export function TaskSheet({ task, open, onOpenChange, onUpdate, onDelete }: Task
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
             <div className="flex flex-col gap-1.5">
               <Label className="px-1">Target Date</Label>
               <Input 
@@ -640,6 +645,22 @@ export function TaskSheet({ task, open, onOpenChange, onUpdate, onDelete }: Task
                 placeholder="e.g. 2.5"
                 value={formData.estimated_hours ?? ""} 
                 onChange={(e) => setFormData({ ...formData, estimated_hours: e.target.value ? parseFloat(e.target.value) : null })} 
+              />
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <Label className="px-1">Time spent (min)</Label>
+              <Input
+                type="number"
+                min={0}
+                max={6000}
+                step="1"
+                placeholder="e.g. 45"
+                value={formData.time_spent_minutes ?? ""}
+                onChange={(e) => {
+                  const n = e.target.value === "" ? null : Math.round(Number(e.target.value));
+                  setFormData({ ...formData, time_spent_minutes: n !== null && Number.isFinite(n) ? Math.min(Math.max(n, 0), 6000) : null });
+                }}
               />
             </div>
           </div>

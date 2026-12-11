@@ -25,6 +25,17 @@ describe("summarizeTeam", () => {
     expect(u2).toMatchObject({ name: "Meena", open: 1, carried: 0, done: 1, doneLate: 0, unaudited: 1 });
   });
 
+  it("adds up time on tasks done in the range and counts those without a time", () => {
+    const done = [
+      t("a", "u1", { status: "completed", completed_at: "2026-12-10T05:00:00Z", time_spent_minutes: 30 }),
+      t("b", "u1", { status: "completed", completed_at: "2026-12-10T06:00:00Z", time_spent_minutes: 90 }),
+      t("c", "u1", { status: "completed", completed_at: "2026-12-10T07:00:00Z" }),
+    ];
+    // Open tasks don't count towards time, even if one has minutes.
+    const open = [t("d", "u1", { time_spent_minutes: 999 })];
+    expect(summarizeTeam(open, done, TODAY)[0]).toMatchObject({ minutes: 120, noTime: 1 });
+  });
+
   it("puts people who need attention first", () => {
     const open = [t("x", "u2"), ...["1", "2", "3"].map((i) => t(i, "u1", { target_date: "2026-12-01" }))];
     const list = summarizeTeam(open, [], TODAY);
