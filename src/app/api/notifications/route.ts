@@ -45,7 +45,22 @@ export async function PATCH(req: Request) {
     }
 
     const body = await req.json();
-    const { id, all } = body;
+    const { id, all, conversation_id } = body;
+
+    // Opening a chat clears its client-message alert (docs/notifications.md).
+    if (typeof conversation_id === "string" && /^[0-9a-f-]{36}$/i.test(conversation_id)) {
+      const { error } = await supabase
+        .from("notifications")
+        .update({ read: true })
+        .eq("user_id", user.id)
+        .eq("type", "client_message")
+        .eq("read", false)
+        .eq("metadata->>conversation_id", conversation_id);
+      if (error) {
+        return NextResponse.json({ error: error.message }, { status: 500 });
+      }
+      return NextResponse.json({ success: true, conversation_id });
+    }
 
     if (all) {
       // Mark all notifications as read for current user

@@ -7,12 +7,20 @@ import { createClient } from "@/lib/supabase/client";
 import { playNotificationChime } from "@/lib/sound/notification-sound";
 import { toast } from "sonner";
 import type { RealtimeChannel } from "@supabase/supabase-js";
+import { DEFAULT_PREFERENCES, shouldPopUp, type AlertPreferences } from "@/lib/notifications/preferences";
 
 export interface NotificationItem {
   id: string;
   account_id: string;
   user_id: string;
-  type: "task_assigned" | "team_mention" | "team_message" | "conversation_assigned" | "system";
+  type:
+    | "task_assigned"
+    | "team_mention"
+    | "team_message"
+    | "conversation_assigned"
+    | "client_message"
+    | "system"
+    | (string & {});
   title: string;
   body: string;
   link?: string | null;
@@ -30,6 +38,13 @@ interface GlobalNotificationContextType {
   markAsRead: (id: string) => Promise<void>;
   markAllAsRead: () => Promise<void>;
   refreshNotifications: () => Promise<void>;
+  /** Alert settings (docs/notifications.md). */
+  preferences: AlertPreferences;
+  /** False until migration 103 is run (settings can't be saved yet). */
+  preferencesReady: boolean;
+  savePreferences: (next: AlertPreferences) => Promise<boolean>;
+  /** Opening a chat clears its client-message alert. */
+  markConversationRead: (conversationId: string) => void;
 }
 
 const GlobalNotificationContext = createContext<GlobalNotificationContextType>({
@@ -41,7 +56,18 @@ const GlobalNotificationContext = createContext<GlobalNotificationContextType>({
   markAsRead: async () => {},
   markAllAsRead: async () => {},
   refreshNotifications: async () => {},
+  preferences: DEFAULT_PREFERENCES,
+  preferencesReady: false,
+  savePreferences: async () => false,
+  markConversationRead: () => {},
 });
+
+/** The chat on screen right now (Inbox, tab visible), if any. */
+function chatOnScreen(): string | null {
+  if (typeof window === "undefined" || document.visibilityState !== "visible") return null;
+  if (!window.location.pathname.startsWith("/inbox")) return null;
+  return new URLSearchParams(window.location.search).get("c");
+}
 
 export function GlobalNotificationProvider({ children }: { children: React.ReactNode }) {
   const { user, profile } = useAuth();
@@ -50,6 +76,11 @@ export function GlobalNotificationProvider({ children }: { children: React.React
   const [loading, setLoading] = useState(false);
   const [desktopPermission, setDesktopPermission] = useState<NotificationPermission | "unsupported">("default");
   
+  const [preferences, setPreferences] = useState<AlertPreferences>(DEFAULT_PREFERENCES);
+  const [preferencesReady, setPreferencesReady] = useState(false);
+  const prefsRef = useRef<AlertPreferences>(DEFAULT_PREFERENCES);
+  // Last chime per chat, so a burst of client messages chimes once.
+  const lastChimeRef = useRef<Map<string, number>>(new Map());
   const assignedAgentsRef = useRef<Map<string, string | null>>(new Map());
   const channelsRef = useRef<RealtimeChannel[]>([]);
 
@@ -104,6 +135,58 @@ export function GlobalNotificationProvider({ children }: { children: React.React
     refreshNotifications();
   }, [refreshNotifications]);
 
+  // Alert settings.
+  useEffect(() => {
+    if (!user) return;
+    let live = true;
+    fetch("/api/notifications/preferences", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!live || !d?.preferences) return;
+        prefsRef.current = d.preferences;
+        setPreferences(d.preferences);
+        setPreferencesReady(d.ready !== false);
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [user]);
+
+  const savePreferences = useCallback(async (next: AlertPreferences): Promise<boolean> => {
+    const res = await fetch("/api/notifications/preferences", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(next),
+    });
+    const d = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      toast.error(d.error || "Could not save your alert settings");
+      return false;
+    }
+    prefsRef.current = d.preferences;
+    setPreferences(d.preferences);
+    setPreferencesReady(true);
+    toast.success("Alert settings saved");
+    return true;
+  }, []);
+
+  const markConversationRead = useCallback((conversationId: string) => {
+    setNotifications((prev) =>
+      prev.map((n) =>
+        n.type === "client_message" && !n.read && n.metadata?.conversation_id === conversationId
+          ? { ...n, read: true }
+          : n,
+      ),
+    );
+    // Always ask the server: the alert may be older than the 30 shown.
+    fetch("/api/notifications", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ conversation_id: conversationId }),
+    }).catch(() => undefined);
+  }, []);
+
   const unreadCount = notifications.filter((n) => !n.read).length;
 
   const markAsRead = useCallback(async (id: string) => {
@@ -141,14 +224,23 @@ export function GlobalNotificationProvider({ children }: { children: React.React
       body,
       link,
       type,
+      chatId,
     }: {
       title: string;
       body: string;
       link?: string;
       type: NotificationItem["type"];
+      chatId?: string;
     }) => {
-      // 1. Play audio chime
-      playNotificationChime();
+      const prefs = prefsRef.current;
+      // Switched off, or quiet hours: the bell still has it, no pop-up.
+      if (!shouldPopUp(prefs, type)) return;
+
+      // 1. Play audio chime (once per chat per 20 s for client messages)
+      const now = Date.now();
+      const quietChat = !!chatId && now - (lastChimeRef.current.get(chatId) ?? 0) < 20_000;
+      if (chatId) lastChimeRef.current.set(chatId, now);
+      if (prefs.sound && !quietChat) playNotificationChime();
 
       // 2. Display interactive Sonner toast
       toast(title, {
@@ -172,6 +264,9 @@ export function GlobalNotificationProvider({ children }: { children: React.React
           const nativeNotice = new Notification(title, {
             body,
             icon: "/favicon.ico",
+            // One desktop notice per chat: a new message replaces the old one.
+            ...(chatId ? { tag: `chat-${chatId}` } : {}),
+            silent: !prefs.sound,
           });
           if (link) {
             nativeNotice.onclick = () => {
@@ -205,18 +300,45 @@ export function GlobalNotificationProvider({ children }: { children: React.React
           table: "notifications",
           filter: `user_id=eq.${user.id}`,
         },
+        (payload) => handleIncoming(payload.new as NotificationItem)
+      )
+      // A client-message alert is updated as more messages arrive.
+      .on(
+        "postgres_changes",
+        {
+          event: "UPDATE",
+          schema: "public",
+          table: "notifications",
+          filter: `user_id=eq.${user.id}`,
+        },
         (payload) => {
           const item = payload.new as NotificationItem;
-          setNotifications((prev) => [item, ...prev.filter((n) => n.id !== item.id)]);
-          dispatchAlert({
-            title: item.title,
-            body: item.body,
-            link: item.link || undefined,
-            type: item.type,
-          });
+          if (item.read) {
+            setNotifications((prev) => prev.map((n) => (n.id === item.id ? item : n)));
+            return;
+          }
+          handleIncoming(item);
         }
       )
       .subscribe();
+
+    function handleIncoming(item: NotificationItem) {
+      const chatId = item.type === "client_message" ? (item.metadata?.conversation_id as string | undefined) : undefined;
+      // Already looking at that chat: no alert, and it's read.
+      if (chatId && chatOnScreen() === chatId) {
+        setNotifications((prev) => [{ ...item, read: true }, ...prev.filter((n) => n.id !== item.id)]);
+        markConversationRead(chatId);
+        return;
+      }
+      setNotifications((prev) => [item, ...prev.filter((n) => n.id !== item.id)]);
+      dispatchAlert({
+        title: item.title,
+        body: item.body,
+        link: item.link || undefined,
+        type: item.type,
+        chatId,
+      });
+    }
 
     // Realtime tasks alerts are delivered via persistent notification table to prevent duplicate pop-ups
 
@@ -274,7 +396,7 @@ export function GlobalNotificationProvider({ children }: { children: React.React
       channelsRef.current.forEach((ch) => supabase.removeChannel(ch));
       channelsRef.current = [];
     };
-  }, [user, profile?.account_id, dispatchAlert]);
+  }, [user, profile?.account_id, dispatchAlert, markConversationRead]);
 
   return (
     <GlobalNotificationContext.Provider
@@ -287,6 +409,10 @@ export function GlobalNotificationProvider({ children }: { children: React.React
         markAsRead,
         markAllAsRead,
         refreshNotifications,
+        preferences,
+        preferencesReady,
+        savePreferences,
+        markConversationRead,
       }}
     >
       {children}

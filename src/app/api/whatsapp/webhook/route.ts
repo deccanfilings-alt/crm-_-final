@@ -13,6 +13,7 @@ import { verifyMetaWebhookSignature } from '@/lib/whatsapp/webhook-signature'
 import { runAutomationsForTrigger } from '@/lib/automations/engine'
 import { dispatchInboundToFlows } from '@/lib/flows/engine'
 import { keepEarlyStatus } from '@/lib/whatsapp/status-backlog'
+import { notifyClientMessage } from '@/lib/notifications/client-message'
 import {
   handleTemplateWebhookChange,
   isTemplateWebhookField,
@@ -900,6 +901,22 @@ async function processMessage(
     isFirstInboundMessage,
   })
   const flowConsumed = flowResult.consumed
+
+  // Alert the team (docs/notifications.md): the chat's person, else the
+  // client's handler, else owner / Team Leaders / Team Members. Not while a
+  // bot flow is handling the client (its hand-off alert covers that).
+  // Never throws; not awaited so Meta gets its 200 quickly.
+  if (!flowConsumed) {
+    void notifyClientMessage(supabaseAdmin(), {
+      accountId,
+      conversationId: conversation.id,
+      contactId: contactRecord.id,
+      clientName: contactRecord.name || contactName || contactRecord.phone || senderPhone,
+      assignedAgentId: conversation.assigned_agent_id ?? null,
+      text: contentText,
+      type: message.type,
+    })
+  }
 
   // Fire any automations that react to this webhook event. All dispatches
   // run here (not earlier) so the contact, conversation, and inbound
