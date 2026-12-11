@@ -11,8 +11,10 @@ import {
   Megaphone,
   Inbox,
   Volume2,
-  ExternalLink,
+  Settings,
+  MessageCircle,
 } from "lucide-react";
+import { AlertSettingsDialog } from "@/components/layout/alert-settings-dialog";
 import {
   Popover,
   PopoverContent,
@@ -34,11 +36,13 @@ export function NotificationBell() {
   } = useGlobalNotifications();
 
   const [open, setOpen] = useState(false);
-  const [filter, setFilter] = useState<"all" | "unread" | "tasks" | "mentions">("all");
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [filter, setFilter] = useState<"all" | "unread" | "clients" | "tasks" | "mentions">("all");
 
   const filteredNotifications = notifications.filter((item) => {
     if (filter === "unread") return !item.read;
-    if (filter === "tasks") return item.type === "task_assigned";
+    if (filter === "clients") return item.type === "client_message";
+    if (filter === "tasks") return item.type.startsWith("task") || item.type === "job_assigned";
     if (filter === "mentions") return item.type === "team_mention";
     return true;
   });
@@ -59,6 +63,8 @@ export function NotificationBell() {
         return <ClipboardList className="h-4 w-4 text-blue-500" />;
       case "team_mention":
         return <Megaphone className="h-4 w-4 text-amber-500" />;
+      case "client_message":
+        return <MessageCircle className="h-4 w-4 text-green-600" />;
       case "conversation_assigned":
         return <Inbox className="h-4 w-4 text-emerald-500" />;
       default:
@@ -67,6 +73,8 @@ export function NotificationBell() {
   };
 
   return (
+    <>
+    <AlertSettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
         type="button"
@@ -96,17 +104,32 @@ export function NotificationBell() {
               </span>
             )}
           </div>
-          {unreadCount > 0 && (
+          <div className="flex items-center gap-1">
+            {unreadCount > 0 && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={markAllAsRead}
+                className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground gap-1"
+              >
+                <CheckCheck className="h-3.5 w-3.5" />
+                <span>Mark all read</span>
+              </Button>
+            )}
             <Button
               variant="ghost"
               size="sm"
-              onClick={markAllAsRead}
-              className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground gap-1"
+              aria-label="Alert settings"
+              title="Alert settings"
+              onClick={() => {
+                setOpen(false);
+                setSettingsOpen(true);
+              }}
+              className="h-7 w-7 p-0 text-muted-foreground hover:text-foreground"
             >
-              <CheckCheck className="h-3.5 w-3.5" />
-              <span>Mark all read</span>
+              <Settings className="h-3.5 w-3.5" />
             </Button>
-          )}
+          </div>
         </div>
 
         {/* Desktop Notification Prompt */}
@@ -133,6 +156,7 @@ export function NotificationBell() {
             [
               { id: "all", label: "All" },
               { id: "unread", label: `Unread (${unreadCount})` },
+              { id: "clients", label: "Clients" },
               { id: "tasks", label: "Tasks" },
               { id: "mentions", label: "Mentions" },
             ] as const
@@ -160,7 +184,7 @@ export function NotificationBell() {
               <Bell className="h-8 w-8 mb-2 opacity-30" />
               <p className="text-xs font-medium text-foreground">You&apos;re all caught up</p>
               <p className="text-[11px] text-muted-foreground mt-0.5">
-                New task assignments and team mentions will appear here in real-time.
+                Client messages, tasks and team mentions will appear here in real time.
               </p>
             </div>
           ) : (
@@ -208,5 +232,6 @@ export function NotificationBell() {
         </div>
       </PopoverContent>
     </Popover>
+    </>
   );
 }

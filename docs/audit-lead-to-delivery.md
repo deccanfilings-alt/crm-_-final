@@ -183,7 +183,8 @@ Active automation/flow counts: **Q8**.
 | **Website** | order/payment/status WhatsApps (incl. statuses changed from the CRM via §12.5) |
 
 **To staff:** in-app notifications (task assigned, comment/mention, team chat, conversation
-assigned by flow handoff, task reminders/digest, quotation accepted). ❌ No staff email or WhatsApp
+assigned by flow handoff, task reminders/digest, quotation accepted, and client WhatsApp
+messages; see docs/notifications.md). ❌ No staff email or WhatsApp
 alerts. Email exists only for sending quotations/invoices to clients.
 
 **Duplicate-message risks**

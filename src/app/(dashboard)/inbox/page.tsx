@@ -7,6 +7,7 @@ import type { Conversation, Message, Contact, ConversationStatus } from "@/types
 import { useRealtime } from "@/hooks/use-realtime";
 import { useAuth } from "@/hooks/use-auth";
 import { useGlobalPresence } from "@/hooks/use-global-presence";
+import { useGlobalNotifications } from "@/hooks/use-global-notifications";
 import { ConversationList } from "@/components/inbox/conversation-list";
 import { MessageThread } from "@/components/inbox/message-thread";
 import { ContactSidebar } from "@/components/inbox/contact-sidebar";
@@ -23,6 +24,7 @@ export default function InboxPage() {
   const searchParams = useSearchParams();
   const { user, profile } = useAuth();
   const { setViewingConversation, getViewingAgents } = useGlobalPresence();
+  const { markConversationRead } = useGlobalNotifications();
   /**
    * `?c=<id>` deep-link support. Used when landing here from the
    * dashboard's recent-conversations list so the right thread opens
@@ -72,6 +74,11 @@ export default function InboxPage() {
       setViewingConversation(null);
     };
   }, [activeConversation?.id, setViewingConversation]);
+
+  // Opening a chat clears its client-message alert in the bell.
+  useEffect(() => {
+    if (activeConversation?.id) markConversationRead(activeConversation.id);
+  }, [activeConversation?.id, markConversationRead]);
 
   const viewingAgents = activeConversation ? getViewingAgents(activeConversation.id) : [];
 
