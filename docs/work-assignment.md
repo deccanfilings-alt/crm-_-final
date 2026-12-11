@@ -172,6 +172,45 @@ shown to owners only** (same rule as the Workspace page).
 Tasks, jobs and moves count for whoever has the task or job **now**. API: `GET /api/reports/monthly?month=YYYY-MM`
 (`&format=csv`). Maths: `src/lib/reports/monthly.ts`. No migration.
 
+### Monthly report: task detail (11 Dec 2026)
+
+**Productivity → Monthly report** has three tabs: **By person** (the table above), **Tasks** and **By client**.
+
+- **The month's tasks:**
+  - due in the month;
+  - done in the month;
+  - due earlier and still open (carried into the month).
+- **Tasks:** one row per task, sorted by client then due date. Columns:
+  - client;
+  - task (with the job's service);
+  - person;
+  - due;
+  - **Result** (as of today; days late use India dates):
+    - Done on time;
+    - Done late · N days;
+    - Carried forward · N days (open and past due);
+    - Open, not due yet;
+    - Cancelled;
+  - done on;
+  - time spent ("not entered" when done without one);
+  - date moves this month;
+  - the Audited tick.
+  - Filters: person, result, search, client.
+- **By client:** one line per client. Columns:
+  - tasks;
+  - done;
+  - done late;
+  - carried forward;
+  - open;
+  - time spent on done tasks (and how many were done without a time);
+  - people;
+  - services.
+  - Click a client to see its tasks. The person filter narrows it to one person's clients.
+- **Downloads:** CSV and Google Sheets follow the tab you are on.
+- **Who sees what:** Team Leaders and owners see everyone; Team Members see only their own tasks.
+- API: `GET /api/reports/monthly/tasks?month=YYYY-MM` (`&format=csv&view=tasks|clients`). Maths:
+  `src/lib/reports/task-detail.ts`. No migration. Time spent and Audited fill in once migrations 100 and 099 are run.
+
 ## Import Handled by (8 Dec 2026)
 
 **Contacts → Import Handled by** (Team Leaders and owners) fills Handled by from the old records.

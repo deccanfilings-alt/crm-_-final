@@ -3,6 +3,8 @@
 // Monthly report (docs/work-assignment.md, "Monthly report"): one line per
 // person for a month. Team Leaders and owners see everyone; Team Members see
 // themselves. Workspace hours appear for owners only. Data: GET /api/reports/monthly.
+// Tabs Tasks / By client: every task of the month and one line per client
+// (src/components/reports/task-detail-view.tsx).
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
@@ -14,6 +16,15 @@ import { DUE_CHANGE_REASONS } from "@/lib/due-change";
 import { pct, type PersonMonth } from "@/lib/reports/monthly";
 import { todayIST } from "@/lib/dates";
 import { ExportToSheetsButton } from "@/components/google/export-to-sheets-button";
+import { TaskDetailView } from "@/components/reports/task-detail-view";
+import { cn } from "@/lib/utils";
+
+type Tab = "people" | "tasks" | "clients";
+const TABS: Array<[Tab, string]> = [
+  ["people", "By person"],
+  ["tasks", "Tasks"],
+  ["clients", "By client"],
+];
 
 interface Report {
   month: string;
@@ -40,6 +51,14 @@ export default function MonthlyReportPage() {
   const [month, setMonth] = useState(() => todayIST().slice(0, 7));
   const [data, setData] = useState<Report | null>(null);
   const [loading, setLoading] = useState(true);
+  const [tab, setTab] = useState<Tab>("people");
+  const [client, setClient] = useState("");
+  const [reloadKey, setReloadKey] = useState(0);
+  const csvUrl =
+    tab === "people"
+      ? `/api/reports/monthly?month=${month}&format=csv`
+      : `/api/reports/monthly/tasks?month=${month}&format=csv&view=${tab}`;
+  const sheetTitle = { people: "Monthly report", tasks: "Monthly tasks", clients: "Monthly by client" }[tab];
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -91,27 +110,56 @@ export default function MonthlyReportPage() {
           className="h-9 w-44 bg-muted"
           aria-label="Month"
         />
-        <Button variant="outline" size="icon" onClick={() => void load()} disabled={loading} title="Refresh">
+        <Button variant="outline" size="icon" onClick={() => { void load(); setReloadKey((k) => k + 1); }} disabled={loading} title="Refresh">
           <RefreshCw className={`size-4 ${loading ? "animate-spin" : ""}`} />
         </Button>
         <a
-          href={`/api/reports/monthly?month=${month}&format=csv`}
+          href={csvUrl}
           className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border px-3 text-sm hover:bg-muted"
         >
           <Download className="size-4" /> CSV
         </a>
         <ExportToSheetsButton
           className="h-9"
-          title={`Monthly report ${month}`}
+          title={`${sheetTitle} ${month}`}
           getCsv={async () => {
-            const r = await fetch(`/api/reports/monthly?month=${month}&format=csv`);
+            const r = await fetch(csvUrl);
             if (!r.ok) throw new Error("Couldn't load the report");
             return r.text();
           }}
         />
       </div>
 
-      {!data || !totals ? (
+      <div className="inline-flex w-fit shrink-0 rounded-lg border border-border p-0.5" role="tablist" aria-label="Report view">
+        {TABS.map(([value, label]) => (
+          <button
+            key={value}
+            type="button"
+            role="tab"
+            aria-selected={tab === value}
+            onClick={() => setTab(value)}
+            className={cn(
+              "rounded-md px-3 py-1 text-sm font-medium",
+              tab === value ? "bg-muted text-foreground" : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {tab !== "people" ? (
+        <TaskDetailView
+          month={month}
+          mode={tab}
+          client={client}
+          reloadKey={reloadKey}
+          onClient={(c) => {
+            setClient(c);
+            if (c) setTab("tasks");
+          }}
+        />
+      ) : !data || !totals ? (
         <div className="flex justify-center py-12 text-muted-foreground">
           {loading ? <Loader2 className="size-5 animate-spin" /> : "Could not load the report."}
         </div>
