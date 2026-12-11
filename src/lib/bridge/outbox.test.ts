@@ -75,6 +75,22 @@ describe("enqueueJobSync", () => {
     expect(db.tables.integration_outbox).toHaveLength(1);
   });
 
+  it("never takes the website back from completed (Nidhin's order, 5 Dec 2026)", async () => {
+    // Website: completed. CRM job moved Filed -> Review -> Filed, or re-opened.
+    for (const stage of ["filed", "review", "preparing", "new", "awaiting_client"] as const) {
+      const { db, admin, job } = setup({ stage, last_website_status: "completed" });
+      expect(await enqueueJobSync(admin, job, { env: ENV })).toMatchObject({ queued: 0, skipped: "nothing_to_send" });
+      expect(db.tables.integration_outbox ?? []).toHaveLength(0);
+    }
+  });
+
+  it("also when completed is still waiting in the queue", async () => {
+    const { db, admin, job } = setup({ stage: "closed", ack_waived_reason: "x" } as Partial<SyncJob>);
+    await enqueueJobSync(admin, job, { env: ENV }); // completed queued
+    expect(await enqueueJobSync(admin, { ...job, stage: "filed" }, { env: ENV })).toMatchObject({ queued: 0 });
+    expect(db.tables.integration_outbox.map((r: { payload: { status: string } }) => r.payload.status)).toEqual(["completed"]);
+  });
+
   it("sends the reason with rejected", async () => {
     const { db, admin, job } = setup({ stage: "awaiting_client", stage_reason: "Send the PAN card" });
     await enqueueJobSync(admin, job, { env: ENV });

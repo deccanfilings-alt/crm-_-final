@@ -101,7 +101,12 @@ export async function enqueueJobSync(
       .limit(1);
     const pendingStatus = (queued as Array<{ payload: { status?: string } }> | null)?.[0]?.payload?.status;
     const effective = pendingStatus ?? job.last_website_status;
-    if (target !== effective) {
+    // Once the website has the item as completed, never send it backwards
+    // (11 Dec 2026: moving a job Filed -> Review -> Filed told the client
+    // "in progress" again after it was completed). Re-opening a job in the
+    // CRM no longer changes the website.
+    const wouldUndoCompleted = effective === "completed" && target !== "completed";
+    if (target !== effective && !wouldUndoCompleted) {
       const eventId = randomUUID();
       const payload: Record<string, unknown> = {
         event_id: eventId,

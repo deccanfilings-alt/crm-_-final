@@ -208,6 +208,15 @@ Orders taken at the office, by phone or walk-in have no website order. **Jobs â†
 
 ## Close without acknowledgement (8 Dec 2026)
 
+> **11 Dec 2026: the acknowledgement step is gone.** Clicking **Closed** closes the job with nothing to upload or type
+> (the upload never worked reliably for the team). The CRM records "Closed without an acknowledgement (not needed)" in
+> `ack_waived_reason`, which keeps 094's database rule happy, so no migration was needed. When the website marks an item
+> **completed**, the CRM now closes the job itself (reason "Marked completed on the website") and finishes its open
+> tasks; it no longer creates "Upload the acknowledgement" tasks. Imported completed orders arrive **Closed**.
+> Once the website has an item as completed, the CRM never sends it "in progress" again (that happened to order
+> DCF-20261204-0003 on 5 Dec, and the client was told it was in progress). A job still open here while the website says
+> completed shows **Website: completed**. Old acknowledgement files stay viewable. The text below is kept for history.
+
 Closing a job normally needs the acknowledgement file (the portal's receipt: ITR-V, GST ARN, MCA SRN, etc.). Some
 services never get one (US Accounting, bookkeeping, advice). For those, **Team Leaders and owners** can click
 **Closed â†’ "No acknowledgement for this service? Close without one"**, type why, and close.

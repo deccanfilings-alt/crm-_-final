@@ -226,7 +226,7 @@ one event per item).
 | `placed` | → *New* |
 | `rejected` | → *Awaiting client*, with `reason` (or "Action required on the website" if none) |
 | `in_progress` | → *Preparing*, unless the job is already in *Preparing*, *Review* or *Filed* |
-| `completed` | → *Filed* (if earlier), plus a CRM task "upload the acknowledgement". The CRM only closes a job when the acknowledgement file is uploaded in the CRM. |
+| `completed` | → *Closed* (CRM change of 11 Dec 2026; no acknowledgement step). Before: → *Filed* plus a CRM task "upload the acknowledgement". |
 
 Closed or cancelled jobs are not changed, and an item with no job is skipped; if nothing changes
 the result is `ignored`.
@@ -642,7 +642,9 @@ the order. The client downloads it from their dashboard; it is never served at a
 { "ok": true, "event_id": "…", "result": "processed", "details": { "document_id": 9102 } }
 ```
 
-When a job is closed, send the acknowledgement **first**, then the `completed` status (§12.5).
+When a job is closed, send the acknowledgement **first**, then the `completed` status (§12.5). Since 11 Dec 2026 jobs
+usually close with no acknowledgement file, so only `completed` is sent. Once the website has an item as `completed`,
+the CRM never sends it a lower status, even if the job is re-opened in the CRM.
 
 ### 12.7 `GET /api/integrations/crm/orders?updated_since=…&limit=…&offset=…`
 

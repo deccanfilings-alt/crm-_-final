@@ -10,7 +10,8 @@ import { websiteStatusFor, type JobStage } from "./stages";
 export function isInStep(stage: JobStage, websiteStatus: string | null): boolean {
   if (stage === "cancelled") return true; // the website has no cancelled status
   if (websiteStatusFor(stage) === websiteStatus) return true;
-  // Website says completed; the CRM is waiting for the acknowledgement.
+  // Website says completed, job at Filed: jobs from before 11 Dec 2026, when
+  // the CRM waited for an acknowledgement. Fine.
   return websiteStatus === "completed" && stage === "filed";
 }
 
@@ -36,6 +37,19 @@ export function jobSyncState(job: {
   }
   // Nothing sent from the CRM yet (or the website link isn't on): no badge.
   if (!job.last_synced_at) return null;
+  if (isInStep(job.stage, job.last_website_status) && job.stage !== "filed") {
+    return { tone: "ok", label: "Synced", detail: null };
+  }
+  // The website has it completed but the job is still open here. The CRM
+  // never sends the website backwards (11 Dec 2026), so this won't "sync":
+  // say what's going on instead of "Syncing…".
+  if (job.last_website_status === "completed" && job.stage !== "closed") {
+    return {
+      tone: "pending",
+      label: "Website: completed",
+      detail: "The website shows this order as completed. Close the job here when the work is done.",
+    };
+  }
   if (isInStep(job.stage, job.last_website_status)) {
     return { tone: "ok", label: "Synced", detail: null };
   }

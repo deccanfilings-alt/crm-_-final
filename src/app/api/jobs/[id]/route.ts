@@ -4,9 +4,9 @@
 //                       (moving or clearing a set due date needs due_reason: src/lib/due-change.ts)
 //                       (Team Member and up)
 //
-// Stage rules live in src/lib/jobs/stages.ts: closing needs the
-// acknowledgement on file (upload it via POST .../acknowledgement,
-// which closes the job), awaiting_client needs a reason.
+// Stage rules live in src/lib/jobs/stages.ts: closing needs nothing
+// (11 Dec 2026, the acknowledgement step was removed; the job records that
+// none was needed), awaiting_client needs a reason.
 //
 // Every change writes job_events. A stage change also queues the new
 // status for the website (integration_outbox, docs/bridge-events.md §12)
@@ -24,7 +24,7 @@ import {
   websiteOrderUrl,
   type JobEventInput,
 } from "@/lib/jobs/api";
-import { checkStageChange, type JobStage } from "@/lib/jobs/stages";
+import { NO_ACK_NEEDED, checkStageChange, type JobStage } from "@/lib/jobs/stages";
 import { enqueueJobSync, type SyncJob } from "@/lib/bridge/outbox";
 import { deliverSoon } from "@/lib/bridge/outbox-runner";
 import { supabaseAdmin } from "@/lib/flows/admin-client";
@@ -146,7 +146,7 @@ export async function PATCH(request: Request, { params }: Params) {
         event_type: "stage_changed",
         from_stage: job.stage,
         to_stage: to,
-        details: check.ackWaived
+        details: check.ackWaived && check.ackWaived !== NO_ACK_NEEDED
           ? { reason: check.ackWaived, without_ack: true }
           : check.reason
             ? { reason: check.reason }

@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { todayIST } from "@/lib/dates";
-import type { JobStage } from "@/lib/jobs/stages";
+import { NO_ACK_WEBSITE, type JobStage } from "@/lib/jobs/stages";
 import { isInStep } from "@/lib/jobs/sync-state";
 import { upsertContact, type BridgeContext } from "./handlers";
 import { DEFAULT_REJECT_REASON } from "./website-status";
@@ -107,7 +107,7 @@ const IMPORT_STAGE: Record<WebsiteItem["status"], JobStage> = {
   placed: "new",
   in_progress: "preparing",
   rejected: "awaiting_client",
-  completed: "filed",
+  completed: "closed", // 11 Dec 2026: no acknowledgement step (was "filed")
 };
 
 /** Which website items become jobs. Pure, so the dry run and the import agree. */
@@ -193,6 +193,9 @@ export async function applyImport(ctx: BridgeContext, plan: ImportPlan): Promise
               stage: row.stage,
               stage_reason: row.reason,
               last_website_status: it.status,
+              ...(row.stage === "closed"
+                ? { closed_at: new Date().toISOString(), ack_waived_reason: NO_ACK_WEBSITE }
+                : {}),
             },
           ],
           { onConflict: "account_id,website_order_id,website_item_id", ignoreDuplicates: true },
@@ -213,7 +216,7 @@ export async function applyImport(ctx: BridgeContext, plan: ImportPlan): Promise
           order_id: it.order_id,
           item_id: it.item_id,
           website_status: it.status,
-          ...(it.status === "completed" ? { note: "imported; acknowledgement not on file" } : {}),
+          ...(it.status === "completed" ? { note: "imported as completed on the website" } : {}),
         },
       });
     } catch (e) {

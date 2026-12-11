@@ -139,11 +139,17 @@ describe("PATCH /api/jobs/:id", () => {
     expect((await patch({ stage: "review" })).status).toBe(403);
   });
 
-  it("can't close without an acknowledgement", async () => {
+  it("closes with one click, recording that no acknowledgement was needed (11 Dec 2026)", async () => {
     const res = await patch({ stage: "closed" });
-    expect(res.status).toBe(400);
-    expect((await res.json()).error).toMatch(/acknowledgement/);
-    expect(state.calls.some((c) => c.op === "update")).toBe(false);
+    expect(res.status).toBe(200);
+    const upd = state.calls.find((c) => c.table === "jobs" && c.op === "update")!;
+    expect(upd.payload).toMatchObject({
+      stage: "closed",
+      ack_waived_reason: "Closed without an acknowledgement (not needed)",
+      ack_waived_by: "user-me",
+    });
+    const ev = state.calls.find((c) => c.table === "job_events" && c.op === "insert")!;
+    expect(ev.payload).toEqual([expect.objectContaining({ event_type: "stage_changed", to_stage: "closed", details: {} })]);
   });
 
   it("needs a reason for awaiting_client, and stores it with the event", async () => {
@@ -197,14 +203,12 @@ describe("PATCH /api/jobs/:id", () => {
     ]);
   });
 
-  it("lets Team Members and up close without an acknowledgement, with a reason", async () => {
+  it("still keeps a reason when one is given", async () => {
     // Viewers can't.
     state.role = "viewer";
     expect((await patch({ stage: "closed", close_without_ack: "No govt filing" })).status).toBe(403);
 
     state.role = "agent";
-    expect((await patch({ stage: "closed", close_without_ack: "  " })).status).toBe(400);
-    expect((await patch({ stage: "closed" })).status).toBe(400);
 
     state.calls = [];
     const res = await patch({ stage: "closed", close_without_ack: "US Accounting: no government filing" });

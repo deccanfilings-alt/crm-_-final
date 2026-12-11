@@ -5,7 +5,7 @@ import { getHandledBy, setSourceIfUnknown } from "@/lib/contacts/handled-by";
 import { todayIST } from "@/lib/dates";
 import { logTaskEvents } from "@/lib/tasks/events";
 import { finishJobTasks, notifyJobsAssigned } from "@/lib/jobs/follow-up";
-import type { JobStage } from "@/lib/jobs/stages";
+import { NO_ACK_WEBSITE, type JobStage } from "@/lib/jobs/stages";
 import type { BridgeEvent, Customer, WhatsappSentEvent } from "./events";
 import { websiteStatusEffect } from "./website-status";
 
@@ -89,7 +89,12 @@ async function moveJob(ctx: BridgeContext, jobId: string, from: JobStage, to: Jo
   const moved = await check(
     ctx.admin
       .from("jobs")
-      .update({ stage: to, stage_reason: to === "awaiting_client" ? reason : null, closed_at: null })
+      .update(
+        to === "closed"
+          ? // No acknowledgement step any more: record why there's no file (094 needs a file or a reason).
+            { stage: to, stage_reason: null, closed_at: new Date().toISOString(), ack_waived_reason: NO_ACK_WEBSITE, ack_waived_by: null }
+          : { stage: to, stage_reason: to === "awaiting_client" ? reason : null, closed_at: null },
+      )
       .eq("id", jobId)
       .eq("account_id", ctx.accountId)
       .eq("stage", from)
@@ -287,6 +292,17 @@ async function itemStatusChanged(
       );
       taskCreated = true;
     }
+  }
+
+  // Closed by the website: the job's open tasks are done.
+  if (moved && effect.to === "closed") {
+    await finishJobTasks(ctx.admin, {
+      accountId: ctx.accountId,
+      jobIds: [job.id],
+      outcome: "closed",
+      actorId: null,
+      label: job.service_name ?? null,
+    });
   }
 
   if (!moved && !taskCreated) return { result: "ignored", details: { reason: "nothing to change", stage: job.stage } };
