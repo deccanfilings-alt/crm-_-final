@@ -1,11 +1,12 @@
 /**
  * Tasks -> My tasks -> "Today": one screen instead of searching by date.
- * Pure: open tasks in, three groups out. Days are India days (YYYY-MM-DD).
+ * Pure: open tasks in, four groups out. Days are India days (YYYY-MM-DD).
  *
  *   carried   still open, due before today: oldest first. The due date is
  *             NOT changed, so late counts in reports stay honest.
  *   today     due today: by priority, then time
- *   upcoming  due after today: soonest first
+ *   week      due in the next 7 days (tomorrow to today + 7): soonest first
+ *   later     due after that: soonest first
  */
 
 export interface MyDayTask {
@@ -24,8 +25,12 @@ export interface MyDayTask {
 export interface MyDayGroups<T> {
   carried: T[];
   today: T[];
-  upcoming: T[];
+  week: T[];
+  later: T[];
 }
+
+/** How far ahead the "Next 7 days" group reaches. */
+export const WEEK_AHEAD_DAYS = 7;
 
 const PRIORITY_RANK: Record<string, number> = { urgent: 0, high: 1, normal: 2, low: 3 };
 const CLOSED = new Set(["completed", "cancelled"]);
@@ -68,16 +73,18 @@ function byDateThenPriority(a: MyDayTask, b: MyDayTask): number {
 }
 
 export function groupMyDay<T extends MyDayTask>(tasks: T[], today: string, query = ""): MyDayGroups<T> {
-  const groups: MyDayGroups<T> = { carried: [], today: [], upcoming: [] };
+  const groups: MyDayGroups<T> = { carried: [], today: [], week: [], later: [] };
   for (const t of tasks) {
     if (CLOSED.has(t.status) || !t.target_date || !matchesSearch(t, query)) continue;
     if (t.target_date < today) groups.carried.push(t);
     else if (t.target_date === today) groups.today.push(t);
-    else groups.upcoming.push(t);
+    else if (daysBetween(today, t.target_date) <= WEEK_AHEAD_DAYS) groups.week.push(t);
+    else groups.later.push(t);
   }
   groups.carried.sort(byDateThenPriority);
   groups.today.sort(byPriorityThenTime);
-  groups.upcoming.sort(byDateThenPriority);
+  groups.week.sort(byDateThenPriority);
+  groups.later.sort(byDateThenPriority);
   return groups;
 }
 

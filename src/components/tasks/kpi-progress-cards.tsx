@@ -109,11 +109,14 @@ const METRIC_CONFIG = {
 interface KpiProgressCardsProps {
   userId?: string; // If specified, scope to this user; otherwise scope to logged in user or team
   isTeamView?: boolean;
+  /** One slim row (My tasks): small chips instead of big cards. */
+  compact?: boolean;
 }
 
 export function KpiProgressCards({
   userId: propUserId,
   isTeamView = false,
+  compact = false,
 }: KpiProgressCardsProps) {
   const { user, profile } = useAuth();
   const [period, setPeriod] = useState<"week" | "month">("week");
@@ -242,13 +245,13 @@ export function KpiProgressCards({
   }, [targets, effectiveUserId, isTeamView]);
 
   return (
-    <div className="space-y-3">
+    <div className={compact ? "flex flex-wrap items-center gap-x-4 gap-y-2" : "space-y-3"}>
       {/* Header with period toggle and action */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className={cn("flex flex-wrap items-center gap-2", !compact && "justify-between")}>
         <div className="flex items-center gap-2">
           <Target className="h-4 w-4 text-primary" />
           <h2 className="text-sm font-semibold tracking-tight">
-            {isTeamView ? "Team Performance & KPI Targets" : "My Measurable Targets"}
+            {isTeamView ? "Team Performance & KPI Targets" : compact ? "My targets" : "My Measurable Targets"}
           </h2>
           <div className="inline-flex items-center rounded-lg bg-muted p-0.5 text-xs font-medium">
             <button
@@ -261,7 +264,7 @@ export function KpiProgressCards({
                   : "text-muted-foreground hover:text-foreground"
               )}
             >
-              This Week
+              {compact ? "Week" : "This Week"}
             </button>
             <button
               type="button"
@@ -273,14 +276,14 @@ export function KpiProgressCards({
                   : "text-muted-foreground hover:text-foreground"
               )}
             >
-              This Month
+              {compact ? "Month" : "This Month"}
             </button>
           </div>
         </div>
 
         <Dialog open={modalOpen} onOpenChange={setModalOpen}>
-          <DialogTrigger render={<Button size="sm" variant="outline" className="h-8 gap-1.5 text-xs font-medium" />}>
-            <Plus className="h-3.5 w-3.5" /> Set Target
+          <DialogTrigger render={<Button size="sm" variant={compact ? "ghost" : "outline"} className={cn("gap-1.5 text-xs font-medium", compact ? "h-7 px-2" : "h-8")} />}>
+            <Plus className="h-3.5 w-3.5" /> {compact ? "Set target" : "Set Target"}
           </DialogTrigger>
           <DialogContent className="sm:max-w-[420px]">
             <DialogHeader>
@@ -361,8 +364,50 @@ export function KpiProgressCards({
         </Dialog>
       </div>
 
-      {/* Target cards grid */}
-      {loading ? (
+      {/* Slim chips (My tasks) */}
+      {compact ? (
+        loading ? (
+          <span className="text-xs text-muted-foreground">Loading…</span>
+        ) : myTargets.length === 0 ? (
+          <span className="text-xs text-muted-foreground">No targets this {period}.</span>
+        ) : (
+          <div className="flex flex-wrap items-center gap-2">
+            {myTargets.map((item) => {
+              const config = METRIC_CONFIG[item.metric] || METRIC_CONFIG.tasks_completed_on_time;
+              const pctRaw = item.percentage || 0;
+              const pct = Math.min(Math.max(pctRaw, 0), 100);
+              const bar = pctRaw >= 100 ? "bg-emerald-500" : pctRaw >= 70 ? "bg-primary" : pctRaw >= 40 ? "bg-amber-500" : "bg-rose-500";
+              return (
+                <div
+                  key={item.target_id}
+                  className="group flex items-center gap-2 rounded-full border bg-card px-3 py-1 text-xs"
+                  title={`${config.label}: ${config.format(item.actual_value || 0)} of ${config.format(item.target_value)} ${config.unit}`}
+                >
+                  <span className="font-medium">{config.label}</span>
+                  <span className="tabular-nums text-muted-foreground">
+                    {config.format(item.actual_value || 0)}/{config.format(item.target_value)}
+                  </span>
+                  <span className="h-1.5 w-12 overflow-hidden rounded-full bg-muted">
+                    <span className={cn("block h-full rounded-full", bar)} style={{ width: `${pct}%` }} />
+                  </span>
+                  <span className="tabular-nums font-semibold">{Math.round(pctRaw)}%</span>
+                  {(isAdminOrOwner || item.user_id === user?.id) && (
+                    <button
+                      type="button"
+                      onClick={(e) => handleDeleteTarget(item.target_id, e)}
+                      className="text-muted-foreground/60 opacity-0 transition-opacity hover:text-destructive group-hover:opacity-100"
+                      title="Delete target"
+                      aria-label="Delete target"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )
+      ) : loading ? (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           {[1, 2, 3, 4].map((i) => (
             <div

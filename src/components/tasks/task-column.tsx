@@ -10,7 +10,8 @@ interface TaskColumnProps {
   id: string;
   title: string;
   tasks: ActionItem[];
-  onAdd: (status: string) => void;
+  /** Leave out to hide the + button. */
+  onAdd?: (status: string) => void;
   onEdit: (task: ActionItem) => void;
 }
 
@@ -26,14 +27,16 @@ export function TaskColumn({ id, title, tasks, onAdd, onEdit }: TaskColumnProps)
             {tasks.length}
           </span>
         </div>
-        <Button
-          variant="ghost"
-          size="icon"
-          className="h-7 w-7 text-muted-foreground hover:text-foreground"
-          onClick={() => onAdd(id)}
-        >
-          <Plus className="h-4 w-4" />
-        </Button>
+        {onAdd && (
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-7 w-7 text-muted-foreground hover:text-foreground"
+            onClick={() => onAdd(id)}
+          >
+            <Plus className="h-4 w-4" />
+          </Button>
+        )}
       </div>
 
       <div

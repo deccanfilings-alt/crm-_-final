@@ -1,13 +1,15 @@
 "use client";
 
-// Tasks -> My tasks -> "Today" (src/lib/tasks/my-day.ts).
-// Every open task assigned to me on one screen: Carried forward (still open
-// from earlier days, oldest first), Today, Upcoming, Done today. No searching
-// by date. Quick actions on each row: priority, Done, Move date (with reason).
+// Tasks -> My tasks (src/lib/tasks/my-day.ts).
+// Every open task assigned to me on one screen: Overdue (still open from
+// earlier days, oldest first), Today, Next 7 days, Later, Done today. No
+// searching by date. Quick add at the top. Quick actions on each row:
+// priority, Done, Move date (with reason). "Board" shows the same tasks in
+// status columns.
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { CalendarClock, Check, ChevronDown, ChevronRight, Loader2, RefreshCw, Search } from "lucide-react";
+import { CalendarClock, Check, ChevronDown, ChevronRight, Loader2, Plus, RefreshCw, Search } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -22,6 +24,7 @@ import { daysBetween, groupMyDay, lateLabel, matchesSearch, movedDueAt } from "@
 import type { ActionItem } from "@/components/tasks/types";
 import { PRIORITIES, patchTask, priorityMeta } from "@/components/tasks/task-quick";
 import { TimeSpentDialog } from "@/components/tasks/time-spent-dialog";
+import { TaskBoard } from "@/components/tasks/task-board";
 import { formatMinutes, sumTimeSpent } from "@/lib/tasks/time-spent";
 
 const STATUS_BADGE: Record<string, string> = {
@@ -169,7 +172,8 @@ function Section({
 }
 
 // ── Move date dialog ────────────────────────────────────────────────────────
-function MoveDialog({ task, today, onClose, onMoved }: { task: ActionItem | null; today: string; onClose: () => void; onMoved: (t: ActionItem) => void }) {
+/** Move a task to another day, with the reason (also used by Team today). */
+export function MoveDialog({ task, today, onClose, onMoved }: { task: ActionItem | null; today: string; onClose: () => void; onMoved: (t: ActionItem) => void }) {
   const [date, setDate] = useState("");
   const [reason, setReason] = useState<DueReasonValue>({ reason: "", note: "" });
   const [saving, setSaving] = useState(false);
@@ -233,8 +237,77 @@ function MoveDialog({ task, today, onClose, onMoved }: { task: ActionItem | null
   );
 }
 
+// ── Quick add ───────────────────────────────────────────────────────────────
+function QuickAdd({ today, onAdded }: { today: string; onAdded: () => void }) {
+  const [title, setTitle] = useState("");
+  const [date, setDate] = useState(today);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => setDate(today), [today]);
+
+  const add = async () => {
+    const text = title.trim();
+    if (!text || saving) return;
+    setSaving(true);
+    try {
+      const res = await fetch("/api/action-items", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title: text, target_date: date || today, status: "todo" }),
+      });
+      if (!res.ok) throw new Error("Couldn't add the task");
+      setTitle("");
+      toast.success(date && date !== today ? `Added for ${formatDateOnlyIST(date)}` : "Added for today");
+      onAdded();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Couldn't add the task");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="flex shrink-0 items-center gap-2 rounded-lg border border-dashed bg-card/40 px-2 py-1.5">
+      <Plus className="ml-1 h-4 w-4 shrink-0 text-muted-foreground" />
+      <Input
+        value={title}
+        onChange={(e) => setTitle(e.target.value)}
+        onKeyDown={(e) => e.key === "Enter" && void add()}
+        placeholder="Add a task and press Enter…"
+        className="h-8 flex-1 border-0 bg-transparent shadow-none focus-visible:ring-0"
+        disabled={saving}
+        aria-label="New task"
+      />
+      <Input
+        type="date"
+        value={date}
+        min={today}
+        onChange={(e) => setDate(e.target.value)}
+        className="h-8 w-36 text-xs"
+        aria-label="Due date"
+        title="Due date (today unless you change it)"
+      />
+      <Button size="sm" className="h-8" onClick={() => void add()} disabled={saving || !title.trim()}>
+        {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : "Add"}
+      </Button>
+    </div>
+  );
+}
+
 // ── The view ────────────────────────────────────────────────────────────────
-export function MyDayView({ reloadKey, onOpenTask }: { reloadKey: number; onOpenTask: (t: ActionItem) => void }) {
+export function MyDayView({
+  reloadKey,
+  onOpenTask,
+  mode = "list",
+  toolbar,
+}: {
+  reloadKey: number;
+  onOpenTask: (t: ActionItem) => void;
+  /** "board": the same tasks (open + done today) in status columns. */
+  mode?: "list" | "board";
+  /** Extra buttons shown at the right of the search row. */
+  toolbar?: React.ReactNode;
+}) {
   const { user, isAdmin, isOwner } = useAuth();
   const [today, setToday] = useState(todayIST);
   const [openTasks, setOpenTasks] = useState<ActionItem[]>([]);
@@ -307,6 +380,24 @@ export function MyDayView({ reloadKey, onOpenTask }: { reloadKey: number; onOpen
     }
   };
 
+  // Board: drag to another column. Done here doesn't ask for the time (enter it in the details).
+  const moveStatus = async (taskId: string, status: string) => {
+    const task = openTasks.find((t) => t.id === taskId) ?? doneToday.find((t) => t.id === taskId);
+    if (!task || task.status === status) return;
+    replace({ ...task, status: status as ActionItem["status"] });
+    try {
+      await patchTask(taskId, { status });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Couldn't change the status");
+    } finally {
+      void load();
+    }
+  };
+  const boardTasks = useMemo(
+    () => [...openTasks, ...doneToday].filter((t) => matchesSearch(t, query)),
+    [openTasks, doneToday, query],
+  );
+
   const canApprove = (t: ActionItem) => isAdmin || isOwner || t.agent_id === user?.id;
 
   const rows = (list: ActionItem[], kind: "carried" | "today" | "upcoming") => (
@@ -328,6 +419,7 @@ export function MyDayView({ reloadKey, onOpenTask }: { reloadKey: number; onOpen
   );
 
   const nothingOpen = groups.carried.length + groups.today.length === 0;
+  const ahead = groups.week.length + groups.later.length;
 
   return (
     <div className="flex h-full flex-col gap-4 overflow-hidden">
@@ -339,14 +431,21 @@ export function MyDayView({ reloadKey, onOpenTask }: { reloadKey: number; onOpen
         <Button variant="ghost" size="sm" onClick={() => void load()} disabled={loading} title="Refresh">
           {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
         </Button>
+        {toolbar && <div className="ml-auto flex items-center gap-2">{toolbar}</div>}
       </div>
+
+      <QuickAdd today={today} onAdded={() => void load()} />
 
       {loading && openTasks.length === 0 ? (
         <div className="py-12 text-center text-muted-foreground">Loading tasks…</div>
+      ) : mode === "board" ? (
+        <div className="min-h-0 flex-1 overflow-hidden">
+          <TaskBoard tasks={boardTasks} onTaskMoved={(id, st) => void moveStatus(id, st)} onEditTask={onOpenTask} />
+        </div>
       ) : (
         <div className="min-h-0 flex-1 space-y-6 overflow-y-auto pb-6 pr-1">
           {groups.carried.length > 0 && (
-            <Section title="Carried forward" count={groups.carried.length} tone="danger" hint="still open from earlier days, oldest first">
+            <Section title="Overdue" count={groups.carried.length} tone="danger" hint="still open from earlier days, oldest first">
               {rows(groups.carried, "carried")}
             </Section>
           )}
@@ -361,9 +460,19 @@ export function MyDayView({ reloadKey, onOpenTask }: { reloadKey: number; onOpen
             )}
           </Section>
 
-          <Section title="Upcoming" count={groups.upcoming.length} collapsible defaultOpen={false}>
-            {groups.upcoming.length ? rows(groups.upcoming, "upcoming") : <p className="text-sm text-muted-foreground">Nothing scheduled ahead.</p>}
+          <Section title="Next 7 days" count={groups.week.length} collapsible>
+            {groups.week.length ? (
+              rows(groups.week, "upcoming")
+            ) : (
+              <p className="text-sm text-muted-foreground">{ahead ? "Nothing in the next 7 days." : "Nothing scheduled ahead."}</p>
+            )}
           </Section>
+
+          {groups.later.length > 0 && (
+            <Section title="Later" count={groups.later.length} collapsible defaultOpen={false}>
+              {rows(groups.later, "upcoming")}
+            </Section>
+          )}
 
           <Section title="Done today" count={done.length} collapsible defaultOpen={false} hint={doneTime.withTime ? `${formatMinutes(doneTime.minutes)} logged` : undefined}>
             {done.length ? (

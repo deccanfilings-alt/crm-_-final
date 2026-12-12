@@ -17,7 +17,13 @@ describe("groupMyDay", () => {
     const g = groupMyDay([t("b", "2026-12-08"), t("a", "2026-12-01"), t("c", TODAY), t("d", "2026-12-12")], TODAY);
     expect(g.carried.map((x) => x.id)).toEqual(["a", "b"]);
     expect(g.today.map((x) => x.id)).toEqual(["c"]);
-    expect(g.upcoming.map((x) => x.id)).toEqual(["d"]);
+    expect(g.week.map((x) => x.id)).toEqual(["d"]);
+  });
+
+  it("splits the days ahead into the next 7 days and later", () => {
+    const g = groupMyDay([t("far", "2026-12-17"), t("edge", "2026-12-16"), t("tomorrow", "2026-12-10")], TODAY);
+    expect(g.week.map((x) => x.id)).toEqual(["tomorrow", "edge"]);
+    expect(g.later.map((x) => x.id)).toEqual(["far"]);
   });
 
   it("leaves out finished and cancelled tasks", () => {
@@ -60,7 +66,7 @@ describe("groupMyDay", () => {
     expect(groupMyDay(tasks, TODAY, "ravi").carried.map((x) => x.id)).toEqual(["a"]);
     expect(groupMyDay(tasks, TODAY, "gst").today.map((x) => x.id)).toEqual(["b"]);
     const g = groupMyDay(tasks, TODAY, "form 16");
-    expect([g.carried.length, g.today.length, g.upcoming.length]).toEqual([0, 0, 1]);
+    expect([g.carried.length, g.today.length, g.later.length]).toEqual([0, 0, 1]);
   });
 });
 

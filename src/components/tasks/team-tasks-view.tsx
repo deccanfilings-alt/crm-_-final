@@ -5,18 +5,13 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   format,
   addDays,
-  subDays,
   startOfWeek,
   subWeeks,
   startOfMonth,
   endOfMonth,
 } from "date-fns";
 import {
-  ChevronLeft,
-  ChevronRight,
-  AlertCircle,
   CheckCircle2,
-  Circle,
   LayoutDashboard,
   CalendarDays,
   CheckSquare,
@@ -27,12 +22,10 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
-import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { toast } from "sonner";
 import { RequireRole } from "@/components/auth/require-role";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import {
   Select,
@@ -53,18 +46,11 @@ import {
 import { TeamPlanner } from "@/components/tasks/team-planner";
 import { KpiProgressCards } from "@/components/tasks/kpi-progress-cards";
 import { TaskSheet } from "@/components/tasks/task-sheet";
+import { TeamDayView } from "@/components/tasks/team-day-view";
 import { MemberTasksSheet } from "@/components/tasks/member-tasks-sheet";
 import { TeamAuditView } from "@/components/tasks/team-audit-view";
 import type { ActionItem } from "@/components/tasks/types";
 import { todayIST } from "@/lib/dates";
-
-const STATUS_LABELS: Record<string, string> = {
-  todo: "To Do",
-  in_progress: "In Progress",
-  review: "Review",
-  completed: "Completed",
-  cancelled: "Cancelled",
-};
 
 const PRIORITY_COLORS: Record<string, string> = {
   low: "bg-muted text-muted-foreground",
@@ -121,12 +107,6 @@ function TeamActionItemsContent() {
   const [teamOverdueTasks, setTeamOverdueTasks] = useState<ActionItem[]>([]);
   const [loadingDashboard, setLoadingDashboard] = useState(false);
 
-  // Daily Tasks state
-  const [currentDate, setCurrentDate] = useState<Date>(new Date());
-  const [items, setItems] = useState<ActionItem[]>([]);
-  const [loadingDaily, setLoadingDaily] = useState(false);
-  const [priorityFilter, setPriorityFilter] = useState<string>("all");
-  const [statusFilter, setStatusFilter] = useState<string>("all");
 
   // Task editor state
   const [activeTask, setActiveTask] = useState<ActionItem | null>(null);
@@ -205,29 +185,6 @@ function TeamActionItemsContent() {
       });
   }, [taskParam]);
 
-  // Daily Tasks fetch
-  const fetchDailyItems = async (date: Date) => {
-    setLoadingDaily(true);
-    try {
-      const dateStr = format(date, "yyyy-MM-dd");
-      const res = await fetch(`/api/action-items?date=${dateStr}`);
-      if (!res.ok) throw new Error("Failed to fetch team items");
-      const data = await res.json();
-      setItems(data);
-    } catch (error: any) {
-      toast.error(error.message);
-    } finally {
-      setLoadingDaily(false);
-    }
-  };
-
-  useEffect(() => {
-    if (activeTab === "daily") {
-      fetchDailyItems(currentDate);
-    }
-  }, [currentDate, activeTab]);
-
-  const isToday = format(currentDate, "yyyy-MM-dd") === format(new Date(), "yyyy-MM-dd");
 
   // Distinct teams for team filter dropdown
   const availableTeams = useMemo(() => {
@@ -293,44 +250,9 @@ function TeamActionItemsContent() {
     });
   }, [filteredStats]);
 
-  // Daily grouping
-  const groupedByAgent = useMemo(() => {
-    const groups: Record<
-      string,
-      { agent: NonNullable<ActionItem["assignee"]>; items: ActionItem[] }
-    > = {};
-    for (const item of items) {
-      if (priorityFilter !== "all" && item.priority !== priorityFilter) continue;
-      if (statusFilter !== "all" && item.status !== statusFilter) continue;
-
-      const assignee = item.assignee || item.agent;
-      if (!assignee) continue;
-
-      const id = item.assignee_id || item.agent_id;
-      if (!groups[id]) {
-        groups[id] = { agent: assignee, items: [] };
-      }
-      groups[id].items.push(item);
-    }
-    return Object.entries(groups);
-  }, [items, priorityFilter, statusFilter]);
-
-  const agentsWithZeroCompleted = useMemo(() => {
-    if (!isToday) return [];
-    return groupedByAgent
-      .filter(
-        ([_, group]) =>
-          group.items.length > 0 &&
-          group.items.every((i) => i.status !== "completed")
-      )
-      .map(([_, group]) => group.agent?.full_name || "Unknown User");
-  }, [groupedByAgent, isToday]);
 
   const handleUpdateTask = (updated: ActionItem) => {
     setAuditRefresh((n) => n + 1);
-    setItems((prev) =>
-      prev.map((item) => (item.id === updated.id ? updated : item))
-    );
     setTeamOverdueTasks((prev) =>
       updated.status === "completed" || updated.status === "cancelled"
         ? prev.filter((item) => item.id !== updated.id)
@@ -345,7 +267,6 @@ function TeamActionItemsContent() {
 
   const handleDeleteTask = (id: string) => {
     setAuditRefresh((n) => n + 1);
-    setItems((prev) => prev.filter((item) => item.id !== id));
     setTeamOverdueTasks((prev) => prev.filter((item) => item.id !== id));
     setActiveTask(null);
     setMemberRefresh((n) => n + 1);
@@ -378,7 +299,7 @@ function TeamActionItemsContent() {
                 <CalendarDays className="h-4 w-4" /> Weekly/Quarterly Plans
               </TabsTrigger>
               <TabsTrigger value="daily" className="gap-1.5">
-                <CheckSquare className="h-4 w-4" /> Daily Tasks
+                <CheckSquare className="h-4 w-4" /> Team today
               </TabsTrigger>
             </TabsList>
           </Tabs>
@@ -732,172 +653,13 @@ function TeamActionItemsContent() {
 
         {/* TAB 3: DAILY TASKS */}
         {activeTab === "daily" && (
-          <>
-            <div className="flex items-center justify-between shrink-0">
-              <div className="flex items-center gap-4 bg-muted/50 rounded-lg p-1">
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  onClick={() => setCurrentDate(subDays(currentDate, 1))}
-                >
-                  <ChevronLeft className="h-4 w-4" />
-                </Button>
-                <div className="w-32 text-center font-medium">
-                  {isToday ? "Today" : format(currentDate, "MMM d, yyyy")}
-                </div>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  onClick={() => setCurrentDate(addDays(currentDate, 1))}
-                >
-                  <ChevronRight className="h-4 w-4" />
-                </Button>
-              </div>
-
-              <div className="flex items-center gap-4">
-                <Select value={statusFilter} onValueChange={(val) => setStatusFilter(val || "all")}>
-                  <SelectTrigger className="w-[160px] h-9 text-xs">
-                    <SelectValue placeholder="Status" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">All Statuses</SelectItem>
-                    <SelectItem value="todo">To Do</SelectItem>
-                    <SelectItem value="in_progress">In Progress</SelectItem>
-                    <SelectItem value="review">Review</SelectItem>
-                    <SelectItem value="completed">Completed</SelectItem>
-                  </SelectContent>
-                </Select>
-
-                <Select value={priorityFilter} onValueChange={(val) => setPriorityFilter(val || "all")}>
-                  <SelectTrigger className="w-[160px] h-9 text-xs">
-                    <SelectValue placeholder="Priority" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">All Priorities</SelectItem>
-                    <SelectItem value="urgent">Urgent</SelectItem>
-                    <SelectItem value="high">High</SelectItem>
-                    <SelectItem value="normal">Normal</SelectItem>
-                    <SelectItem value="low">Low</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-
-            {agentsWithZeroCompleted.length > 0 && (
-              <Alert variant="destructive">
-                <AlertCircle className="h-4 w-4" />
-                <AlertTitle>Low Productivity Warning</AlertTitle>
-                <AlertDescription>
-                  The following agents have tasks planned for today but have completed <strong>0</strong> of them so far:{" "}
-                  {agentsWithZeroCompleted.join(", ")}.
-                </AlertDescription>
-              </Alert>
-            )}
-
-            {loadingDaily ? (
-              <div className="py-8 text-center text-muted-foreground shrink-0">Loading team tasks...</div>
-            ) : groupedByAgent.length === 0 ? (
-              <div className="py-12 text-center border-2 border-dashed rounded-lg shrink-0">
-                <p className="text-muted-foreground">No action items found for this day.</p>
-              </div>
-            ) : (
-              <div className="flex-1 overflow-y-auto min-h-0 pr-2">
-                <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-3">
-                  {groupedByAgent.map(([agentId, { agent, items }]) => {
-                    const completedCount = items.filter((i) => i.status === "completed").length;
-                    const progress =
-                      items.length === 0 ? 0 : Math.round((completedCount / items.length) * 100);
-                    const initials = (agent?.full_name || "Unknown")
-                      .split(" ")
-                      .filter(Boolean)
-                      .map((n) => n[0])
-                      .join("")
-                      .substring(0, 2)
-                      .toUpperCase();
-                    const isWarning = isToday && items.length > 0 && completedCount === 0;
-
-                    return (
-                      <Card key={agentId} className={isWarning ? "border-destructive/50" : ""}>
-                        <CardHeader className="pb-4 border-b bg-muted/20 flex flex-row items-center gap-4">
-                          <Avatar className="h-10 w-10">
-                            {agent?.avatar_url && <AvatarImage src={agent.avatar_url} />}
-                            <AvatarFallback className="text-xs">{initials || "U"}</AvatarFallback>
-                          </Avatar>
-                          <div className="flex-1">
-                            <CardTitle className="text-lg">{agent?.full_name || "Unknown User"}</CardTitle>
-                            <div className="text-sm text-muted-foreground mt-1">
-                              {completedCount} of {items.length} tasks completed ({progress}%)
-                            </div>
-                          </div>
-                        </CardHeader>
-                        <CardContent className="pt-4 space-y-2">
-                          <div className="w-full h-1.5 bg-secondary rounded-full overflow-hidden mb-4">
-                            <div
-                              className={`h-full transition-all duration-500 ${
-                                isWarning ? "bg-destructive" : "bg-emerald-500"
-                              }`}
-                              style={{ width: `${progress === 0 && isWarning ? 100 : progress}%` }}
-                            />
-                          </div>
-
-                          {items.map((item) => {
-                            const priorityColor = PRIORITY_COLORS[item.priority] || PRIORITY_COLORS.normal;
-
-                            return (
-                              <div
-                                key={item.id}
-                                onClick={() => {
-                                  setActiveTask(item);
-                                  setSheetOpen(true);
-                                }}
-                                className={`flex items-center justify-between p-2.5 rounded-lg border transition-colors cursor-pointer hover:border-primary/50 ${
-                                  item.status === "completed"
-                                    ? "bg-muted/50 border-transparent"
-                                    : "bg-background"
-                                }`}
-                              >
-                                <div className="flex items-start gap-3">
-                                  <div className="mt-0.5 text-muted-foreground">
-                                    {item.status === "completed" ? (
-                                      <CheckCircle2 className="h-5 w-5 text-emerald-500" />
-                                    ) : (
-                                      <Circle className="h-5 w-5" />
-                                    )}
-                                  </div>
-                                  <div>
-                                    <div
-                                      className={`${
-                                        item.status === "completed"
-                                          ? "line-through text-muted-foreground"
-                                          : "font-medium"
-                                      }`}
-                                    >
-                                      {item.title}
-                                    </div>
-                                    <div className="flex items-center gap-2 mt-1">
-                                      <Badge
-                                        variant="outline"
-                                        className={`text-[10px] h-4 px-1 capitalize ${priorityColor}`}
-                                      >
-                                        {item.priority}
-                                      </Badge>
-                                      <Badge variant="secondary" className="text-[10px] h-4 px-1 capitalize">
-                                        {STATUS_LABELS[item.status] || item.status}
-                                      </Badge>
-                                    </div>
-                                  </div>
-                                </div>
-                              </div>
-                            );
-                          })}
-                        </CardContent>
-                      </Card>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-          </>
+          <TeamDayView
+            reloadKey={auditRefresh}
+            onOpenTask={(t) => {
+              setActiveTask(t);
+              setSheetOpen(true);
+            }}
+          />
         )}
 
         <MemberTasksSheet
