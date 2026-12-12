@@ -36,6 +36,18 @@ When a client sends a WhatsApp message (and a running flow didn't take it), the 
 - The **Team chat** switch in Alert settings stops the pop-ups; the bell still gets them.
 - Code: `src/lib/team-chat/notify.ts` (called from `/api/team-chat/rooms/[roomId]/messages`).
 
+### Team chat: Seen (12 Dec 2026)
+
+Under my newest message in the open chat: **Seen 3:42 pm** in a DM, **Seen by Ravi, Meena and 2 others** in a channel
+(hover for each person's time). Logic `src/lib/team-chat/seen.ts`; read times from
+`GET /api/team-chat/rooms/[roomId]/read` (other current members of the account only). No migration: it uses
+`team_room_reads` (059), the same "read up to" time that drives unread counts, so Seen means the person opened the
+chat after the message was sent. When someone opens the chat, the others see it straight away (a broadcast on the
+room's realtime channel).
+
+**Staff are told:** a line under the message box in every chat says read receipts are on. Add it to the monitoring
+policy too: *"In Team Chat, people in a chat can see when you have opened it and seen their messages."*
+
 ## Alert settings (each person)
 
 Bell → ⚙ **Alert settings**: My chats, My clients, Unassigned chats, Team chat, Tasks and jobs,
