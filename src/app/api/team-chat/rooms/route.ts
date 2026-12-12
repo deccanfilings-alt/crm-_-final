@@ -159,6 +159,14 @@ export async function GET() {
       })
     )
 
+    // Newest activity first (last message, else when the chat was made), so a
+    // chat with a new message is on top after a reload too. team_rooms.updated_at
+    // is not changed by new messages, so it can't be used for this.
+    const lastActivity = (r: any) => Date.parse(r.last_message?.created_at || r.created_at || 0) || 0
+    const byActivity = (a: any, b: any) => lastActivity(b) - lastActivity(a)
+    channelsWithLastMessage.sort(byActivity)
+    directMessages.sort(byActivity)
+
     return NextResponse.json({
       rooms: channelsWithLastMessage,
       directMessages,

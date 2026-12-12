@@ -22,10 +22,13 @@ import {
   MessageSquarePlus,
   Search,
   X,
+  Eye,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { toast } from "sonner"
 import type { TeamRoom, TeamMessage, TaggedContactInfo, TeamChatAttachment } from "@/types"
+import { TEAM_CHAT_READ_EVENT } from "@/hooks/use-team-chat-unread"
+import { mergeRead, seenForMyLatest, seenLabel, type SeenRead } from "@/lib/team-chat/seen"
 
 function playNotificationChime() {
   try {
@@ -78,6 +81,9 @@ export default function TeamChatPage() {
   const [currentRoomLastReadAt, setCurrentRoomLastReadAt] = useState<string | null>(null)
   const roomLastReadMap = useRef<Map<string, string | null>>(new Map())
   const readDebounceTimerRef = useRef<NodeJS.Timeout | null>(null)
+  // "Seen": everyone else's read time in the open chat, and my last one (sent to others live).
+  const [reads, setReads] = useState<SeenRead[]>([])
+  const myLastReadRef = useRef<{ roomId: string; at: string } | null>(null)
 
   const scrollContainerRef = useRef<HTMLDivElement>(null)
   const messagesRef = useRef<TeamMessage[]>(messages)
@@ -88,6 +94,8 @@ export default function TeamChatPage() {
   loadingOlderRef.current = loadingOlder
   const activeRoomIdRef = useRef(activeRoomId)
   activeRoomIdRef.current = activeRoomId
+  const userIdRef = useRef<string | null>(null)
+  userIdRef.current = user?.id ?? null
   const [loadingRooms, setLoadingRooms] = useState(true)
   const [loadingMessages, setLoadingMessages] = useState(false)
   const [selectedContact, setSelectedContact] = useState<TaggedContactInfo | null>(null)
@@ -138,6 +146,8 @@ export default function TeamChatPage() {
     return map
   }, [teammates])
 
+  const seen = useMemo(() => seenForMyLatest(messages, reads, user?.id), [messages, reads, user?.id])
+
   // Filter messages based on in-chat search
   const visibleMessages = useMemo(() => {
     if (!searchQuery.trim()) return messages
@@ -153,7 +163,19 @@ export default function TeamChatPage() {
 // Mark active room read
   const markRoomRead = useCallback(async (roomId: string) => {
     try {
-      await fetch(`/api/team-chat/rooms/${roomId}/read`, { method: "POST" })
+      const res = await fetch(`/api/team-chat/rooms/${roomId}/read`, { method: "POST" })
+      const body = res.ok ? await res.json().catch(() => null) : null
+      if (body?.last_read_at) {
+        myLastReadRef.current = { roomId, at: body.last_read_at }
+        // Tell the others in this chat, so their "Seen" updates now.
+        activeRoomChannelRef.current?.send({
+          type: "broadcast",
+          event: "read",
+          payload: { roomId, userId: userIdRef.current, at: body.last_read_at },
+        })
+      }
+      // The Team Chat menu badge recounts.
+      window.dispatchEvent(new Event(TEAM_CHAT_READ_EVENT))
       setUnreadCounts((prev) => ({ ...prev, [roomId]: 0 }))
     } catch (err) {
       console.error("[team-chat] Failed to mark room read:", err)
@@ -330,6 +352,14 @@ export default function TeamChatPage() {
       markRoomRead(activeRoomId)
 
       loadMessages(activeRoomId)
+      setReads([])
+      const roomId = activeRoomId
+      fetch(`/api/team-chat/rooms/${roomId}/read`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (d?.reads && activeRoomIdRef.current === roomId) setReads(d.reads)
+        })
+        .catch(() => {})
       setReplyToMessage(null)
       setSearchQuery("")
     } else {
@@ -379,6 +409,11 @@ export default function TeamChatPage() {
 
     const channel = supabase
       .channel(channelName)
+      .on("broadcast", { event: "read" }, ({ payload }) => {
+        if (payload && payload.roomId === activeRoomId && payload.userId && payload.userId !== user?.id && payload.at) {
+          setReads((prev) => mergeRead(prev, { user_id: payload.userId, last_read_at: payload.at }))
+        }
+      })
       .on("broadcast", { event: "typing" }, ({ payload }) => {
         if (payload && payload.userId !== user?.id && payload.roomId === activeRoomId) {
           setTypingUsers((prev) => {
@@ -523,7 +558,13 @@ export default function TeamChatPage() {
           }
         }
       )
-      .subscribe()
+      .subscribe((status: string) => {
+        // The chat was marked read before this channel was ready: send it now.
+        const last = myLastReadRef.current
+        if (status === "SUBSCRIBED" && last && last.roomId === activeRoomId && user) {
+          channel.send({ type: "broadcast", event: "read", payload: { roomId: activeRoomId, userId: user.id, at: last.at } })
+        }
+      })
 
     activeRoomChannelRef.current = channel
 
@@ -545,30 +586,25 @@ export default function TeamChatPage() {
         { event: "INSERT", schema: "public", table: "team_messages" },
         (payload) => {
           const msg = payload.new as any
-          if (msg.room_id && msg.room_id !== activeRoomId && msg.sender_id !== user.id) {
+          if (!msg.room_id) return
+          // Count and chime only for others' messages in chats not open now.
+          if (msg.room_id !== activeRoomId && msg.sender_id !== user.id) {
             playNotificationChime()
             setUnreadCounts((prev) => ({ ...prev, [msg.room_id]: (prev[msg.room_id] || 0) + 1 }))
-
-            // Bubble the room to the top
-            setRooms((prev) => {
-              const idx = prev.findIndex((r) => r.id === msg.room_id)
-              if (idx > 0) {
-                const u = [...prev]
-                const [r] = u.splice(idx, 1)
-                return [r, ...u]
-              }
-              return prev
-            })
-            setDirectMessages((prev) => {
-              const idx = prev.findIndex((r) => r.id === msg.room_id)
-              if (idx > 0) {
-                const u = [...prev]
-                const [r] = u.splice(idx, 1)
-                return [r, ...u]
-              }
-              return prev
-            })
           }
+
+          // Any new message (mine too, and in the open chat) moves its chat to the
+          // top, with the newest message as its preview, like WhatsApp.
+          const bump = (prev: any[]) => {
+            const idx = prev.findIndex((r) => r.id === msg.room_id)
+            if (idx < 0) return prev
+            const r = { ...prev[idx], last_message: { ...(prev[idx].last_message || {}), content: msg.content, created_at: msg.created_at, sender_id: msg.sender_id } }
+            const u = [...prev]
+            u.splice(idx, 1)
+            return [r, ...u]
+          }
+          setRooms(bump)
+          setDirectMessages(bump)
         }
       )
       .subscribe()
@@ -1094,6 +1130,23 @@ export default function TeamChatPage() {
                         }}
                       />
                     );
+                    if (seen && msg.id === seen.messageId) {
+                      const names = seen.readers.map((r) => memberNames[r.user_id] || "Teammate")
+                      const last = seen.readers[seen.readers.length - 1]
+                      items.push(
+                        <div
+                          key={`seen-${msg.id}`}
+                          className="-mt-1 mb-1 flex justify-end px-6 text-[11px] text-muted-foreground select-none"
+                          title={seen.readers.map((r, k) => `${names[k]}: ${format(new Date(r.at), "d MMM, h:mm a")}`).join("\n")}
+                        >
+                          <span className="flex items-center gap-1">
+                            <Eye className="h-3 w-3" />
+                            {seenLabel(names, isDm)}
+                            {isDm && last ? ` ${format(new Date(last.at), "h:mm a")}` : ""}
+                          </span>
+                        </div>
+                      );
+                    }
                   });
                   return items;
                 })()
@@ -1149,6 +1202,11 @@ export default function TeamChatPage() {
                   : `Message #${activeRoom.name}... (Type @ to mention teammates or CRM contacts)`
               }
             />
+            {/* Staff must know read receipts exist (monitoring policy). */}
+            <p className="flex items-center gap-1.5 bg-card px-4 pb-2 text-[11px] text-muted-foreground">
+              <Eye className="h-3 w-3 shrink-0" />
+              Read receipts are on: people in this chat can see when you&apos;ve read their messages.
+            </p>
           </>
         ) : (
           <div className="flex h-full flex-col items-center justify-center p-8 text-center text-muted-foreground">

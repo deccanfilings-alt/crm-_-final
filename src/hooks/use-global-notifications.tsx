@@ -73,6 +73,13 @@ function chatOnScreen(): string | null {
   return new URLSearchParams(window.location.search).get("c");
 }
 
+/** On the Team Chat page (tab visible): the room open there, or "" if none. Null when not on it. */
+function teamChatOnScreen(): string | null {
+  if (typeof window === "undefined" || document.visibilityState !== "visible") return null;
+  if (!window.location.pathname.startsWith("/team-chat")) return null;
+  return new URLSearchParams(window.location.search).get("room") ?? "";
+}
+
 export function GlobalNotificationProvider({ children }: { children: React.ReactNode }) {
   const { user, profile } = useAuth();
   const router = useRouter();
@@ -347,7 +354,26 @@ export function GlobalNotificationProvider({ children }: { children: React.React
       .subscribe();
 
     function handleIncoming(item: NotificationItem) {
-      const chatId = item.type === "client_message" ? (item.metadata?.conversation_id as string | undefined) : undefined;
+      const roomId =
+        item.type === "team_message" || item.type === "team_mention"
+          ? (item.metadata?.room_id as string | undefined)
+          : undefined;
+      if (roomId) {
+        const open = teamChatOnScreen();
+        if (open !== null) {
+          // The Team Chat page shows the counts and chimes itself: no pop-up here.
+          if (open === roomId) {
+            // Looking at that chat: it's read (the alert can land just after the page marked it).
+            setNotifications((prev) => [{ ...item, read: true }, ...prev.filter((n) => n.id !== item.id)]);
+            fetch(`/api/team-chat/rooms/${roomId}/read`, { method: "POST" }).catch(() => undefined);
+          } else {
+            setNotifications((prev) => [item, ...prev.filter((n) => n.id !== item.id)]);
+          }
+          return;
+        }
+      }
+      const chatId =
+        item.type === "client_message" ? (item.metadata?.conversation_id as string | undefined) : roomId;
       // Already looking at that chat: no alert, and it's read.
       if (chatId && chatOnScreen() === chatId) {
         setNotifications((prev) => [{ ...item, read: true }, ...prev.filter((n) => n.id !== item.id)]);
