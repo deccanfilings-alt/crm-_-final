@@ -131,6 +131,20 @@ The panel that opens when you click a task (from any list) saves as you go; ther
 - Who can change what is as before: the person doing someone else's task can change the status, notes, checklist and
   time; the rest needs the person who gave it, a Team Leader or the owner.
 
+### All open (14 Dec 2026)
+
+Tasks → **All open** lists every open task, whatever the date.
+
+- **Filters:** search (task title or client), person (Team Leaders and owners: me, everyone or one person), status, due.
+- **Group by** due date (default: Overdue / Today / Next 7 days / Later), person, client or status, each with a count; a
+  group folds away with a click. **Sort**: oldest due first (default), most urgent first, client A–Z, newest first.
+- The choices are kept in the address (`?view=open&who=&st=&due=&q=&group=&sort=`), so a view can be bookmarked or sent.
+- **Tick** tasks (one by one, a whole group, or all shown) to act on them together: **Done**, **Move…** (one date and one
+  reason for all), **Priority**; Team Leaders and owners also **Give to** and **Cancel…** (one reason). Tasks a person
+  isn't allowed to change are skipped and counted in the message.
+- **Download** (arrow button) saves the shown list as a CSV for Excel (task, client, person, status, priority, due date,
+  days late, legal due date, created).
+
 ### Team → Audit (10 Dec 2026, migration 099)
 
 Team Leaders and owners: **Tasks → Team → Audit** (`src/components/tasks/team-audit-view.tsx`, logic
