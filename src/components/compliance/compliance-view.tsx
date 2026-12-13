@@ -1,7 +1,9 @@
 "use client";
 
 // Tasks -> Compliance (Team Leaders and owners). docs/work-assignment.md, "Compliance calendar".
-//   Calendar  every filing with its due-date rule, next due date, target,
+//   Upcoming  the due dates of the next 60 days (and late ones), with clients
+//             and how many of their tasks are done.
+//   Filings   every filing with its due-date rule, next due date, target,
 //             clients, on/off, edit and government extensions.
 //   Clients   which filings each client has and who does them.
 //   "Make tasks now" makes the due tasks straight away (the daily job does
@@ -9,7 +11,25 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { CalendarClock, CalendarRange, Loader2, MoreHorizontal, Pencil, Plus, RefreshCw, Search, Trash2, UserRoundCog, Users, Wand2 } from "lucide-react";
+import {
+  CalendarClock,
+  CalendarDays,
+  CalendarRange,
+  ChevronDown,
+  ChevronRight,
+  ListChecks,
+  Loader2,
+  MoreHorizontal,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Search,
+  Trash2,
+  UserPlus,
+  UserRoundCog,
+  Users,
+  Wand2,
+} from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -28,12 +48,54 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 import { todayIST } from "@/lib/dates";
-import { describeRule, formatDue, frequencyLabel, nextOccurrences } from "@/lib/compliance/schedule";
+import { addDays, describeRule, formatDue, frequencyLabel, nextOccurrences, occurrencesBetween, targetDate } from "@/lib/compliance/schedule";
+import { AddClientsDialog } from "./add-clients-dialog";
 import { AddFilingsDialog } from "./add-filings-dialog";
 import { EditTypeDialog, ExtendDialog } from "./type-dialogs";
 import { OTHER_TEAM, SELECT_CLASS, api, teamOrder, useComplianceTypes, useMembers, type ClientFiling, type ComplianceType } from "./shared";
 
-type Section = "calendar" | "clients";
+type Section = "upcoming" | "filings" | "clients";
+
+interface Progress {
+  type_id: string;
+  period: string;
+  total: number;
+  done: number;
+  open: number;
+}
+
+const DAY_MS = 86_400_000;
+function daysFrom(today: string, date: string): number {
+  return Math.round((Date.parse(`${date}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / DAY_MS);
+}
+/** "today", "tomorrow", "in 9 days", "3 days late" */
+function whenLabel(days: number): string {
+  if (days === 0) return "today";
+  if (days === 1) return "tomorrow";
+  if (days === -1) return "1 day late";
+  return days > 0 ? `in ${days} days` : `${-days} days late`;
+}
+function whenTone(days: number): string {
+  if (days < 0) return "bg-destructive/15 text-destructive";
+  if (days <= 7) return "bg-red-500/10 text-red-600 dark:text-red-400";
+  if (days <= 15) return "bg-amber-500/10 text-amber-700 dark:text-amber-400";
+  return "bg-muted text-muted-foreground";
+}
+function WhenChip({ days }: { days: number }) {
+  return <span className={cn("inline-flex shrink-0 items-center rounded-full px-1.5 py-0.5 text-[10px] font-medium", whenTone(days))}>{whenLabel(days)}</span>;
+}
+/** "Fri 20 Dec" (with the year when it isn't this year). */
+function dayHeading(date: string, today: string): string {
+  const d = new Date(`${date}T00:00:00Z`);
+  const opts: Intl.DateTimeFormatOptions = { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" };
+  if (date.slice(0, 4) !== today.slice(0, 4)) opts.year = "numeric";
+  return d.toLocaleDateString("en-GB", opts);
+}
+/** The legal due date of a period, after any government extension. */
+function dueOf(t: ComplianceType, key: string, normal: string): { due: string; extended: boolean } {
+  const ext = t.overrides?.find((o) => o.period_key === key);
+  return ext ? { due: ext.due_date, extended: true } : { due: normal, extended: false };
+}
 
 interface MakeResult {
   ready: boolean;
@@ -43,12 +105,24 @@ interface MakeResult {
 }
 
 export function ComplianceView() {
-  const [section, setSection] = useState<Section>("calendar");
+  const [section, setSection] = useState<Section>("upcoming");
   const { ready, types, reload } = useComplianceTypes();
   const members = useMembers();
   const [making, setMaking] = useState(false);
   const [made, setMade] = useState<MakeResult | null>(null);
   const [typeFilter, setTypeFilter] = useState("");
+  const [addClientsTo, setAddClientsTo] = useState<string | null>(null);
+  const [addFilingsOpen, setAddFilingsOpen] = useState(false);
+  const [clientsKey, setClientsKey] = useState(0);
+  const totalClients = types.reduce((n, t) => n + (t.clients ?? 0), 0);
+  const changed = () => {
+    reload();
+    setClientsKey((k) => k + 1);
+  };
+  const showClients = (id: string) => {
+    setTypeFilter(id);
+    setSection("clients");
+  };
 
   const makeNow = async () => {
     setMaking(true);
@@ -56,6 +130,7 @@ export function ComplianceView() {
       const r = await api<MakeResult>("/api/compliance/generate", { method: "POST" });
       if (!r.ready) return toast.error("The database update (migration 106) isn't in yet.");
       setMade(r);
+      changed();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Couldn't make the tasks");
     } finally {
@@ -79,7 +154,8 @@ export function ComplianceView() {
         <div className="inline-flex items-center rounded-lg bg-muted p-0.5 text-xs font-medium" role="group" aria-label="Section">
           {(
             [
-              ["calendar", CalendarRange, "Calendar"],
+              ["upcoming", CalendarDays, "Upcoming"],
+              ["filings", ListChecks, "Filings"],
               ["clients", Users, "Clients"],
             ] as const
           ).map(([value, Icon, label]) => (
@@ -98,26 +174,53 @@ export function ComplianceView() {
           ))}
         </div>
         <div className="ml-auto flex items-center gap-2">
+          <Button variant="ghost" size="sm" className="h-8 w-8 p-0" onClick={changed} title="Refresh" aria-label="Refresh">
+            <RefreshCw className="h-4 w-4" />
+          </Button>
+          <Button variant="outline" size="sm" className="h-8 gap-1.5" onClick={() => setAddClientsTo("")} disabled={!types.length}>
+            <UserPlus className="h-4 w-4" /> Add clients
+          </Button>
           <Button variant="outline" size="sm" className="h-8 gap-1.5" onClick={() => void makeNow()} disabled={making || !types.length} title="Make the tasks due in the next 40 days now">
             {making ? <Loader2 className="h-4 w-4 animate-spin" /> : <Wand2 className="h-4 w-4" />} Make tasks now
           </Button>
         </div>
       </div>
 
+      {types.length > 0 && totalClients === 0 && (
+        <div className="flex shrink-0 flex-wrap items-center gap-3 rounded-lg border border-primary/30 bg-primary/5 px-4 py-3 text-sm">
+          <UserPlus className="h-5 w-5 shrink-0 text-primary" />
+          <div className="min-w-[220px] flex-1">
+            <p className="font-medium">Next step: tell the CRM which clients file what.</p>
+            <p className="text-xs text-muted-foreground">The due dates are in. Until clients are added to a filing, no tasks are made.</p>
+          </div>
+          <Button size="sm" className="h-8" onClick={() => setAddClientsTo("")}>
+            Add clients to a filing
+          </Button>
+          <Button size="sm" variant="outline" className="h-8" onClick={() => setAddFilingsOpen(true)}>
+            Add filings to a client
+          </Button>
+        </div>
+      )}
+
       <div className="min-h-0 flex-1 overflow-y-auto pb-6 pr-1">
-        {section === "calendar" ? (
-          <CalendarSection
-            types={types}
-            reload={reload}
-            onShowClients={(id) => {
-              setTypeFilter(id);
-              setSection("clients");
-            }}
-          />
+        {section === "upcoming" ? (
+          <UpcomingSection types={types} reloadKey={clientsKey} onShowClients={showClients} onAddClients={(id) => setAddClientsTo(id)} />
+        ) : section === "filings" ? (
+          <FilingsSection types={types} reload={reload} onShowClients={showClients} onAddClients={(id) => setAddClientsTo(id)} />
         ) : (
-          <ClientsSection types={types} members={members} typeFilter={typeFilter} setTypeFilter={setTypeFilter} onChanged={reload} />
+          <ClientsSection key={clientsKey} types={types} members={members} typeFilter={typeFilter} setTypeFilter={setTypeFilter} onChanged={reload} />
         )}
       </div>
+
+      <AddClientsDialog
+        open={addClientsTo !== null}
+        typeId={addClientsTo || undefined}
+        onClose={() => setAddClientsTo(null)}
+        onAdded={changed}
+        types={types}
+        members={members}
+      />
+      <AddFilingsDialog open={addFilingsOpen} onClose={() => setAddFilingsOpen(false)} onAdded={changed} types={types} members={members} />
 
       <Dialog open={made !== null} onOpenChange={(o) => !o && setMade(null)}>
         <DialogContent className="sm:max-w-md">
@@ -152,13 +255,221 @@ export function ComplianceView() {
   );
 }
 
-// ── Calendar ────────────────────────────────────────────────────────────────
-function CalendarSection({ types, reload, onShowClients }: { types: ComplianceType[]; reload: () => void; onShowClients: (typeId: string) => void }) {
+// ── Upcoming ────────────────────────────────────────────────────────────────
+interface UpcomingItem {
+  type: ComplianceType;
+  key: string;
+  label: string;
+  due: string;
+  extended: boolean;
+  days: number;
+  progress?: Progress;
+}
+
+function UpcomingSection({
+  types,
+  reloadKey,
+  onShowClients,
+  onAddClients,
+}: {
+  types: ComplianceType[];
+  reloadKey: number;
+  onShowClients: (typeId: string) => void;
+  onAddClients: (typeId: string) => void;
+}) {
+  const today = todayIST();
+  const [progress, setProgress] = useState<Map<string, Progress>>(new Map());
+  const [team, setTeam] = useState("");
+  const [range, setRange] = useState(60);
+  const teams = useMemo(() => teamOrder(types.filter((t) => t.active).map((t) => t.team)), [types]);
+
+  useEffect(() => {
+    let live = true;
+    api<{ ready: boolean; periods: Progress[] }>("/api/compliance/progress")
+      .then((d) => live && setProgress(new Map(d.periods.map((p) => [`${p.type_id}|${p.period}`, p]))))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [reloadKey]);
+
+  const { late, byDay } = useMemo(() => {
+    const items: UpcomingItem[] = [];
+    for (const t of types) {
+      if (!t.active || (team && (t.team || OTHER_TEAM) !== team)) continue;
+      for (const o of occurrencesBetween(t.rule, addDays(today, -60), addDays(today, range))) {
+        const { due, extended } = dueOf(t, o.key, o.due);
+        const days = daysFrom(today, due);
+        const p = progress.get(`${t.id}|${o.key}`);
+        if (days > range) continue;
+        if (days < 0 && !(p && p.open > 0)) continue; // past: only while tasks are still open
+        items.push({ type: t, key: o.key, label: o.label, due, extended, days, progress: p });
+      }
+    }
+    items.sort((a, b) => a.due.localeCompare(b.due) || (b.type.clients ?? 0) - (a.type.clients ?? 0) || a.type.name.localeCompare(b.type.name));
+    const map = new Map<string, UpcomingItem[]>();
+    for (const i of items.filter((x) => x.days >= 0)) {
+      if (!map.has(i.due)) map.set(i.due, []);
+      map.get(i.due)!.push(i);
+    }
+    return { late: items.filter((x) => x.days < 0), byDay: [...map.entries()] };
+  }, [types, team, range, today, progress]);
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-1.5">
+        {["", ...teams].map((t) => (
+          <button
+            key={t || "all"}
+            type="button"
+            onClick={() => setTeam(t)}
+            className={cn(
+              "rounded-full border px-2.5 py-0.5 text-xs transition-colors",
+              team === t ? "border-primary bg-primary/10 font-medium text-primary" : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            {t || "All teams"}
+          </button>
+        ))}
+        <select value={range} onChange={(e) => setRange(Number(e.target.value))} className={cn(SELECT_CLASS, "ml-auto h-8 text-xs")} aria-label="How far ahead">
+          <option value={30}>Next 30 days</option>
+          <option value={60}>Next 60 days</option>
+          <option value={90}>Next 90 days</option>
+        </select>
+      </div>
+
+      {late.length > 0 && (
+        <section className="space-y-1.5">
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-destructive">Late: due date passed, tasks still open</h3>
+          <div className="divide-y rounded-lg border border-destructive/30 bg-card">
+            {late.map((i) => (
+              <UpcomingRow key={`${i.type.id}|${i.key}`} item={i} today={today} onShowClients={onShowClients} />
+            ))}
+          </div>
+        </section>
+      )}
+
+      {!byDay.length && !late.length && (
+        <div className="rounded-lg border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">Nothing due in the next {range} days.</div>
+      )}
+
+      {byDay.map(([day, items]) => {
+        const withClients = items.filter((i) => (i.type.clients ?? 0) > 0);
+        const without = items.filter((i) => !(i.type.clients ?? 0));
+        return (
+          <section key={day} className="space-y-1.5">
+            <h3 className="flex items-center gap-2 text-sm font-semibold">
+              {dayHeading(day, today)} <WhenChip days={items[0].days} />
+            </h3>
+            {withClients.length > 0 && (
+              <div className="divide-y rounded-lg border bg-card">
+                {withClients.map((i) => (
+                  <UpcomingRow key={`${i.type.id}|${i.key}`} item={i} today={today} onShowClients={onShowClients} />
+                ))}
+              </div>
+            )}
+            {without.length > 0 && (
+              <p className="px-1 text-xs text-muted-foreground">
+                {withClients.length ? "Also due, no clients yet: " : "Due, no clients yet: "}
+                {without.map((i, n) => (
+                  <span key={`${i.type.id}|${i.key}`}>
+                    {n > 0 && " · "}
+                    <button type="button" onClick={() => onAddClients(i.type.id)} className="hover:text-foreground hover:underline" title="Add clients to this filing">
+                      {i.type.name}
+                    </button>
+                  </span>
+                ))}
+              </p>
+            )}
+          </section>
+        );
+      })}
+    </div>
+  );
+}
+
+function UpcomingRow({
+  item: i,
+  today,
+  onShowClients,
+}: {
+  item: UpcomingItem;
+  today: string;
+  onShowClients: (typeId: string) => void;
+}) {
+  const clients = i.type.clients ?? 0;
+  const target = targetDate(i.due, i.type.target_days_before, today);
+  const p = i.progress;
+  const pct = p && p.total ? Math.round((p.done / p.total) * 100) : 0;
+  return (
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-3 py-2">
+      <div className="min-w-[200px] flex-1">
+        <div className="flex items-center gap-1.5 text-sm font-medium">
+          {i.type.name}
+          {i.extended && (
+            <Badge variant="outline" className="h-4 border-amber-500/40 px-1 text-[10px] text-amber-600">
+              extended
+            </Badge>
+          )}
+          {i.days < 0 && <WhenChip days={i.days} />}
+        </div>
+        <div className="text-xs text-muted-foreground">
+          For {i.label}
+          {i.days < 0 && ` · was due ${formatDue(i.due)}`}
+          {i.days >= 0 && target < i.due && ` · finish by ${formatDue(target)}`}
+        </div>
+      </div>
+      <button type="button" onClick={() => onShowClients(i.type.id)} className="w-20 text-left text-xs hover:underline" title="See the clients">
+        {clients} client{clients === 1 ? "" : "s"}
+      </button>
+      <div className="w-48 text-xs">
+        {p ? (
+          <div className="space-y-1">
+            <div className="flex justify-between">
+              <span className={cn("font-medium", p.done === p.total && "text-emerald-600 dark:text-emerald-400")}>
+                {p.done === p.total ? "All done" : `${p.done} of ${p.total} done`}
+              </span>
+              {p.open > 0 && <span className="text-muted-foreground">{p.open} open</span>}
+            </div>
+            <div className="h-1.5 overflow-hidden rounded-full bg-muted">
+              <div className={cn("h-full rounded-full", p.done === p.total ? "bg-emerald-500" : "bg-primary")} style={{ width: `${pct}%` }} />
+            </div>
+          </div>
+        ) : i.days <= 40 ? (
+          <span className="text-amber-600" title="Tasks should be there by now">
+            No tasks yet: press Make tasks now
+          </span>
+        ) : (
+          <span className="text-muted-foreground">Tasks appear {formatDue(addDays(i.due, -40))}</span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ── Filings ─────────────────────────────────────────────────────────────────
+function FilingsSection({
+  types,
+  reload,
+  onShowClients,
+  onAddClients,
+}: {
+  types: ComplianceType[];
+  reload: () => void;
+  onShowClients: (typeId: string) => void;
+  onAddClients: (typeId: string) => void;
+}) {
   const [seeding, setSeeding] = useState(false);
   const [editing, setEditing] = useState<ComplianceType | null | "new">(null);
   const [extending, setExtending] = useState<ComplianceType | null>(null);
+  const [closed, setClosed] = useState<Set<string>>(new Set());
+  const [query, setQuery] = useState("");
   const today = todayIST();
-  const teams = useMemo(() => teamOrder(types.map((t) => t.team)), [types]);
+  const shown = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return q ? types.filter((t) => [t.name, t.team, t.code].some((v) => v?.toLowerCase().includes(q))) : types;
+  }, [types, query]);
+  const teams = useMemo(() => teamOrder(shown.map((t) => t.team)), [shown]);
 
   const seed = async () => {
     setSeeding(true);
@@ -183,6 +494,14 @@ function CalendarSection({ types, reload, onShowClients }: { types: ComplianceTy
     }
   };
 
+  const toggleTeam = (team: string) =>
+    setClosed((prev) => {
+      const next = new Set(prev);
+      if (next.has(team)) next.delete(team);
+      else next.add(team);
+      return next;
+    });
+
   if (!types.length)
     return (
       <div className="mx-auto mt-6 max-w-lg rounded-xl border border-dashed p-6 text-center text-sm">
@@ -205,85 +524,114 @@ function CalendarSection({ types, reload, onShowClients }: { types: ComplianceTy
     );
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-        <span>Each filing makes one task per client and period, about 40 days ahead, with a target date before the legal due date.</span>
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative w-56">
+          <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+          <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Find a filing…" className="h-9 pl-8" />
+        </div>
+        <span className="hidden text-xs text-muted-foreground md:inline">One task per client and period, about 40 days ahead, due a few days before the legal date.</span>
         <Button variant="outline" size="sm" className="ml-auto h-8 gap-1.5" onClick={() => setEditing("new")}>
-          <Plus className="h-4 w-4" /> Add a filing
-        </Button>
-        <Button variant="ghost" size="sm" className="h-8" onClick={reload} title="Refresh">
-          <RefreshCw className="h-4 w-4" />
+          <Plus className="h-4 w-4" /> New filing type
         </Button>
       </div>
 
-      {teams.map((team) => (
-        <section key={team} className="space-y-1.5">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">{team}</h3>
-          <div className="divide-y rounded-lg border bg-card">
-            {types
-              .filter((t) => (t.team || OTHER_TEAM) === team)
-              .map((t) => {
-                const next = nextOccurrences(t.rule, today, 1)[0];
-                const ext = next ? t.overrides?.find((o) => o.period_key === next.key) : undefined;
-                const upcomingExt = (t.overrides ?? []).filter((o) => o.due_date >= today);
-                return (
-                  <div key={t.id} className={cn("flex flex-wrap items-center gap-x-4 gap-y-1 px-3 py-2.5", !t.active && "opacity-55")}>
-                    <div className="min-w-[200px] flex-1">
-                      <div className="text-sm font-medium">{t.name}</div>
-                      <div className="text-xs text-muted-foreground">
-                        {frequencyLabel(t.rule)} · {describeRule(t.rule)}
-                        {t.notes ? ` · ${t.notes}` : ""}
+      {teams.map((team) => {
+        const list = shown.filter((t) => (t.team || OTHER_TEAM) === team);
+        const clients = list.reduce((n, t) => n + (t.clients ?? 0), 0);
+        const isClosed = closed.has(team) && !query;
+        return (
+          <section key={team} className="space-y-1.5">
+            <button type="button" onClick={() => toggleTeam(team)} className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground hover:text-foreground">
+              {isClosed ? <ChevronRight className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+              {team}
+              <span className="font-normal normal-case tracking-normal">
+                · {list.length} filing{list.length === 1 ? "" : "s"} · {clients} client{clients === 1 ? "" : "s"}
+              </span>
+            </button>
+            {!isClosed && (
+              <div className="divide-y rounded-lg border bg-card">
+                {list.map((t) => {
+                  const next = nextOccurrences(t.rule, today, 1)[0];
+                  const due = next ? dueOf(t, next.key, next.due) : null;
+                  const days = due ? daysFrom(today, due.due) : 0;
+                  const target = due ? targetDate(due.due, t.target_days_before, today) : null;
+                  const n = t.clients ?? 0;
+                  return (
+                    <div key={t.id} className={cn("flex flex-wrap items-center gap-x-4 gap-y-1 px-3 py-2.5", !t.active && "opacity-55")}>
+                      <div className="min-w-[220px] flex-1">
+                        <div className="text-sm font-medium">{t.name}</div>
+                        <div className="text-xs text-muted-foreground">
+                          {frequencyLabel(t.rule)} · due {describeRule(t.rule)}
+                          {t.notes ? ` · ${t.notes}` : ""}
+                        </div>
                       </div>
-                    </div>
-                    <div className="w-44 text-xs">
-                      {next ? (
-                        <>
-                          <div className="font-medium">
-                            Next: {formatDue(ext?.due_date ?? next.due)}
-                            {ext && (
-                              <Badge variant="outline" className="ml-1 h-4 border-amber-500/40 px-1 text-[10px] text-amber-600">
-                                extended
-                              </Badge>
-                            )}
-                          </div>
-                          <div className="text-muted-foreground">{next.label}</div>
-                        </>
-                      ) : (
-                        <span className="text-muted-foreground">—</span>
-                      )}
-                      {upcomingExt.length > 0 && !ext && <div className="text-amber-600">{upcomingExt.length} extension(s) set</div>}
-                    </div>
-                    <div className="w-28 text-xs text-muted-foreground">Target {t.target_days_before} day{t.target_days_before === 1 ? "" : "s"} before</div>
-                    <button type="button" onClick={() => onShowClients(t.id)} className="w-20 text-left text-xs hover:underline" title="See the clients">
-                      {t.clients ?? 0} client{t.clients === 1 ? "" : "s"}
-                    </button>
-                    <Switch checked={t.active} onCheckedChange={(v) => void setActive(t, Boolean(v))} aria-label={t.active ? "Turn off" : "Turn on"} />
-                    <DropdownMenu>
-                      <DropdownMenuTrigger
-                        render={
-                          <Button variant="ghost" size="sm" className="h-7 w-7 p-0" aria-label={`Actions for ${t.name}`}>
-                            <MoreHorizontal className="h-4 w-4" />
+                      <div className="w-52 text-xs">
+                        {next && due ? (
+                          <>
+                            <div className="flex items-center gap-1.5 font-medium">
+                              Due {formatDue(due.due)} <WhenChip days={days} />
+                            </div>
+                            <div className="text-muted-foreground">
+                              for {next.label}
+                              {due.extended && <span className="text-amber-600"> · extended</span>}
+                            </div>
+                          </>
+                        ) : (
+                          <span className="text-muted-foreground">—</span>
+                        )}
+                      </div>
+                      <div className="w-32 text-xs">
+                        {target && <div>Task due {formatDue(target).replace(/ \d{4}$/, "")}</div>}
+                        <div className="text-muted-foreground">
+                          {t.target_days_before} day{t.target_days_before === 1 ? "" : "s"} earlier
+                        </div>
+                      </div>
+                      <div className="w-28">
+                        {n === 0 ? (
+                          <Button variant="outline" size="sm" className="h-7 gap-1 px-2 text-xs" onClick={() => onAddClients(t.id)} disabled={!t.active}>
+                            <UserPlus className="h-3.5 w-3.5" /> Add clients
                           </Button>
-                        }
-                      />
-                      <DropdownMenuContent align="end" className="w-48 text-xs">
-                        <DropdownMenuItem onClick={() => setEditing(t)}>
-                          <Pencil className="mr-2 h-3.5 w-3.5" /> Edit
-                        </DropdownMenuItem>
-                        <DropdownMenuItem onClick={() => setExtending(t)}>
-                          <CalendarClock className="mr-2 h-3.5 w-3.5" /> Extend a date…
-                        </DropdownMenuItem>
-                        <DropdownMenuItem onClick={() => onShowClients(t.id)}>
-                          <Users className="mr-2 h-3.5 w-3.5" /> See clients
-                        </DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  </div>
-                );
-              })}
-          </div>
-        </section>
-      ))}
+                        ) : (
+                          <button type="button" onClick={() => onShowClients(t.id)} className="text-left text-xs font-medium hover:underline" title="See the clients">
+                            {n} client{n === 1 ? "" : "s"}
+                          </button>
+                        )}
+                      </div>
+                      <Switch checked={t.active} onCheckedChange={(v) => void setActive(t, Boolean(v))} aria-label={t.active ? "Turn off" : "Turn on"} title={t.active ? "On: makes tasks" : "Off: no new tasks"} />
+                      <DropdownMenu>
+                        <DropdownMenuTrigger
+                          render={
+                            <Button variant="ghost" size="sm" className="h-7 w-7 p-0" aria-label={`Actions for ${t.name}`}>
+                              <MoreHorizontal className="h-4 w-4" />
+                            </Button>
+                          }
+                        />
+                        <DropdownMenuContent align="end" className="w-48 text-xs">
+                          <DropdownMenuItem onClick={() => onAddClients(t.id)}>
+                            <UserPlus className="mr-2 h-3.5 w-3.5" /> Add clients
+                          </DropdownMenuItem>
+                          <DropdownMenuItem onClick={() => onShowClients(t.id)}>
+                            <Users className="mr-2 h-3.5 w-3.5" /> See clients
+                          </DropdownMenuItem>
+                          <DropdownMenuSeparator />
+                          <DropdownMenuItem onClick={() => setEditing(t)}>
+                            <Pencil className="mr-2 h-3.5 w-3.5" /> Edit
+                          </DropdownMenuItem>
+                          <DropdownMenuItem onClick={() => setExtending(t)}>
+                            <CalendarClock className="mr-2 h-3.5 w-3.5" /> Extend a date…
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        );
+      })}
+      {!teams.length && <div className="rounded-lg border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">No filing matches.</div>}
 
       <EditTypeDialog type={editing === "new" ? null : editing} open={editing !== null} onClose={() => setEditing(null)} onSaved={reload} />
       <ExtendDialog type={extending} onClose={() => setExtending(null)} onSaved={reload} />

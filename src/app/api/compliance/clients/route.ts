@@ -1,9 +1,10 @@
 // Which filings each client has (docs/work-assignment.md, "Compliance calendar").
 //   GET   everyone: ?contact_id=  one client's filings; ?type_id= one filing's clients;
 //         neither: all (up to 5000). -> { ready, rows: [...] }
-//   POST  Team Leaders and owners: { contact_id, type_ids: [...], assignee_id?, starts_on? }
-//         adds the filings (ones the client already has are left as they are),
-//         then makes that client's due tasks straight away.
+//   POST  Team Leaders and owners: { contact_id | contact_ids: [...], type_ids: [...],
+//         assignee_id?, starts_on? } adds the filings to one client or many
+//         (ones a client already has are left as they are), then makes the
+//         due tasks straight away.
 import { NextResponse } from "next/server";
 
 import { requireRole, toErrorResponse } from "@/lib/auth/account";
@@ -46,42 +47,75 @@ export async function POST(req: Request) {
   try {
     const ctx = await requireRole("admin");
     const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
-    const contactId = typeof body?.contact_id === "string" ? body.contact_id : "";
+    const contactIds = [
+      ...new Set(
+        Array.isArray(body?.contact_ids)
+          ? body.contact_ids.filter((x): x is string => typeof x === "string")
+          : typeof body?.contact_id === "string"
+            ? [body.contact_id]
+            : [],
+      ),
+    ];
     const typeIds = Array.isArray(body?.type_ids) ? body.type_ids.filter((x): x is string => typeof x === "string" && UUID.test(x)) : [];
     const assignee = body?.assignee_id;
     const startsOn = body?.starts_on ?? todayIST();
-    if (!UUID.test(contactId)) return NextResponse.json({ error: "Pick a client" }, { status: 400 });
+    if (!contactIds.length || !contactIds.every((c) => UUID.test(c))) return NextResponse.json({ error: "Pick a client" }, { status: 400 });
+    if (contactIds.length > 500) return NextResponse.json({ error: "Up to 500 clients at a time" }, { status: 400 });
     if (!typeIds.length || typeIds.length > 50) return NextResponse.json({ error: "Pick at least one filing" }, { status: 400 });
     if (assignee !== undefined && assignee !== null && (typeof assignee !== "string" || !UUID.test(assignee))) {
       return NextResponse.json({ error: "Bad person" }, { status: 400 });
     }
     if (!isDate(startsOn)) return NextResponse.json({ error: "Bad start date" }, { status: 400 });
 
-    // The client and the person must be in this account.
-    const { data: contact } = await ctx.supabase.from("contacts").select("id").eq("id", contactId).eq("account_id", ctx.accountId).maybeSingle();
-    if (!contact) return NextResponse.json({ error: "Client not found" }, { status: 404 });
+    // The clients, filings and the person must be in this account.
+    const found = new Set<string>();
+    for (let i = 0; i < contactIds.length; i += 200) {
+      const { data } = await ctx.supabase.from("contacts").select("id").eq("account_id", ctx.accountId).in("id", contactIds.slice(i, i + 200));
+      for (const c of data ?? []) found.add(c.id as string);
+    }
+    if (found.size !== contactIds.length) return NextResponse.json({ error: contactIds.length === 1 ? "Client not found" : "Some clients weren't found" }, { status: 404 });
+    const { data: ownTypes, error: typeErr } = await ctx.supabase.from("compliance_types").select("id").eq("account_id", ctx.accountId).in("id", typeIds);
+    if (typeErr) {
+      if (isMissingSchema(typeErr)) return NextResponse.json({ error: "Run migration 106 first" }, { status: 409 });
+      throw typeErr;
+    }
+    if ((ownTypes ?? []).length !== typeIds.length) return NextResponse.json({ error: "Unknown filing" }, { status: 400 });
     if (assignee) {
       const { data: member } = await ctx.supabase.from("profiles").select("user_id").eq("user_id", assignee).eq("account_id", ctx.accountId).maybeSingle();
       if (!member) return NextResponse.json({ error: "That person isn't in your team" }, { status: 400 });
     }
 
-    const rows = typeIds.map((t) => ({
-      account_id: ctx.accountId,
-      contact_id: contactId,
-      compliance_type_id: t,
-      assignee_id: (assignee as string | null | undefined) ?? null,
-      starts_on: startsOn,
-      created_by: ctx.userId,
-    }));
-    const { data, error } = await ctx.supabase.from("client_compliances").upsert(rows, { onConflict: "contact_id,compliance_type_id", ignoreDuplicates: true }).select("id");
-    if (error) {
-      if (isMissingSchema(error)) return NextResponse.json({ error: "Run migration 106 first" }, { status: 409 });
-      if (error.code === "23503") return NextResponse.json({ error: "Unknown filing" }, { status: 400 });
-      throw error;
+    const rows = contactIds.flatMap((contactId) =>
+      typeIds.map((t) => ({
+        account_id: ctx.accountId,
+        contact_id: contactId,
+        compliance_type_id: t,
+        assignee_id: (assignee as string | null | undefined) ?? null,
+        starts_on: startsOn,
+        created_by: ctx.userId,
+      })),
+    );
+    if (rows.length > 5000) return NextResponse.json({ error: "Too many at once: add fewer clients or filings" }, { status: 400 });
+    let added = 0;
+    for (let i = 0; i < rows.length; i += 500) {
+      const { data, error } = await ctx.supabase
+        .from("client_compliances")
+        .upsert(rows.slice(i, i + 500), { onConflict: "contact_id,compliance_type_id", ignoreDuplicates: true })
+        .select("id");
+      if (error) {
+        if (isMissingSchema(error)) return NextResponse.json({ error: "Run migration 106 first" }, { status: 409 });
+        if (error.code === "23503") return NextResponse.json({ error: "Unknown filing" }, { status: 400 });
+        throw error;
+      }
+      added += data?.length ?? 0;
     }
 
-    const run = await runComplianceTasks(supabaseAdmin(), { today: todayIST(), accountId: ctx.accountId, contactId });
-    return NextResponse.json({ added: data?.length ?? 0, tasks_created: run.created, unassigned: run.unassigned.length }, { status: 201 });
+    const run = await runComplianceTasks(supabaseAdmin(), {
+      today: todayIST(),
+      accountId: ctx.accountId,
+      ...(contactIds.length === 1 ? { contactId: contactIds[0] } : {}),
+    });
+    return NextResponse.json({ added, tasks_created: run.created, unassigned: run.unassigned.length }, { status: 201 });
   } catch (err) {
     return toErrorResponse(err);
   }
