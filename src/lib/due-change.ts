@@ -12,6 +12,8 @@ export const DUE_CHANGE_REASONS = [
   { value: "documents_pending", label: "Documents pending" },
   { value: "portal_issue", label: "Portal issue" },
   { value: "workload", label: "Workload" },
+  /** A government extension (Tasks -> Compliance calendar). */
+  { value: "govt_extension", label: "Govt extension" },
   { value: "other", label: "Other" },
 ] as const;
 

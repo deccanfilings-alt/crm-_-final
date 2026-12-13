@@ -111,6 +111,11 @@ function TaskRow({
         )}
         {kind === "today" && task.due_at && <div className="text-muted-foreground">by {timeIST(task.due_at)}</div>}
         {kind === "upcoming" && <div className="text-muted-foreground">{dayLabel(task.target_date, today)}</div>}
+        {task.legal_due_date && task.legal_due_date !== task.target_date && (
+          <div className={task.legal_due_date <= today ? "font-semibold text-destructive" : "text-amber-600"} title="Legal due date (compliance calendar)">
+            legal due {formatDateOnlyIST(task.legal_due_date)}
+          </div>
+        )}
       </div>
 
       <div className="flex shrink-0 items-center gap-1">

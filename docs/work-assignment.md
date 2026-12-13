@@ -341,3 +341,16 @@ services never get one (US Accounting, bookkeeping, advice). For those, **Team L
 - **WhatsApp**: a new chat (or a closed chat that reopens with nobody on it) goes to the person who handles the client, if they're still in the team. Unknown numbers and clients nobody handles stay unassigned, as before.
 - **Automations**: "Conversation Assigned" and "Time-Based" are no longer offered for new rules, because nothing fires them yet. A rule that already uses one shows it as "(not running)". "Tag Added" is still listed and isn't wired yet either.
 - **MCP** (`manage_action_items` complete) follows the task screen's rules: only the creator, the assignee or a Team Leader can complete a task. A needs-review task completed by its assignee goes to Review, and the creator is told.
+
+## Compliance calendar (13 Dec 2026, migration 106)
+
+Statutory filings (GST, TDS, ITR, ROC, PT, PF) become tasks by themselves, one per client per period.
+
+- **Where:** Tasks → **Compliance** (Team Leaders and the owner). **Calendar** lists the filing rules by team. **Clients** lists who files what. Each client page also has a **Statutory filings** block above "Other recurring work".
+- **Rules:** a filing repeats monthly ("20th of next month"), quarterly, or yearly (fixed dates, e.g. ITR 31 Jul; advance tax has 4 dates). "Load the standard due dates" adds the usual Indian set (GSTR-1/3B monthly and QRMP, CMP-08, GSTR-9/9C, GSTR-4, TDS payment/returns, Form 16A, advance tax, ITR types, tax audit, AOC-4, MGT-7, DIR-3 KYC, LLP forms, Telangana PT, PF). Every rule can be edited, switched off, or added by hand.
+- **Target date:** the task is due 3 days before the legal date (10 days for yearly filings; editable per rule). A Sunday target moves to Saturday. It is never earlier than today and never later than the legal date. The task shows "legal due …" in My tasks.
+- **Extensions:** when the government extends a date, use **Extend** on the rule and pick the period. Open tasks for that period move, and the change is logged with the reason "Govt extension". "Remove extension" puts the normal date back.
+- **Who gets the task:** the person chosen for that client's filing, else the client's Handled by, else whoever added it. If none of them is still a member, the filing is listed as unassigned after "Make tasks now".
+- **When tasks appear:** for periods whose legal date falls in the next 40 days. They are made straight away when filings are added to a client, by **Make tasks now**, and every night at 00:15 IST (cron 45 18 UTC, `/api/cron/compliance-tasks`). The nightly run only works once CRON_SECRET is set. Each client/filing/period gets one task only, however often it runs.
+- **Pause / remove:** pausing a client's filing stops new tasks; existing tasks stay. Removing it does the same and forgets the link.
+- **Migration 106** adds compliance_types, compliance_due_overrides and client_compliances, plus compliance_type_id, compliance_period and legal_due_date on tasks. Undo: supabase/undo/106_compliance_calendar.undo.sql (keeps the tasks). Until it is run, the Compliance tab says so and nothing else changes.

@@ -46,6 +46,9 @@ export interface ActionItem {
   deal_id?: string | null;
   target_id?: string | null;
   estimated_hours?: number | null;
+  /** Compliance calendar (migration 106): the legal due date and period, when the task came from it. */
+  legal_due_date?: string | null;
+  compliance_period?: string | null;
   subtasks?: {
     id: string;
     title: string;

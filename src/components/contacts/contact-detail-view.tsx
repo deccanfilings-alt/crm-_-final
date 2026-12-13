@@ -49,6 +49,7 @@ import { UserCheck } from 'lucide-react';
 import { CONTACT_SOURCE_LABELS, isContactSource } from '@/lib/contacts/handled-by';
 import { MergeContactModal } from './merge-contact-modal';
 import { ContactRecurrencesTab } from './contact-recurrences-tab';
+import { ContactComplianceTab } from '@/components/compliance/contact-compliance-tab';
 import { ContactEmailsTab } from './contact-emails-tab';
 
 interface ContactDetailViewProps {
@@ -726,6 +727,8 @@ export function ContactDetailView({
 
               {/* Compliance Recurrences Tab (Task 10) */}
               <TabsContent value="compliance" className="flex-1 overflow-y-auto px-4 py-3">
+                <ContactComplianceTab key={contact.id} contactId={contact.id} contactName={contact.name ?? null} contactPhone={contact.phone ?? null} />
+                <div className="my-3 border-t" />
                 <ContactRecurrencesTab contactId={contact.id} />
               </TabsContent>
 

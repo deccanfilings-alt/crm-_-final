@@ -155,10 +155,10 @@ export function ContactRecurrencesTab({ contactId }: ContactRecurrencesTabProps)
         <div>
           <h3 className="text-xs font-semibold text-foreground flex items-center gap-1.5">
             <Repeat className="h-3.5 w-3.5 text-primary" />
-            Recurring Compliance Schedules
+            Other recurring work
           </h3>
           <p className="text-[11px] text-muted-foreground">
-            Automated recurring filings (GST, TDS, ROC) for this client
+            Your own repeating tasks for this client (statutory filings are above)
           </p>
         </div>
 
