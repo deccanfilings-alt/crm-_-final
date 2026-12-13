@@ -3,7 +3,7 @@
 // Tasks: one page for action items (docs/work-assignment.md, "Tasks").
 //   ?view=mine (default)  My tasks: overdue, today, next 7 days, later, done today
 //   ?view=open            All open: every open task across dates, with filters
-//   ?view=team            Team: dashboard, plans and daily view (Team Leaders and owners)
+//   ?view=team            Team: Today, Workload, Review (Team Leaders and owners)
 //   ?view=compliance      Compliance calendar: filings, due dates, clients (Team Leaders and owners)
 // The old /action-items and /team-action-items addresses redirect here.
 

@@ -145,6 +145,20 @@ Tasks → **All open** lists every open task, whatever the date.
 - **Download** (arrow button) saves the shown list as a CSV for Excel (task, client, person, status, priority, due date,
   days late, legal due date, created).
 
+### Team: Today, Workload, Review (14 Dec 2026)
+
+Tasks → **Team** (Team Leaders and owners) has three tabs, each answering one question:
+
+- **Today**: who is doing what today (Team today, below). When website jobs or new clients are waiting for a person, an
+  amber line links to **To assign** (that page stays, because every member can use it).
+- **Workload**: one row per person with their open tasks counted by due date: **Late**, **Today**, each of the next 6
+  days, **Later**, and the 7-day total. Darker means more. Flags: **Overloaded** (7-day load at least 8 and 1.5× the
+  team average), **Behind** (5 or more late), **Free** (nothing late, nothing in 7 days). Click a number to see those
+  tasks, then **Give to** someone (the menu shows each person's week) or **Move** (with the reason). Team chips filter
+  by team. **Weekly / quarterly plans** is the second view here.
+- **Review**: **Numbers** (the old Dashboard: date range, accountability table, overdue list) and **Audit**.
+- Addresses: `?view=team&tab=today|workload|review&sub=plans|audit`. The old `tab=daily|plans|dashboard|audit` still work.
+
 ### Team → Audit (10 Dec 2026, migration 099)
 
 Team Leaders and owners: **Tasks → Team → Audit** (`src/components/tasks/team-audit-view.tsx`, logic
