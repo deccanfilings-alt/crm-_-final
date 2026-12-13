@@ -4,19 +4,21 @@
 //   ?view=mine (default)  My tasks: overdue, today, next 7 days, later, done today
 //   ?view=open            All open: every open task across dates, with filters
 //   ?view=team            Team: dashboard, plans and daily view (Team Leaders and owners)
+//   ?view=compliance      Compliance calendar: filings, due dates, clients (Team Leaders and owners)
 // The old /action-items and /team-action-items addresses redirect here.
 
 import { Suspense, useCallback } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { CheckSquare, ListTodo, Users } from "lucide-react";
+import { CalendarRange, CheckSquare, ListTodo, Users } from "lucide-react";
 
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { MyTasksView } from "@/components/tasks/my-tasks-view";
 import { OpenTasksView } from "@/components/tasks/open-tasks-view";
 import { TeamTasksView } from "@/components/tasks/team-tasks-view";
+import { ComplianceView } from "@/components/compliance/compliance-view";
 import { useAuth } from "@/hooks/use-auth";
 
-type View = "mine" | "open" | "team";
+type View = "mine" | "open" | "team" | "compliance";
 
 function TasksContent() {
   const { isAdmin, isOwner, profileLoading } = useAuth();
@@ -25,7 +27,7 @@ function TasksContent() {
   const router = useRouter();
   const pathname = usePathname();
   const raw = params?.get("view");
-  const view: View = raw === "open" || (raw === "team" && canTeam) ? raw : "mine";
+  const view: View = raw === "open" || ((raw === "team" || raw === "compliance") && canTeam) ? raw : "mine";
 
   const setView = useCallback(
     (v: string) => {
@@ -56,6 +58,11 @@ function TasksContent() {
                 <Users className="h-4 w-4" /> Team
               </TabsTrigger>
             )}
+            {canTeam && (
+              <TabsTrigger value="compliance" className="gap-1.5">
+                <CalendarRange className="h-4 w-4" /> Compliance
+              </TabsTrigger>
+            )}
           </TabsList>
         </Tabs>
       </div>
@@ -63,6 +70,7 @@ function TasksContent() {
         {view === "mine" && <MyTasksView />}
         {view === "open" && <OpenTasksView />}
         {view === "team" && <TeamTasksView />}
+        {view === "compliance" && <ComplianceView />}
       </div>
     </div>
   );
