@@ -104,3 +104,23 @@ export function movedDueAt(dueAt: string | null | undefined, newDate: string): s
   }).format(d);
   return new Date(`${newDate}T${hm}:00+05:30`).toISOString();
 }
+
+function plusDays(date: string, n: number): string {
+  const d = new Date(`${date}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+
+/** Quick "move to" choices: tomorrow (Monday if that's a Sunday), next Monday, a week on. */
+export function moveChoices(today: string): { label: string; date: string }[] {
+  let tomorrow = plusDays(today, 1);
+  if (new Date(`${tomorrow}T00:00:00Z`).getUTCDay() === 0) tomorrow = plusDays(tomorrow, 1);
+  const dow = new Date(`${today}T00:00:00Z`).getUTCDay();
+  const nextMonday = plusDays(today, ((8 - dow) % 7) || 7);
+  const out = [
+    { label: "Tomorrow", date: tomorrow },
+    { label: "Next Monday", date: nextMonday },
+    { label: "In a week", date: plusDays(today, 7) },
+  ];
+  return out.filter((c, i) => out.findIndex((o) => o.date === c.date) === i);
+}

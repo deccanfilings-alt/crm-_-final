@@ -4,12 +4,13 @@
 // Every open task assigned to me on one screen: Overdue (still open from
 // earlier days, oldest first), Today, Next 7 days, Later, Done today. No
 // searching by date. Quick add at the top. Quick actions on each row:
-// priority, Done, Move date (with reason). "Board" shows the same tasks in
-// status columns.
+// priority, Done (with Undo), Move date (Tomorrow / Next Monday / In a week /
+// pick a day, always with the reason). "Board" shows the same tasks in
+// status columns. Keys: "/" search, "n" new task.
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { CalendarClock, Check, ChevronDown, ChevronRight, Loader2, Plus, RefreshCw, Search } from "lucide-react";
+import { CalendarClock, Check, ChevronDown, ChevronRight, ListChecks, Loader2, Plus, RefreshCw, Search } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -20,7 +21,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { DueReasonFields, dueReasonProblem, type DueReasonValue } from "@/components/due-reason-fields";
 import { useAuth } from "@/hooks/use-auth";
 import { formatDateOnlyIST, todayIST } from "@/lib/dates";
-import { daysBetween, groupMyDay, lateLabel, matchesSearch, movedDueAt } from "@/lib/tasks/my-day";
+import { daysBetween, groupMyDay, lateLabel, matchesSearch, moveChoices, movedDueAt } from "@/lib/tasks/my-day";
 import type { ActionItem } from "@/components/tasks/types";
 import { PRIORITIES, patchTask, priorityMeta } from "@/components/tasks/task-quick";
 import { TimeSpentDialog } from "@/components/tasks/time-spent-dialog";
@@ -62,15 +63,17 @@ function TaskRow({
   onOpen: () => void;
   onPriority: (p: string) => void;
   onDone: () => void;
-  onMove: () => void;
+  onMove: (date?: string) => void;
 }) {
   const pr = priorityMeta(task.priority);
+  const subtasks = task.subtasks ?? [];
+  const subDone = subtasks.filter((x) => x.completed).length;
   const where = [task.contact?.name, task.job?.service_name].filter(Boolean).join(" · ");
   const late = kind === "carried" ? lateLabel(task.target_date, today) : "";
   const waiting = task.status === "review" && !canApprove;
 
   return (
-    <div className="group flex items-center gap-3 rounded-lg border border-border/60 bg-card px-3 py-2.5 hover:border-border">
+    <div className="group flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-lg border border-border/60 bg-card px-3 py-2.5 hover:border-border sm:flex-nowrap">
       <DropdownMenu>
         <DropdownMenuTrigger
           className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full hover:bg-muted"
@@ -90,10 +93,16 @@ function TaskRow({
         </DropdownMenuContent>
       </DropdownMenu>
 
-      <button type="button" onClick={onOpen} className="min-w-0 flex-1 text-left">
+      <button type="button" onClick={onOpen} className="min-w-0 flex-1 basis-[55%] text-left sm:basis-auto">
         <div className="truncate text-sm font-medium text-foreground">{task.title}</div>
         <div className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
           {where && <span className="truncate">{where}</span>}
+          {subtasks.length > 0 && (
+            <span className={`inline-flex items-center gap-1 ${subDone === subtasks.length ? "text-emerald-600" : ""}`} title="Checklist">
+              <ListChecks className="h-3 w-3" />
+              {subDone}/{subtasks.length}
+            </span>
+          )}
           {STATUS_BADGE[task.status] && (
             <Badge variant="outline" className="h-4 px-1.5 text-[10px]">
               {STATUS_BADGE[task.status]}
@@ -102,7 +111,7 @@ function TaskRow({
         </div>
       </button>
 
-      <div className="shrink-0 text-right text-xs">
+      <div className="ml-9 shrink-0 text-xs sm:ml-0 sm:text-right">
         {kind === "carried" && (
           <>
             <div className="font-semibold text-destructive">{late}</div>
@@ -130,9 +139,26 @@ function TaskRow({
         >
           <Check className="h-4 w-4 text-emerald-600" />
         </Button>
-        <Button size="sm" variant="outline" className="h-8 px-2" onClick={onMove} title="Move to another date" aria-label="Move to another date">
-          <CalendarClock className="h-4 w-4" />
-        </Button>
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            render={
+              <Button size="sm" variant="outline" className="h-8 px-2" title="Move to another date" aria-label="Move to another date">
+                <CalendarClock className="h-4 w-4" />
+              </Button>
+            }
+          />
+          <DropdownMenuContent align="end" className="min-w-44">
+            {moveChoices(today)
+              .filter((c) => c.date !== task.target_date)
+              .map((c) => (
+                <DropdownMenuItem key={c.label} onClick={() => onMove(c.date)}>
+                  {c.label}
+                  <span className="ml-auto text-xs text-muted-foreground">{dayLabel(c.date, today)}</span>
+                </DropdownMenuItem>
+              ))}
+            <DropdownMenuItem onClick={() => onMove()}>Pick a date…</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
     </div>
   );
@@ -178,17 +204,30 @@ function Section({
 
 // ── Move date dialog ────────────────────────────────────────────────────────
 /** Move a task to another day, with the reason (also used by Team today). */
-export function MoveDialog({ task, today, onClose, onMoved }: { task: ActionItem | null; today: string; onClose: () => void; onMoved: (t: ActionItem) => void }) {
+export function MoveDialog({
+  task,
+  today,
+  initialDate,
+  onClose,
+  onMoved,
+}: {
+  task: ActionItem | null;
+  today: string;
+  /** Start with this day picked (from the quick "move to" choices). */
+  initialDate?: string;
+  onClose: () => void;
+  onMoved: (t: ActionItem) => void;
+}) {
   const [date, setDate] = useState("");
   const [reason, setReason] = useState<DueReasonValue>({ reason: "", note: "" });
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (task) {
-      setDate(task.target_date < today ? today : task.target_date);
+      setDate(initialDate ?? (task.target_date < today ? today : task.target_date));
       setReason({ reason: "", note: "" });
     }
-  }, [task, today]);
+  }, [task, today, initialDate]);
 
   if (!task) return null;
   const changed = !!date && date !== task.target_date;
@@ -278,7 +317,8 @@ function QuickAdd({ today, onAdded }: { today: string; onAdded: () => void }) {
         value={title}
         onChange={(e) => setTitle(e.target.value)}
         onKeyDown={(e) => e.key === "Enter" && void add()}
-        placeholder="Add a task and press Enter…"
+        id="my-tasks-quick-add"
+        placeholder="Add a task and press Enter… (shortcut: n)"
         className="h-8 flex-1 border-0 bg-transparent shadow-none focus-visible:ring-0"
         disabled={saving}
         aria-label="New task"
@@ -319,7 +359,7 @@ export function MyDayView({
   const [doneToday, setDoneToday] = useState<ActionItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState("");
-  const [moving, setMoving] = useState<ActionItem | null>(null);
+  const [moving, setMoving] = useState<{ task: ActionItem; date?: string } | null>(null);
   const [finishing, setFinishing] = useState<ActionItem | null>(null);
   const [savingDone, setSavingDone] = useState(false);
 
@@ -376,7 +416,9 @@ export function MyDayView({
       } else {
         setOpenTasks((prev) => prev.filter((t) => t.id !== task.id));
         setDoneToday((prev) => [{ ...task, ...updated, contact: task.contact, job: task.job }, ...prev]);
-        toast.success(minutes !== null ? `Done (${formatMinutes(minutes)})` : "Done");
+        toast.success(minutes !== null ? `Done (${formatMinutes(minutes)})` : "Done", {
+          action: { label: "Undo", onClick: () => void undoDone(task) },
+        });
       }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Couldn't mark it done");
@@ -384,6 +426,34 @@ export function MyDayView({
       setSavingDone(false);
     }
   };
+
+  // Undo "Done": back to how it was (status and time spent).
+  const undoDone = async (task: ActionItem) => {
+    try {
+      const back = await patchTask(task.id, { status: task.status, time_spent_minutes: task.time_spent_minutes ?? null });
+      setDoneToday((prev) => prev.filter((t) => t.id !== task.id));
+      setOpenTasks((prev) => [{ ...task, ...back, contact: task.contact, job: task.job }, ...prev.filter((t) => t.id !== task.id)]);
+      toast.success("Back on your list");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Couldn't undo");
+    }
+  };
+
+  // Keys: "/" search, "n" new task (not while typing).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const el = e.target as HTMLElement | null;
+      if (el && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName))) return;
+      if (document.querySelector("[role=dialog]")) return;
+      const id = e.key === "/" ? "my-tasks-search" : e.key === "n" ? "my-tasks-quick-add" : null;
+      if (!id) return;
+      e.preventDefault();
+      document.getElementById(id)?.focus();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   // Board: drag to another column. Done here doesn't ask for the time (enter it in the details).
   const moveStatus = async (taskId: string, status: string) => {
@@ -417,7 +487,7 @@ export function MyDayView({
           onOpen={() => onOpenTask(t)}
           onPriority={(p) => void setPriority(t, p)}
           onDone={() => setFinishing(t)}
-          onMove={() => setMoving(t)}
+          onMove={(date) => setMoving({ task: t, date })}
         />
       ))}
     </div>
@@ -431,7 +501,7 @@ export function MyDayView({
       <div className="flex shrink-0 items-center gap-2">
         <div className="relative max-w-sm flex-1">
           <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-          <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search client or task…" className="h-9 pl-8" />
+          <Input id="my-tasks-search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search client or task… ( / )" className="h-9 pl-8" />
         </div>
         <Button variant="ghost" size="sm" onClick={() => void load()} disabled={loading} title="Refresh">
           {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
@@ -508,7 +578,7 @@ export function MyDayView({
         </div>
       )}
 
-      <MoveDialog task={moving} today={today} onClose={() => setMoving(null)} onMoved={replace} />
+      <MoveDialog task={moving?.task ?? null} initialDate={moving?.date} today={today} onClose={() => setMoving(null)} onMoved={replace} />
       <TimeSpentDialog
         key={finishing?.id ?? "none"}
         title={finishing?.title ?? ""}

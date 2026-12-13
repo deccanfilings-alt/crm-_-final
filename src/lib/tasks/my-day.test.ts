@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { daysBetween, groupMyDay, lateLabel, matchesSearch, movedDueAt, type MyDayTask } from "./my-day";
+import { daysBetween, groupMyDay, lateLabel, matchesSearch, moveChoices, movedDueAt, type MyDayTask } from "./my-day";
 
 const t = (id: string, target_date: string, extra: Partial<MyDayTask> = {}): MyDayTask => ({
   id,
@@ -88,5 +88,25 @@ describe("helpers", () => {
     // 4:00 PM IST on 8 Dec -> 4:00 PM IST on 12 Dec
     expect(movedDueAt("2026-12-08T10:30:00.000Z", "2026-12-12")).toBe("2026-12-12T10:30:00.000Z");
     expect(movedDueAt(null, "2026-12-12")).toBeNull();
+  });
+});
+
+describe("moveChoices", () => {
+  it("Saturday: tomorrow skips Sunday, so it equals next Monday (shown once)", () => {
+    // 19 Dec 2026 is a Saturday
+    expect(moveChoices("2026-12-19")).toEqual([
+      { label: "Tomorrow", date: "2026-12-21" },
+      { label: "In a week", date: "2026-12-26" },
+    ]);
+  });
+  it("Wednesday: tomorrow, next Monday, a week on", () => {
+    expect(moveChoices("2026-12-16")).toEqual([
+      { label: "Tomorrow", date: "2026-12-17" },
+      { label: "Next Monday", date: "2026-12-21" },
+      { label: "In a week", date: "2026-12-23" },
+    ]);
+  });
+  it("Monday: next Monday is a week on (shown once)", () => {
+    expect(moveChoices("2026-12-14").map((c) => c.label)).toEqual(["Tomorrow", "Next Monday"]);
   });
 });

@@ -105,6 +105,17 @@ Move date (keeps the time of day). Search covers task, client and service. No da
   are gone: All open and the Overdue group cover them.
 - **Plan my week** opens the weekly/quarterly planner in a side panel (was the Planner tab).
 
+### My tasks: one home (14 Dec 2026)
+
+- **Also waiting for you** (above the list): chips for chats waiting for my reply, my open jobs (late ones in amber)
+  and clients handed to me this week. Click a chip to see the list; a job or client opens in place. This replaces the
+  **My work** page: `/my-work` now opens Tasks, and My work is gone from the sidebar.
+- **Done** shows **Undo** in the message for a few seconds: the task goes back as it was (status and time spent).
+- **Move** (calendar button) offers **Tomorrow** (Monday when tomorrow is a Sunday), **Next Monday**, **In a week**
+  or **Pick a date…**. The reason is still asked every time.
+- Rows show checklist progress (**2/5**). On a phone the date drops under the title.
+- Keys: **/** search, **n** new task (not while typing).
+
 ### Team → Audit (10 Dec 2026, migration 099)
 
 Team Leaders and owners: **Tasks → Team → Audit** (`src/components/tasks/team-audit-view.tsx`, logic
@@ -151,9 +162,9 @@ are hidden from Team Leaders). No migration.
 - Fixed at the same time: `GET /api/action-items?done_on=` rejected every date (broken regex), so **My tasks → Done
   today** was always empty.
 
-## My work (8 Dec 2026)
+## My work (8 Dec 2026; since 14 Dec 2026 part of My tasks)
 
-**Work → My work** (`/my-work`): one page per person with what needs them now. Everyone sees only their own.
+**Work → My work** (`/my-work`, now "Also waiting for you" on My tasks; the task card is covered by Overdue/Today): one page per person with what needs them now. Everyone sees only their own.
 
 | Card | What's in it | Click |
 |---|---|---|
