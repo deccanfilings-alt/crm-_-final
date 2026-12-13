@@ -407,4 +407,22 @@ Statutory filings (GST, TDS, ITR, ROC, PT, PF) become tasks by themselves, one p
 - **Who gets the task:** the person chosen for that client's filing, else the client's Handled by, else whoever added it. If none of them is still a member, the filing is listed as unassigned after "Make tasks now".
 - **When tasks appear:** for periods whose legal date falls in the next 40 days. They are made straight away when filings are added to a client, by **Make tasks now**, and every night at 00:15 IST (cron 45 18 UTC, `/api/cron/compliance-tasks`). The nightly run only works once CRON_SECRET is set. Each client/filing/period gets one task only, however often it runs.
 - **Pause / remove:** pausing a client's filing stops new tasks; existing tasks stay. Removing it does the same and forgets the link.
+- **Period board** (14 Dec 2026, migration 107): click a filing on **Upcoming** (or its **Board** button) to see that
+  period's clients in four columns: **Not started → Documents in → In progress → Filed**. **Docs in** stamps today,
+  **Start** sets the task In progress, **Filed** asks for the filed date and, optionally, the ARN, and marks the task Done.
+  Filed cards show the date, the ARN and "(late)" when filed after the legal date. Clients with the filing but no task
+  yet are listed at the top. Migration 107 adds `docs_received_on`, `filed_on` and `arn` (up to 60 characters) to tasks;
+  the person doing the task may set them. Before 107, the board has no Documents-in column and Filed just marks Done.
+- **Report**: pick a month; for calendar tasks whose legal due date is in it: due, filed on time, filed late, still open
+  (and how many are past the legal date), and the on-time rate, in total, by filing and by person. "Filed" means Done;
+  the filed day is the board's date, else the day it was marked done (IST). It also says when the calendar last made a
+  task, which shows the nightly run is working.
+- **Clients → Grid**: clients down the side, one team's filings across the top; tick to add (tasks are made at once),
+  untick to remove (tasks already made stay). "Add a client to the grid" puts a new row in.
+- **Clients → Import CSV**: one row per client with name and/or phone, filings (one cell, separated by ; or | , or one
+  column per filing with Y / Yes / 1 / ✓), and optionally who does them and a from date (2026-04-01 or 01/04/2026).
+  Clients are matched in Contacts by phone (any format), else by exact name; filings by code or name ("GSTR 3B" works;
+  when a short name fits several, the monthly one is taken and the preview says so). **Check the rows** shows every
+  problem by row number; **Add** adds the good rows (ones a client already has stay as they are) and makes the due tasks
+  once. Clients not in Contacts are skipped; add them to Contacts first. Up to 5,000 rows.
 - **Migration 106** adds compliance_types, compliance_due_overrides and client_compliances, plus compliance_type_id, compliance_period and legal_due_date on tasks. Undo: supabase/undo/106_compliance_calendar.undo.sql (keeps the tasks). Until it is run, the Compliance tab says so and nothing else changes.

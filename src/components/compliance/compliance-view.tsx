@@ -12,10 +12,12 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import {
+  BarChart3,
   CalendarClock,
   CalendarDays,
   CalendarRange,
   ChevronDown,
+  KanbanSquare,
   ChevronRight,
   ListChecks,
   Loader2,
@@ -25,6 +27,7 @@ import {
   RefreshCw,
   Search,
   Trash2,
+  Upload,
   UserPlus,
   UserRoundCog,
   Users,
@@ -51,10 +54,14 @@ import { todayIST } from "@/lib/dates";
 import { addDays, describeRule, formatDue, frequencyLabel, nextOccurrences, occurrencesBetween, targetDate } from "@/lib/compliance/schedule";
 import { AddClientsDialog } from "./add-clients-dialog";
 import { AddFilingsDialog } from "./add-filings-dialog";
+import { PeriodBoard } from "./period-board";
+import { ReportSection } from "./report-section";
+import { ClientGrid } from "./client-grid";
+import { ImportDialog } from "./import-dialog";
 import { EditTypeDialog, ExtendDialog } from "./type-dialogs";
 import { OTHER_TEAM, SELECT_CLASS, api, teamOrder, useComplianceTypes, useMembers, type ClientFiling, type ComplianceType } from "./shared";
 
-type Section = "upcoming" | "filings" | "clients";
+type Section = "upcoming" | "filings" | "clients" | "report";
 
 interface Progress {
   type_id: string;
@@ -157,6 +164,7 @@ export function ComplianceView() {
               ["upcoming", CalendarDays, "Upcoming"],
               ["filings", ListChecks, "Filings"],
               ["clients", Users, "Clients"],
+              ["report", BarChart3, "Report"],
             ] as const
           ).map(([value, Icon, label]) => (
             <button
@@ -205,6 +213,8 @@ export function ComplianceView() {
       <div className="min-h-0 flex-1 overflow-y-auto pb-6 pr-1">
         {section === "upcoming" ? (
           <UpcomingSection types={types} reloadKey={clientsKey} onShowClients={showClients} onAddClients={(id) => setAddClientsTo(id)} />
+        ) : section === "report" ? (
+          <ReportSection types={types} members={members} reloadKey={clientsKey} />
         ) : section === "filings" ? (
           <FilingsSection types={types} reload={reload} onShowClients={showClients} onAddClients={(id) => setAddClientsTo(id)} />
         ) : (
@@ -281,6 +291,8 @@ function UpcomingSection({
   const [progress, setProgress] = useState<Map<string, Progress>>(new Map());
   const [team, setTeam] = useState("");
   const [range, setRange] = useState(60);
+  const [board, setBoard] = useState<UpcomingItem | null>(null);
+  const [progressKey, setProgressKey] = useState(0);
   const teams = useMemo(() => teamOrder(types.filter((t) => t.active).map((t) => t.team)), [types]);
 
   useEffect(() => {
@@ -291,7 +303,7 @@ function UpcomingSection({
     return () => {
       live = false;
     };
-  }, [reloadKey]);
+  }, [reloadKey, progressKey]);
 
   const { late, byDay } = useMemo(() => {
     const items: UpcomingItem[] = [];
@@ -343,7 +355,7 @@ function UpcomingSection({
           <h3 className="text-xs font-semibold uppercase tracking-wider text-destructive">Late: due date passed, tasks still open</h3>
           <div className="divide-y rounded-lg border border-destructive/30 bg-card">
             {late.map((i) => (
-              <UpcomingRow key={`${i.type.id}|${i.key}`} item={i} today={today} onShowClients={onShowClients} />
+              <UpcomingRow key={`${i.type.id}|${i.key}`} item={i} today={today} onShowClients={onShowClients} onOpenBoard={setBoard} />
             ))}
           </div>
         </section>
@@ -364,7 +376,7 @@ function UpcomingSection({
             {withClients.length > 0 && (
               <div className="divide-y rounded-lg border bg-card">
                 {withClients.map((i) => (
-                  <UpcomingRow key={`${i.type.id}|${i.key}`} item={i} today={today} onShowClients={onShowClients} />
+                  <UpcomingRow key={`${i.type.id}|${i.key}`} item={i} today={today} onShowClients={onShowClients} onOpenBoard={setBoard} />
                 ))}
               </div>
             )}
@@ -384,6 +396,19 @@ function UpcomingSection({
           </section>
         );
       })}
+
+      {board && (
+        <PeriodBoard
+          open
+          onClose={() => setBoard(null)}
+          onChanged={() => setProgressKey((k) => k + 1)}
+          typeId={board.type.id}
+          typeName={board.type.name}
+          period={board.key}
+          periodLabel={board.label}
+          legalDue={board.due}
+        />
+      )}
     </div>
   );
 }
@@ -392,10 +417,12 @@ function UpcomingRow({
   item: i,
   today,
   onShowClients,
+  onOpenBoard,
 }: {
   item: UpcomingItem;
   today: string;
   onShowClients: (typeId: string) => void;
+  onOpenBoard: (i: UpcomingItem) => void;
 }) {
   const clients = i.type.clients ?? 0;
   const target = targetDate(i.due, i.type.target_days_before, today);
@@ -403,8 +430,8 @@ function UpcomingRow({
   const pct = p && p.total ? Math.round((p.done / p.total) * 100) : 0;
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-3 py-2">
-      <div className="min-w-[200px] flex-1">
-        <div className="flex items-center gap-1.5 text-sm font-medium">
+      <button type="button" onClick={() => onOpenBoard(i)} className="min-w-[200px] flex-1 text-left" title="Open the board for this period">
+        <div className="flex items-center gap-1.5 text-sm font-medium hover:underline">
           {i.type.name}
           {i.extended && (
             <Badge variant="outline" className="h-4 border-amber-500/40 px-1 text-[10px] text-amber-600">
@@ -418,10 +445,13 @@ function UpcomingRow({
           {i.days < 0 && ` · was due ${formatDue(i.due)}`}
           {i.days >= 0 && target < i.due && ` · finish by ${formatDue(target)}`}
         </div>
-      </div>
+      </button>
       <button type="button" onClick={() => onShowClients(i.type.id)} className="w-20 text-left text-xs hover:underline" title="See the clients">
         {clients} client{clients === 1 ? "" : "s"}
       </button>
+      <Button variant="outline" size="sm" className="h-7 gap-1 px-2 text-xs" onClick={() => onOpenBoard(i)}>
+        <KanbanSquare className="h-3.5 w-3.5" /> Board
+      </Button>
       <div className="w-48 text-xs">
         {p ? (
           <div className="space-y-1">
@@ -658,6 +688,8 @@ function ClientsSection({
   const [query, setQuery] = useState("");
   const [team, setTeam] = useState("");
   const [adding, setAdding] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [mode, setMode] = useState<"list" | "grid">("list");
   const nameOf = useMemo(() => new Map(members.map((m) => [m.user_id, m.full_name || "Unnamed"])), [members]);
 
   const load = useCallback(async () => {
@@ -703,6 +735,7 @@ function ClientsSection({
   };
 
   const teams = useMemo(() => teamOrder(types.map((t) => t.team)), [types]);
+  const gridTeam = team || teams[0] || "";
 
   // One line per client, with their filings.
   const clients = useMemo(() => {
@@ -730,10 +763,29 @@ function ClientsSection({
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
+        <div className="inline-flex items-center rounded-lg bg-muted p-0.5 text-xs font-medium" role="group" aria-label="Layout">
+          {(
+            [
+              ["list", "List"],
+              ["grid", "Grid"],
+            ] as const
+          ).map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              aria-pressed={mode === value}
+              onClick={() => setMode(value)}
+              className={cn("rounded-md px-2.5 py-1 transition-all", mode === value ? "bg-background font-semibold text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground")}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
         <div className="relative w-56">
           <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
           <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search client…" className="h-9 pl-8" />
         </div>
+        {mode === "list" && (
         <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)} className={SELECT_CLASS} aria-label="Filing">
           <option value="">All filings</option>
           {types.map((t) => (
@@ -742,8 +794,9 @@ function ClientsSection({
             </option>
           ))}
         </select>
-        <select value={team} onChange={(e) => setTeam(e.target.value)} className={SELECT_CLASS} aria-label="Team">
-          <option value="">All teams</option>
+        )}
+        <select value={mode === "grid" ? gridTeam : team} onChange={(e) => setTeam(e.target.value)} className={SELECT_CLASS} aria-label="Team">
+          {mode === "list" && <option value="">All teams</option>}
           {teams.map((t) => (
             <option key={t} value={t}>
               {t}
@@ -753,12 +806,17 @@ function ClientsSection({
         <span className="text-xs text-muted-foreground">
           {clients.length} client{clients.length === 1 ? "" : "s"}
         </span>
-        <Button size="sm" className="ml-auto h-8 gap-1.5" onClick={() => setAdding(true)} disabled={!types.length}>
+        <Button size="sm" variant="outline" className="ml-auto h-8 gap-1.5" onClick={() => setImporting(true)} disabled={!types.length}>
+          <Upload className="h-4 w-4" /> Import CSV
+        </Button>
+        <Button size="sm" className="h-8 gap-1.5" onClick={() => setAdding(true)} disabled={!types.length}>
           <Plus className="h-4 w-4" /> Add filings to a client
         </Button>
       </div>
 
-      {loading && !rows.length ? (
+      {mode === "grid" ? (
+        <ClientGrid types={types} rows={rows} team={gridTeam} query={query} onChanged={changed} />
+      ) : loading && !rows.length ? (
         <div className="py-10 text-center text-sm text-muted-foreground">Loading…</div>
       ) : !clients.length ? (
         <div className="rounded-lg border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">
@@ -822,6 +880,7 @@ function ClientsSection({
       )}
 
       <AddFilingsDialog open={adding} onClose={() => setAdding(false)} onAdded={changed} types={types} members={members} />
+      <ImportDialog open={importing} onClose={() => setImporting(false)} onDone={changed} />
     </div>
   );
 }
