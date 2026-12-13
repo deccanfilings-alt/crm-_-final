@@ -116,6 +116,21 @@ Move date (keeps the time of day). Search covers task, client and service. No da
 - Rows show checklist progress (**2/5**). On a phone the date drops under the title.
 - Keys: **/** search, **n** new task (not while typing).
 
+### Task panel (14 Dec 2026)
+
+The panel that opens when you click a task (from any list) saves as you go; there is no Save button.
+
+- **Top:** the title (click to edit; saves when you leave it or press Enter), the status as buttons (To do / In
+  progress / Review / Done; Review shows only when the task needs a sign-off), the due date and time, priority, "N days
+  late", and the legal due date for compliance tasks. A **Saved** tick shows each save.
+- **New due date:** pick it, give the reason, click **Save new date** (or **Keep** the old one). Nothing else waits.
+- **Details:** who's doing it, who gave it, client, job (or **Make this a job**), and "needs a review".
+- **Notes** (saves when you leave the box), **Checklist** with a progress bar, **Comments & files**, **Activity**.
+- **More: time and repeat** (folded): estimated hours, time spent, and "Repeat this task automatically".
+- Cancelled tasks show the reason and a **Reopen** button. **Cancel task** and **Delete** are at the bottom.
+- Who can change what is as before: the person doing someone else's task can change the status, notes, checklist and
+  time; the rest needs the person who gave it, a Team Leader or the owner.
+
 ### Team → Audit (10 Dec 2026, migration 099)
 
 Team Leaders and owners: **Tasks → Team → Audit** (`src/components/tasks/team-audit-view.tsx`, logic

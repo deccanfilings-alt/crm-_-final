@@ -64,7 +64,9 @@ export async function GET(
     .select(`
       *,
       agent:profiles!action_items_agent_id_fkey(full_name, avatar_url),
-      assignee:profiles!action_items_assignee_id_fkey(full_name, avatar_url)
+      assignee:profiles!action_items_assignee_id_fkey(full_name, avatar_url),
+      contact:contacts(id, name, phone),
+      job:jobs(id, service_name)
     `)
     .eq('id', id)
     .maybeSingle();
