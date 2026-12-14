@@ -2,7 +2,8 @@
 // Per-member action-item summary for the Team Action Items drill-down.
 // Pure functions (no I/O) so the numbers are unit-testable and match
 // the `task_stats` SQL function's definitions:
-//   - overdue  = open (not completed/cancelled) and target_date < today (IST)
+//   - overdue  = open (not completed/cancelled), not waiting for review, and
+//                target_date < today (IST): the same rule as team-health.ts
 //   - on time  = completed on or before target_date (IST)
 //   - days late = completed date − target_date, floored at 0
 // ============================================================
@@ -55,7 +56,7 @@ export function taskBuckets(task: MemberTask, today: string): TaskBucket[] {
   if (task.status === "completed") return ["completed"];
   if (task.status === "cancelled") return ["cancelled"];
   const out: TaskBucket[] = ["open"];
-  if (task.target_date < today) out.push("overdue");
+  if (task.target_date < today && task.status !== "review") out.push("overdue");
   if (task.target_date === today) out.push("due_today");
   if (task.status === "review") out.push("review");
   return out;

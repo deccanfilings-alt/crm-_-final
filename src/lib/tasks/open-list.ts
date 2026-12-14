@@ -47,11 +47,22 @@ export function daysLate(target: string, today: string): number {
   return Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${target}T00:00:00Z`)) / 86_400_000);
 }
 
-export type DueBucket = "overdue" | "today" | "week" | "later";
-export const DUE_BUCKET_LABEL: Record<DueBucket, string> = { overdue: "Overdue", today: "Today", week: "Next 7 days", later: "Later" };
+export type DueBucket = "overdue" | "review" | "today" | "week" | "later";
+export const DUE_BUCKET_LABEL: Record<DueBucket, string> = {
+  overdue: "Overdue",
+  review: "Waiting for review (date passed)",
+  today: "Today",
+  week: "Next 7 days",
+  later: "Later",
+};
 
-export function dueBucket(target: string, today: string): DueBucket {
-  if (target < today) return "overdue";
+/**
+ * One rule everywhere (src/lib/tasks/team-health.ts): overdue = open, date
+ * passed and NOT waiting for review. Past-date tasks waiting for review get
+ * their own bucket, so every overdue count in the CRM agrees.
+ */
+export function dueBucket(target: string, today: string, status?: string): DueBucket {
+  if (target < today) return status === "review" ? "review" : "overdue";
   if (target === today) return "today";
   if (target <= addDays(today, 6)) return "week";
   return "later";
@@ -95,7 +106,7 @@ export function groupTasks<T extends OpenListTask>(list: T[], by: GroupBy, today
     let key: string;
     let label: string;
     if (by === "due") {
-      key = dueBucket(t.target_date, today);
+      key = dueBucket(t.target_date, today, t.status);
       label = DUE_BUCKET_LABEL[key as DueBucket];
     } else if (by === "person") {
       key = t.assignee_id ?? "none";
@@ -112,7 +123,7 @@ export function groupTasks<T extends OpenListTask>(list: T[], by: GroupBy, today
   }
   const groups = [...map.values()];
   if (by === "due") {
-    const order: string[] = ["overdue", "today", "week", "later"];
+    const order: string[] = ["overdue", "review", "today", "week", "later"];
     groups.sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key));
   } else if (by === "status") {
     groups.sort((a, b) => STATUS_ORDER.indexOf(a.key) - STATUS_ORDER.indexOf(b.key));

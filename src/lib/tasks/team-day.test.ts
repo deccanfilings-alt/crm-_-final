@@ -30,6 +30,8 @@ describe("team today", () => {
     // Finished yesterday: not part of today.
     expect(kindOf(task({ status: "completed", completed_at: "2026-12-11T12:00:00Z" }), DAY, done)).toBeNull();
     expect(kindOf(task({ status: "cancelled" }), DAY, done)).toBeNull();
+    // Waiting for review is never "late", even when its date has passed.
+    expect(kindOf(task({ status: "review", target_date: "2026-12-10" }), DAY, done)).toBe("due");
   });
 
   it("shows tasks left from earlier days without going back day by day", () => {

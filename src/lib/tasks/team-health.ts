@@ -111,6 +111,8 @@ export function onTimeFigure(onTime: number, done: number): { pct: number | null
 }
 
 export interface TeamSummary {
+  /** Every open task in the account (whoever has it, or nobody). */
+  open: number;
   overdue: number;
   /** Of overdue, more than OLD_AFTER_DAYS late. */
   overdue_old: number;
@@ -122,7 +124,7 @@ export interface TeamSummary {
   unassigned: number;
 }
 
-export type SummaryList = keyof TeamSummary;
+export type SummaryList = Exclude<keyof TeamSummary, "open">;
 
 /** Which banner lists a task belongs to (a task can be in several). */
 export function summaryLists(t: HealthTask, members: Set<string>, today: string): SummaryList[] {
@@ -139,8 +141,11 @@ export function summaryLists(t: HealthTask, members: Set<string>, today: string)
 }
 
 export function teamSummary(tasks: HealthTask[], members: Set<string>, today: string): TeamSummary {
-  const s: TeamSummary = { overdue: 0, overdue_old: 0, review: 0, left: 0, unassigned: 0 };
-  for (const t of tasks) for (const k of summaryLists(t, members, today)) s[k]++;
+  const s: TeamSummary = { open: 0, overdue: 0, overdue_old: 0, review: 0, left: 0, unassigned: 0 };
+  for (const t of tasks) {
+    if (isOpen(t)) s.open++;
+    for (const k of summaryLists(t, members, today)) s[k]++;
+  }
   return s;
 }
 

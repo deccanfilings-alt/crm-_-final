@@ -319,7 +319,8 @@ function QuickAdd({ today, onAdded }: { today: string; onAdded: () => void }) {
         onChange={(e) => setTitle(e.target.value)}
         onKeyDown={(e) => e.key === "Enter" && void add()}
         id="my-tasks-quick-add"
-        placeholder="Add a task and press Enter… (shortcut: n)"
+        placeholder="Add a task…"
+        title="Type a task and press Enter (shortcut: n)"
         className="h-8 flex-1 border-0 bg-transparent shadow-none focus-visible:ring-0"
         disabled={saving}
         aria-label="New task"

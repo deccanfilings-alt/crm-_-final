@@ -91,7 +91,8 @@ async function handleTaskDigest(request: Request) {
       let notificationsSent = 0;
       for (const [assigneeId, { account_id, tasks: userTasks }] of Object.entries(byAssignee)) {
         const dueToday = userTasks.filter((t) => t.target_date === today);
-        const overdue = userTasks.filter((t) => t.target_date < today);
+        // Waiting for review is with the reviewer, so it is not "overdue" here.
+        const overdue = userTasks.filter((t) => t.target_date < today && t.status !== 'review');
 
         if (dueToday.length === 0 && overdue.length === 0) continue;
 
@@ -157,7 +158,7 @@ async function handleTaskDigest(request: Request) {
         const dueTodayTasks = accTasks.filter((t) => t.target_date === today);
         const doneTodayTasks = dueTodayTasks.filter((t) => t.status === 'completed');
         const overdueTasks = accTasks.filter(
-          (t) => t.target_date < today && t.status !== 'completed' && t.status !== 'cancelled'
+          (t) => t.target_date < today && t.status !== 'completed' && t.status !== 'cancelled' && t.status !== 'review'
         );
 
         // Calculate who has the most overdue tasks

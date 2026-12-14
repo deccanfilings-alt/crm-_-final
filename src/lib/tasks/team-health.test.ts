@@ -96,7 +96,7 @@ describe("teamSummary", () => {
       task({ assignee_id: null }), // unassigned
       task({ status: "completed", target_date: "2026-11-01" }), // closed: nothing
     ];
-    expect(teamSummary(tasks, members, TODAY)).toEqual({ overdue: 3, overdue_old: 1, review: 1, left: 1, unassigned: 1 });
+    expect(teamSummary(tasks, members, TODAY)).toEqual({ open: 5, overdue: 3, overdue_old: 1, review: 1, left: 1, unassigned: 1 });
     expect(summaryLists(tasks[1], members, TODAY)).toEqual(["overdue", "overdue_old"]);
   });
 });

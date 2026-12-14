@@ -76,8 +76,10 @@ export function groupMyDay<T extends MyDayTask>(tasks: T[], today: string, query
   const groups: MyDayGroups<T> = { carried: [], today: [], week: [], later: [] };
   for (const t of tasks) {
     if (CLOSED.has(t.status) || !t.target_date || !matchesSearch(t, query)) continue;
-    if (t.target_date < today) groups.carried.push(t);
-    else if (t.target_date === today) groups.today.push(t);
+    // Waiting for review isn't overdue (same rule as the red count in the menu
+    // and the Team banner); a past-date one shows under Today with its status.
+    if (t.target_date < today && t.status !== "review") groups.carried.push(t);
+    else if (t.target_date <= today) groups.today.push(t);
     else if (daysBetween(today, t.target_date) <= WEEK_AHEAD_DAYS) groups.week.push(t);
     else groups.later.push(t);
   }

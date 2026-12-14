@@ -157,7 +157,7 @@ export function Header({ onOpenSidebar }: HeaderProps) {
           >
             <Menu className="h-5 w-5" />
           </button>
-          <h1 className="truncate text-base font-semibold text-foreground sm:text-lg tracking-tight">
+          <h1 className="min-w-0 truncate text-base font-semibold text-foreground sm:text-lg tracking-tight">
             {title}
           </h1>
         </div>
@@ -185,7 +185,7 @@ export function Header({ onOpenSidebar }: HeaderProps) {
           </kbd>
         </button>
 
-        <div className="flex items-center gap-2 sm:gap-3">
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-3">
           {/* Back into the Workspace desktop app (optionally a portal) */}
           <WorkspaceAppMenu />
 
@@ -196,7 +196,7 @@ export function Header({ onOpenSidebar }: HeaderProps) {
           <DropdownMenu>
             <DropdownMenuTrigger
               className={cn(
-                "flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-all shadow-xs focus:outline-none focus:ring-2 focus:ring-ring cursor-pointer",
+                "flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2 py-1 text-xs font-medium transition-all shadow-xs sm:px-2.5 focus:outline-none focus:ring-2 focus:ring-ring cursor-pointer",
                 currentStatus === "online" &&
                   "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/20",
                 currentStatus === "busy" &&
@@ -215,7 +215,8 @@ export function Header({ onOpenSidebar }: HeaderProps) {
                   currentStatus === "online" && "animate-pulse"
                 )}
               />
-              <span className="capitalize">{currentStatus}</span>
+              {/* Phone: just the coloured dot, so the page title has room. */}
+              <span className="hidden capitalize sm:inline">{currentStatus}</span>
               <ChevronDown className="size-3 opacity-60 ml-0.5" />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" sideOffset={6} className="w-56 bg-popover text-popover-foreground">

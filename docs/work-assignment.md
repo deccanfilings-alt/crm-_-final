@@ -467,3 +467,10 @@ The office has no fixed team leaders (some people run a whole area alone), so Te
 - **Seeing is not changing.** Anyone can open any task in the account, read only: the panel says "View only" unless you're doing it, gave it, or are an owner/admin. Move, Give to and the board buttons show only on tasks you may change; the server checks again on every change.
 - How: staff may only read their own tasks in the database (RLS), so the routes that list or open tasks for everyone (/api/action-items?open=true, /api/action-items/[id] and its comments, team-day, team-summary, the compliance routes) read with the service client, always limited to the person's account. No migration.
 - **Tell staff first:** everyone can now see everyone's tasks and workload.
+
+## Same numbers everywhere; phone fixes, part D (14 Dec 2026)
+
+- **One overdue rule everywhere:** open, its date has passed, and **not waiting for review** (a task in review is with the reviewer, not late). The banner, Team → Today, Team → Review, Tasks → Everyone (its own "Waiting for review (date passed)" group), My day, the person drawer and the 9 am digest all use it.
+- **Team → Review** Open and Overdue tiles count the whole team (including tasks of people who left or with nobody on them), from the same count as the banner, so they match Tasks → Everyone. With one team picked they add up that team's people.
+- Review restyled in plain sentence case (Open, Overdue, Finished, On time, By person) with lighter tiles; the tab row wraps on phones so Numbers | Audit is not cut off.
+- Phone: the menu opens above the page header (no more title over "Deccan Filings"); Clock In and the status pill don't wrap, the status pill shows just its dot, and page titles get more room; the quick-add box says "Add a task…"; the "Nothing planned" names wrap.
