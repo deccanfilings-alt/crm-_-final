@@ -536,7 +536,7 @@ export function MyDayView({
               rows(groups.today, "today")
             ) : (
               <p className="rounded-lg border border-dashed px-3 py-4 text-sm text-muted-foreground">
-                {query ? "Nothing due today matches your search." : nothingOpen ? "You're all caught up for today." : "Nothing else due today."}
+                {query ? "Nothing due today matches your search." : nothingOpen ? "You're all caught up for today. New work? Type it in the box above (or press n)." : "Nothing else due today."}
               </p>
             )}
           </Section>

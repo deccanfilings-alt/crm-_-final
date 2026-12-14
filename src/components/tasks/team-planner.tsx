@@ -246,7 +246,7 @@ export function TeamPlanner() {
                 <div className="space-y-4 py-2">
                   <div className="space-y-1.5">
                     <Label>Team Member</Label>
-                    <Select value={targetMemberId} onValueChange={(val) => setTargetMemberId(val || "")}>
+                    <Select value={targetMemberId} onValueChange={(val) => setTargetMemberId(val || "")} items={Object.fromEntries(members.map((m) => [m.user_id, m.full_name || m.email]))}>
                       <SelectTrigger>
                         <SelectValue placeholder="Select member" />
                       </SelectTrigger>

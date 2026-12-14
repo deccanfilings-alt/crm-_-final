@@ -296,7 +296,7 @@ export function KpiProgressCards({
               {isAdminOrOwner && members.length > 0 && (
                 <div className="space-y-1.5">
                   <Label className="text-xs">Team Member</Label>
-                  <Select value={formUserId} onValueChange={(val) => setFormUserId(val || "")}>
+                  <Select value={formUserId} onValueChange={(val) => setFormUserId(val || "")} items={Object.fromEntries(members.map((m: any) => [m.user_id, m.full_name || m.email]))}>
                     <SelectTrigger className="h-9">
                       <SelectValue placeholder="Select member" />
                     </SelectTrigger>
@@ -313,7 +313,7 @@ export function KpiProgressCards({
 
               <div className="space-y-1.5">
                 <Label className="text-xs">KPI Metric</Label>
-                <Select value={formMetric} onValueChange={(val) => val && setFormMetric(val)}>
+                <Select value={formMetric} onValueChange={(val) => val && setFormMetric(val)} items={Object.fromEntries(Object.entries(METRIC_CONFIG).map(([key, cfg]) => [key, cfg.label]))}>
                   <SelectTrigger className="h-9">
                     <SelectValue />
                   </SelectTrigger>

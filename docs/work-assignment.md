@@ -433,3 +433,14 @@ Statutory filings (GST, TDS, ITR, ROC, PT, PF) become tasks by themselves, one p
 - If a list can't load (internet drop, server error) it now says so with a **Try again** button. Before, My tasks could wrongly look "all caught up" and Compliance could wrongly say "No filings yet".
 - The tabs at the top of Tasks and Team scroll sideways on a phone instead of wrapping.
 - Icon-only buttons (Refresh, Delete target, Remove filing) have names that screen readers can read.
+
+## Clearer Tasks and Compliance, part A (14 Dec 2026)
+
+After an outside review. Part B (correct on-time numbers, overdue banner) and part C (Team and Compliance as their own sidebar items, "Needs an owner") follow.
+
+- **Compliance has one main button: Set up clients.** It walks through: pick clients here or upload a spreadsheet → which filings → which clients → who does them and from when. One click adds every client × filing pair (ones already there are skipped) and makes the due tasks.
+- The other ways to add (to one filing, to one client, spreadsheet) and **Make tasks now** are in the ⋯ menu next to it. Make tasks now is a backup: the nightly job makes the tasks on its own.
+- The per-row "Add clients" buttons and the duplicate buttons in Clients are gone (Add clients stays in each filing's ⋯ menu).
+- **One number: 40 days.** Upcoming shows the next 40 days (or 90), the same window in which tasks are made.
+- Drop-downs show their label, not the stored value (Team date range showed "this_week"; the task panel's person picker showed an id).
+- Empty screens say what they're for and give one button (Clients: Set up clients; All open: Clear filters; My tasks: how to add a task).

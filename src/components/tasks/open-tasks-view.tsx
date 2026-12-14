@@ -284,7 +284,23 @@ export function OpenTasksView() {
           <LoadError what="the open tasks" onRetry={() => void load()} />
         ) : !shown.length ? (
           <div className="rounded-lg border border-dashed px-4 py-10 text-center text-sm text-muted-foreground">
-            {tasks.length ? "No open task matches." : "No open tasks here. Nice."}
+            {tasks.length ? (
+              <>
+                No open task matches these filters.{" "}
+                <button
+                  type="button"
+                  className="font-medium text-primary hover:underline"
+                  onClick={() => {
+                    setText("");
+                    router.replace(`${pathname}?${new URLSearchParams(who === "me" ? {} : { who })}`, { scroll: false });
+                  }}
+                >
+                  Clear filters
+                </button>
+              </>
+            ) : (
+              "No open tasks here. Nice."
+            )}
           </div>
         ) : (
           <div className="space-y-4">

@@ -358,15 +358,19 @@ function TeamActionItemsContent() {
                 <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
                   Date Range
                 </span>
-                <Select value={rangePreset} onValueChange={(val) => setRangePreset(val || "this_week")}>
+                <Select
+                  value={rangePreset}
+                  onValueChange={(val) => setRangePreset(val || "this_week")}
+                  items={{ this_week: "This week", last_week: "Last week", this_month: "This month", custom: "Custom range" }}
+                >
                   <SelectTrigger className="w-[150px] h-8 text-xs bg-background">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="this_week">This Week</SelectItem>
-                    <SelectItem value="last_week">Last Week</SelectItem>
-                    <SelectItem value="this_month">This Month</SelectItem>
-                    <SelectItem value="custom">Custom Range</SelectItem>
+                    <SelectItem value="this_week">This week</SelectItem>
+                    <SelectItem value="last_week">Last week</SelectItem>
+                    <SelectItem value="this_month">This month</SelectItem>
+                    <SelectItem value="custom">Custom range</SelectItem>
                   </SelectContent>
                 </Select>
 
@@ -396,12 +400,16 @@ function TeamActionItemsContent() {
                 <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
                   Team
                 </span>
-                <Select value={teamFilter} onValueChange={(val) => setTeamFilter(val || "all")}>
+                <Select
+                  value={teamFilter}
+                  onValueChange={(val) => setTeamFilter(val || "all")}
+                  items={{ all: "All teams", ...Object.fromEntries(availableTeams.map((tm) => [tm, tm.charAt(0).toUpperCase() + tm.slice(1)])) }}
+                >
                   <SelectTrigger className="w-[150px] h-8 text-xs bg-background">
-                    <SelectValue placeholder="All Teams" />
+                    <SelectValue placeholder="All teams" />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="all">All Teams</SelectItem>
+                    <SelectItem value="all">All teams</SelectItem>
                     {availableTeams.map((tm) => (
                       <SelectItem key={tm} value={tm}>
                         {tm.charAt(0).toUpperCase() + tm.slice(1)}
