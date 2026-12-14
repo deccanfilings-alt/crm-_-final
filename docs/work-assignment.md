@@ -426,3 +426,10 @@ Statutory filings (GST, TDS, ITR, ROC, PT, PF) become tasks by themselves, one p
   problem by row number; **Add** adds the good rows (ones a client already has stay as they are) and makes the due tasks
   once. Clients not in Contacts are skipped; add them to Contacts first. Up to 5,000 rows.
 - **Migration 106** adds compliance_types, compliance_due_overrides and client_compliances, plus compliance_type_id, compliance_period and legal_due_date on tasks. Undo: supabase/undo/106_compliance_calendar.undo.sql (keeps the tasks). Until it is run, the Compliance tab says so and nothing else changes.
+
+## Polish (14 Dec 2026)
+
+- While a list loads you see grey placeholder rows instead of "Loading…" (My tasks, All open, Team, Workload, Compliance).
+- If a list can't load (internet drop, server error) it now says so with a **Try again** button. Before, My tasks could wrongly look "all caught up" and Compliance could wrongly say "No filings yet".
+- The tabs at the top of Tasks and Team scroll sideways on a phone instead of wrapping.
+- Icon-only buttons (Refresh, Delete target, Remove filing) have names that screen readers can read.

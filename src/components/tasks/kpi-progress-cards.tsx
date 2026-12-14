@@ -499,7 +499,7 @@ export function KpiProgressCards({
                         type="button"
                         onClick={(e) => handleDeleteTarget(item.target_id, e)}
                         className="opacity-0 group-hover:opacity-100 p-0.5 text-muted-foreground/60 hover:text-destructive transition-all rounded"
-                        title="Delete target"
+                        title="Delete target" aria-label="Delete target"
                       >
                         <Trash2 className="h-3 w-3" />
                       </button>

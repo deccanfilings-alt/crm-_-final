@@ -59,6 +59,7 @@ import { ReportSection } from "./report-section";
 import { ClientGrid } from "./client-grid";
 import { ImportDialog } from "./import-dialog";
 import { EditTypeDialog, ExtendDialog } from "./type-dialogs";
+import { ListSkeleton, LoadError } from "@/components/tasks/list-skeleton";
 import { OTHER_TEAM, SELECT_CLASS, api, teamOrder, useComplianceTypes, useMembers, type ClientFiling, type ComplianceType } from "./shared";
 
 type Section = "upcoming" | "filings" | "clients" | "report";
@@ -113,7 +114,7 @@ interface MakeResult {
 
 export function ComplianceView() {
   const [section, setSection] = useState<Section>("upcoming");
-  const { ready, types, reload } = useComplianceTypes();
+  const { ready, types, failed, reload } = useComplianceTypes();
   const members = useMembers();
   const [making, setMaking] = useState(false);
   const [made, setMade] = useState<MakeResult | null>(null);
@@ -145,7 +146,8 @@ export function ComplianceView() {
     }
   };
 
-  if (ready === null) return <div className="py-12 text-center text-sm text-muted-foreground">Loading the compliance calendar…</div>;
+  if (ready === null) return <ListSkeleton label="Loading the compliance calendar" />;
+  if (failed && types.length === 0) return <LoadError what="the compliance calendar" onRetry={reload} />;
   if (!ready)
     return (
       <div className="mx-auto mt-8 max-w-lg rounded-xl border border-dashed p-6 text-center text-sm">

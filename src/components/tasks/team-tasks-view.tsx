@@ -41,6 +41,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { ListSkeleton } from "@/components/tasks/list-skeleton";
 import {
   Table,
   TableBody,
@@ -304,7 +305,7 @@ function TeamActionItemsContent() {
     <RequireRole min="admin">
       <div className="flex h-full w-full flex-col space-y-6 overflow-hidden">
         {/* Tabs */}
-        <div className="flex shrink-0 flex-wrap items-center gap-3">
+        <div className="-mx-1 flex shrink-0 items-center gap-3 overflow-x-auto px-1 pb-0.5">
           <Tabs value={tab} onValueChange={(v) => setTabs(String(v))}>
             <TabsList>
               <TabsTrigger value="today" className="gap-1.5">
@@ -477,7 +478,7 @@ function TeamActionItemsContent() {
               </CardHeader>
               <CardContent className="p-0">
                 {loadingDashboard ? (
-                  <div className="py-12 text-center text-xs text-muted-foreground">Loading team stats...</div>
+                  <ListSkeleton rows={4} label="Loading team stats" />
                 ) : sortedPersonStats.length === 0 ? (
                   <div className="py-12 text-center text-xs text-muted-foreground">No member records found</div>
                 ) : (
@@ -747,7 +748,7 @@ function TeamActionItemsContent() {
 /** Tasks -> "Team" (was the Team Action Items page). Team Leaders and owners. */
 export function TeamTasksView() {
   return (
-    <Suspense fallback={<div className="p-6 text-center text-muted-foreground">Loading team tasks...</div>}>
+    <Suspense fallback={<ListSkeleton label="Loading team tasks" />}>
       <TeamActionItemsContent />
     </Suspense>
   );

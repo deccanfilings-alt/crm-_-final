@@ -16,6 +16,7 @@ import { UserPlanner } from "@/components/tasks/user-planner";
 import { KpiProgressCards } from "@/components/tasks/kpi-progress-cards";
 import { MyDayView } from "@/components/tasks/my-day-view";
 import { WaitingForYou } from "@/components/tasks/waiting-for-you";
+import { ListSkeleton } from "@/components/tasks/list-skeleton";
 import { cn } from "@/lib/utils";
 import type { ActionItem } from "@/components/tasks/types";
 
@@ -139,7 +140,7 @@ function MyTasksContent() {
 /** Tasks -> "My tasks" (was the My Action Items page). */
 export function MyTasksView() {
   return (
-    <Suspense fallback={<div className="p-6 text-center text-muted-foreground">Loading tasks...</div>}>
+    <Suspense fallback={<ListSkeleton label="Loading your tasks" />}>
       <MyTasksContent />
     </Suspense>
   );

@@ -16,6 +16,7 @@ import { MyTasksView } from "@/components/tasks/my-tasks-view";
 import { OpenTasksView } from "@/components/tasks/open-tasks-view";
 import { TeamTasksView } from "@/components/tasks/team-tasks-view";
 import { ComplianceView } from "@/components/compliance/compliance-view";
+import { ListSkeleton } from "@/components/tasks/list-skeleton";
 import { useAuth } from "@/hooks/use-auth";
 
 type View = "mine" | "open" | "team" | "compliance";
@@ -39,12 +40,12 @@ function TasksContent() {
     [router, pathname],
   );
 
-  if (profileLoading) return <div className="p-6 text-center text-muted-foreground">Loading tasks...</div>;
+  if (profileLoading) return <ListSkeleton label="Loading tasks" />;
 
   return (
     <div className="flex h-full w-full flex-col space-y-4 overflow-hidden">
       {/* The page title ("Tasks") is in the top bar; one row of tabs here. */}
-      <div className="flex shrink-0 flex-wrap items-center gap-3">
+      <div className="-mx-1 flex shrink-0 items-center gap-3 overflow-x-auto px-1 pb-0.5">
         <Tabs value={view} onValueChange={setView}>
           <TabsList>
             <TabsTrigger value="mine" className="gap-1.5">

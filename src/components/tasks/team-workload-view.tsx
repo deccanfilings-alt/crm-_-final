@@ -16,6 +16,7 @@ import { patchTask, priorityMeta } from "@/components/tasks/task-quick";
 import type { ActionItem } from "@/components/tasks/types";
 import { todayIST } from "@/lib/dates";
 import { cn } from "@/lib/utils";
+import { ListSkeleton, LoadError } from "@/components/tasks/list-skeleton";
 
 interface Member {
   user_id: string;
@@ -60,6 +61,7 @@ export function TeamWorkloadView({ reloadKey, onOpenTask }: { reloadKey: number;
   const [members, setMembers] = useState<Member[]>([]);
   const [tasks, setTasks] = useState<ActionItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
   const [team, setTeam] = useState("");
   const [cell, setCell] = useState<{ person: string; col: string } | null>(null);
   const [moving, setMoving] = useState<ActionItem | null>(null);
@@ -73,7 +75,9 @@ export function TeamWorkloadView({ reloadKey, onOpenTask }: { reloadKey: number;
       const td = await t.json();
       if (!t.ok) throw new Error(td.error || "Couldn't load the tasks");
       setTasks(Array.isArray(td) ? td : []);
+      setFailed(false);
     } catch (e) {
+      setFailed(true);
       toast.error(e instanceof Error ? e.message : "Couldn't load the tasks");
     } finally {
       setLoading(false);
@@ -155,6 +159,11 @@ export function TeamWorkloadView({ reloadKey, onOpenTask }: { reloadKey: number;
       </div>
 
       <div className="min-h-0 flex-1 overflow-auto pb-4">
+        {loading && !tasks.length ? (
+          <ListSkeleton rows={5} label="Loading the workload" />
+        ) : failed && !tasks.length ? (
+          <LoadError what="the workload" onRetry={() => void load()} />
+        ) : (
         <table className="w-full min-w-[720px] border-separate border-spacing-0 text-sm">
           <thead>
             <tr>
@@ -205,6 +214,7 @@ export function TeamWorkloadView({ reloadKey, onOpenTask }: { reloadKey: number;
             })}
           </tbody>
         </table>
+        )}
         {!loading && !people.length && <p className="py-8 text-center text-sm text-muted-foreground">No team members.</p>}
 
         {cell && cellTasks.length > 0 && (

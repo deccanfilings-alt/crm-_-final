@@ -29,6 +29,7 @@ import { formatDateOnlyIST, todayIST } from "@/lib/dates";
 import { movedDueAt } from "@/lib/tasks/my-day";
 import { GROUP_LABELS, SORT_LABELS, daysLate, groupTasks, matchesText, sortTasks, tasksToCsv, type GroupBy, type SortBy } from "@/lib/tasks/open-list";
 import { cn } from "@/lib/utils";
+import { ListSkeleton, LoadError } from "@/components/tasks/list-skeleton";
 
 const SELECT_CLASS = "h-9 rounded-md border border-border bg-muted px-2.5 text-sm text-foreground outline-none focus:border-primary";
 const STATUS_LABEL: Record<string, string> = { todo: "To do", in_progress: "In progress", review: "Review" };
@@ -74,6 +75,7 @@ export function OpenTasksView() {
   const [members, setMembers] = useState<Array<{ user_id: string; full_name: string }>>([]);
   const [tasks, setTasks] = useState<ActionItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
   const [active, setActive] = useState<ActionItem | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -102,7 +104,9 @@ export function OpenTasksView() {
       if (!r.ok) throw new Error(d.error || "Could not load tasks");
       setTasks(Array.isArray(d) ? d : []);
       setSelected(new Set());
+      setFailed(false);
     } catch (e) {
+      setFailed(true);
       toast.error(e instanceof Error ? e.message : "Could not load tasks");
     } finally {
       setLoading(false);
@@ -275,11 +279,9 @@ export function OpenTasksView() {
       {/* List */}
       <div className="min-h-0 flex-1 overflow-auto pb-6 pr-1">
         {loading && !tasks.length ? (
-          <div className="space-y-1.5">
-            {Array.from({ length: 6 }).map((_, i) => (
-              <div key={i} className="h-12 animate-pulse rounded-lg bg-muted/60" />
-            ))}
-          </div>
+          <ListSkeleton label="Loading open tasks" />
+        ) : failed && !tasks.length ? (
+          <LoadError what="the open tasks" onRetry={() => void load()} />
         ) : !shown.length ? (
           <div className="rounded-lg border border-dashed px-4 py-10 text-center text-sm text-muted-foreground">
             {tasks.length ? "No open task matches." : "No open tasks here. Nice."}

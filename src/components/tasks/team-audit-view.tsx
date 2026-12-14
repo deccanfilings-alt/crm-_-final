@@ -203,7 +203,7 @@ export function TeamAuditView({ onOpenTask, reloadKey }: { onOpenTask: (t: Actio
           <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
           <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search client, task or person…" className="h-9 pl-8" />
         </div>
-        <Button variant="ghost" size="sm" onClick={() => void load()} disabled={loading} title="Refresh">
+        <Button variant="ghost" size="sm" onClick={() => void load()} disabled={loading} title="Refresh" aria-label="Refresh">
           {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
         </Button>
       </div>

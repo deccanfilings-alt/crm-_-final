@@ -27,6 +27,7 @@ import { PRIORITIES, patchTask, priorityMeta } from "@/components/tasks/task-qui
 import { TimeSpentDialog } from "@/components/tasks/time-spent-dialog";
 import { TaskBoard } from "@/components/tasks/task-board";
 import { formatMinutes, sumTimeSpent } from "@/lib/tasks/time-spent";
+import { ListSkeleton, LoadError } from "@/components/tasks/list-skeleton";
 
 const STATUS_BADGE: Record<string, string> = {
   in_progress: "In progress",
@@ -358,6 +359,7 @@ export function MyDayView({
   const [openTasks, setOpenTasks] = useState<ActionItem[]>([]);
   const [doneToday, setDoneToday] = useState<ActionItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
   const [query, setQuery] = useState("");
   const [moving, setMoving] = useState<{ task: ActionItem; date?: string } | null>(null);
   const [finishing, setFinishing] = useState<ActionItem | null>(null);
@@ -375,7 +377,9 @@ export function MyDayView({
       if (!openRes.ok) throw new Error("Couldn't load your tasks");
       setOpenTasks(await openRes.json());
       setDoneToday(doneRes.ok ? await doneRes.json() : []);
+      setFailed(false);
     } catch (err) {
+      setFailed(true);
       toast.error(err instanceof Error ? err.message : "Couldn't load your tasks");
     } finally {
       setLoading(false);
@@ -503,7 +507,7 @@ export function MyDayView({
           <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
           <Input id="my-tasks-search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search client or task… ( / )" className="h-9 pl-8" />
         </div>
-        <Button variant="ghost" size="sm" onClick={() => void load()} disabled={loading} title="Refresh">
+        <Button variant="ghost" size="sm" onClick={() => void load()} disabled={loading} title="Refresh" aria-label="Refresh">
           {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
         </Button>
         {toolbar && <div className="ml-auto flex items-center gap-2">{toolbar}</div>}
@@ -512,7 +516,9 @@ export function MyDayView({
       <QuickAdd today={today} onAdded={() => void load()} />
 
       {loading && openTasks.length === 0 ? (
-        <div className="py-12 text-center text-muted-foreground">Loading tasks…</div>
+        <ListSkeleton label="Loading your tasks" />
+      ) : failed && openTasks.length === 0 ? (
+        <LoadError what="your tasks" onRetry={() => void load()} />
       ) : mode === "board" ? (
         <div className="min-h-0 flex-1 overflow-hidden">
           <TaskBoard tasks={boardTasks} onTaskMoved={(id, st) => void moveStatus(id, st)} onEditTask={onOpenTask} />

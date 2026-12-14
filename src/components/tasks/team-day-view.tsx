@@ -494,6 +494,7 @@ export function TeamDayView({
           onClick={() => void load()}
           disabled={loading}
           title="Refresh"
+          aria-label="Refresh"
         >
           <RefreshCw className={cn('h-4 w-4', loading && 'animate-spin')} />
         </Button>
