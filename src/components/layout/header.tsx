@@ -103,7 +103,7 @@ const pageTitles: Record<string, string> = {
   "/team-chat": "Team Chat",
   "/team": "Team",
   "/compliance": "Compliance",
-  "/to-assign": "Needs an owner",
+  "/to-assign": "Unassigned",
   "/workspace": "Workspace",
   "/billing": "Billing",
   "/quotations": "Billing",

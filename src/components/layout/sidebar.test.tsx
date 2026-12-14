@@ -44,7 +44,7 @@ describe("Sidebar categories", () => {
       "Dashboard",
       "Communication", "Inbox", "Team Chat", "Broadcasts",
       "Clients &amp; Sales", "Contacts", "Pipelines", "Billing",
-      "Work", "Tasks", "Compliance", "Needs an owner", "Jobs",
+      "Work", "Tasks", "Compliance", "Unassigned", "Jobs",
       "Productivity", "Attendance", "Workspace",
       "Automation", "Automations", "Flows", "Knowledge",
       "Settings",
@@ -53,13 +53,13 @@ describe("Sidebar categories", () => {
     expect([...pos].sort((a, b) => a - b)).toEqual(pos);
   });
 
-  it("Tasks, Team and Compliance for everyone, and Needs an owner (14 Dec 2026)", () => {
+  it("Tasks, Team and Compliance for everyone, and Unassigned (14 Dec 2026)", () => {
     state.role = "agent";
     const t = text(renderToString(<Sidebar />));
     expect(t).toContain("|Tasks|");
     expect(t).toContain("|Team|");
     expect(t).toContain("|Compliance|");
-    expect(t).toContain("|Needs an owner|");
+    expect(t).toContain("|Unassigned|");
     expect(t).not.toContain("To assign");
     expect(t).not.toContain("Action Items");
   });

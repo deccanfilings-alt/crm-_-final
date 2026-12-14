@@ -28,7 +28,7 @@ const NAVIGATION_ITEMS = [
   { title: "Everyone's open tasks", href: "/tasks?view=open", icon: <Compass className="mr-2 h-4 w-4" /> },
   { title: "Team", href: "/team", icon: <Compass className="mr-2 h-4 w-4" /> },
   { title: "Compliance", href: "/compliance", icon: <Compass className="mr-2 h-4 w-4" /> },
-  { title: "Needs an owner", href: "/to-assign", icon: <Compass className="mr-2 h-4 w-4" /> },
+  { title: "Unassigned", href: "/to-assign", icon: <Compass className="mr-2 h-4 w-4" /> },
   { title: "Jobs", href: "/jobs", icon: <Compass className="mr-2 h-4 w-4" /> },
   { title: "Broadcasts", href: "/broadcasts", icon: <Compass className="mr-2 h-4 w-4" /> },
   { title: "Quotations", href: "/billing/quotations", icon: <Compass className="mr-2 h-4 w-4" /> },
