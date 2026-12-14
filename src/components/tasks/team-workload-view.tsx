@@ -16,6 +16,7 @@ import { patchTask, priorityMeta } from "@/components/tasks/task-quick";
 import type { ActionItem } from "@/components/tasks/types";
 import { todayIST } from "@/lib/dates";
 import { cn } from "@/lib/utils";
+import { useAuth } from "@/hooks/use-auth";
 import { ListSkeleton, LoadError } from "@/components/tasks/list-skeleton";
 
 interface Member {
@@ -55,6 +56,10 @@ function heat(n: number, late: boolean): string {
 }
 
 export function TeamWorkloadView({ reloadKey, onOpenTask }: { reloadKey: number; onOpenTask: (t: ActionItem) => void }) {
+  // Everyone sees the workload; owners/admins (or the task's own people) change it.
+  const { user, isOwner, isAdmin } = useAuth();
+  const uid = user?.id ?? "";
+  const canChange = (t: ActionItem) => isOwner || isAdmin || t.assignee_id === uid || t.agent_id === uid;
   const today = todayIST();
   const days = useMemo(() => Array.from({ length: 7 }, (_, i) => plusDays(today, i)), [today]);
   const last = days[days.length - 1];
@@ -236,6 +241,7 @@ export function TeamWorkloadView({ reloadKey, onOpenTask }: { reloadKey: number;
                     <div className="truncate text-sm font-medium">{t.title}</div>
                     <div className="truncate text-xs text-muted-foreground">{[t.contact?.name, t.target_date !== today ? t.target_date : null].filter(Boolean).join(" · ")}</div>
                   </button>
+                  {canChange(t) && (
                   <DropdownMenu>
                     <DropdownMenuTrigger
                       render={
@@ -255,9 +261,12 @@ export function TeamWorkloadView({ reloadKey, onOpenTask }: { reloadKey: number;
                         ))}
                     </DropdownMenuContent>
                   </DropdownMenu>
+                  )}
+                  {canChange(t) && (
                   <Button size="sm" variant="outline" className="h-7 gap-1 px-2 text-xs" onClick={() => setMoving(t)}>
                     <CalendarClock className="h-3.5 w-3.5" /> Move
                   </Button>
+                  )}
                 </li>
               ))}
             </ul>

@@ -26,8 +26,11 @@ export async function GET(
     return NextResponse.json({ error: "Account not found" }, { status: 403 });
   }
 
-  // Verify task belongs to this account
-  const { data: task } = await supabase
+  // Everyone in the account may read any of its tasks' comments (14 Dec 2026).
+  // RLS shows staff only their own tasks, so read with the service client,
+  // after checking the task is in my account.
+  const db = supabaseAdmin();
+  const { data: task } = await db
     .from("action_items")
     .select("id, account_id")
     .eq("id", taskId)
@@ -38,7 +41,7 @@ export async function GET(
     return NextResponse.json({ error: "Task not found" }, { status: 404 });
   }
 
-  const { data: comments, error } = await supabase
+  const { data: comments, error } = await db
     .from("task_comments")
     .select(`
       id,

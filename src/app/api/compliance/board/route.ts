@@ -6,20 +6,25 @@
 import { NextResponse } from "next/server";
 
 import { requireRole, toErrorResponse } from "@/lib/auth/account";
+import { supabaseAdmin } from "@/lib/flows/admin-client";
 import { isMissingSchema } from "@/lib/compliance/generate";
 
 const UUID = /^[0-9a-f-]{36}$/i;
 
 export async function GET(req: Request) {
   try {
-    const ctx = await requireRole("admin");
+    // Compliance is open to everyone (14 Dec 2026). Its tables only let
+    // admins write (and staff only see their own tasks), so use the service
+    // client; every query here is limited to ctx.accountId.
+    const ctx = await requireRole("viewer");
+    const db = supabaseAdmin();
     const sp = new URL(req.url).searchParams;
     const typeId = sp.get("type_id") ?? "";
     const period = sp.get("period") ?? "";
     if (!UUID.test(typeId)) return NextResponse.json({ error: "Bad filing" }, { status: 400 });
     if (!period || period.length > 40) return NextResponse.json({ error: "Bad period" }, { status: 400 });
 
-    const { data: type, error: typeErr } = await ctx.supabase
+    const { data: type, error: typeErr } = await db
       .from("compliance_types")
       .select("id, name, team, rule, target_days_before")
       .eq("id", typeId)
@@ -32,17 +37,17 @@ export async function GET(req: Request) {
     if (!type) return NextResponse.json({ error: "Filing not found" }, { status: 404 });
 
     // Migration 107 in?
-    const probe = await ctx.supabase.from("action_items").select("filed_on").limit(1);
+    const probe = await db.from("action_items").select("filed_on").limit(1);
     const boardReady = !probe.error;
 
     const [linksRes, tasksRes] = await Promise.all([
-      ctx.supabase
+      db
         .from("client_compliances")
         .select("id, contact_id, assignee_id, active, starts_on, contact:contacts(id, name, phone, handled_by), assignee:profiles!client_compliances_assignee_id_fkey(full_name)")
         .eq("account_id", ctx.accountId)
         .eq("compliance_type_id", typeId)
         .limit(5000),
-      ctx.supabase
+      db
         .from("action_items")
         .select("*, assignee:profiles!action_items_assignee_id_fkey(full_name, avatar_url), contact:contacts(id, name)")
         .eq("account_id", ctx.accountId)

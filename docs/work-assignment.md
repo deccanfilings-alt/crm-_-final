@@ -455,3 +455,15 @@ A check on 14 Dec showed "0% on time" meant 0 of 4 tasks (two were over 30 days 
 - Team → Review → Numbers now starts on **Last 7 days** (not "this week", which on a Monday is one morning). The figures are counted in the server code (`/api/action-items/stats`) instead of the `task_stats` database function; no migration.
 - **Banner at the top of Team**: "49 overdue (32 for over 2 weeks) · 5 waiting for review · 6 belong to people who left · N with nobody on them". Each part opens its list (`/api/action-items/team-summary`); a task opens in the panel.
 - **Red count on Tasks** in the menu: your own overdue tasks (same rule).
+
+## Own pages and access for everyone, part C (14 Dec 2026)
+
+The office has no fixed team leaders (some people run a whole area alone), so Team and Compliance are open to everyone, with a few limits.
+
+- **Menu, Work group: Tasks · Team · Compliance · Needs an owner · Jobs.** Each item's hover text says what the page is for, and the same line sits at the top of the page (src/lib/nav/page-hints.ts). "To assign" is now called **Needs an owner** (address unchanged: /to-assign) and shows how much is waiting. Saved menus get Team and Compliance added; an old Team Action Items item becomes Team.
+- **Tasks** has no tabs: a **Mine | Everyone** switch. Everyone (?view=open) lists everybody's open tasks; "Only mine" or one person narrows it. Old ?view=team and ?view=compliance links go to the new pages (keeping ?task= and ?member=).
+- **Team (/team):** Today and Workload for everyone; **Plans** (its own tab now) and **Review** (per-person numbers, audit) for owners and admins only. The banner shows for everyone.
+- **Compliance (/compliance):** everyone can set up clients, use the board, mark filings Filed and see the report. Only owners and admins add, edit, extend or switch off a filing type, because a wrong rule moves every client's dates.
+- **Seeing is not changing.** Anyone can open any task in the account, read only: the panel says "View only" unless you're doing it, gave it, or are an owner/admin. Move, Give to and the board buttons show only on tasks you may change; the server checks again on every change.
+- How: staff may only read their own tasks in the database (RLS), so the routes that list or open tasks for everyone (/api/action-items?open=true, /api/action-items/[id] and its comments, team-day, team-summary, the compliance routes) read with the service client, always limited to the person's account. No migration.
+- **Tell staff first:** everyone can now see everyone's tasks and workload.

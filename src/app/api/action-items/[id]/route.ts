@@ -67,8 +67,15 @@ export async function GET(
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
+  // Everyone in the account may open any of its tasks (read only for people
+  // who aren't on it; PATCH still checks who may change what). RLS shows staff
+  // only their own, so read with the service client, limited to my account.
+  const { data: me } = await supabase.from('profiles').select('account_id').eq('user_id', user.id).maybeSingle();
+  if (!me?.account_id) return NextResponse.json({ error: "Account not found" }, { status: 403 });
+  const db = supabaseAdmin();
+
   // 1. Fetch task with joined agent and assignee
-  const { data: task, error: taskErr } = await supabase
+  const { data: task, error: taskErr } = await db
     .from('action_items')
     .select(`
       *,
@@ -78,6 +85,7 @@ export async function GET(
       job:jobs(id, service_name)
     `)
     .eq('id', id)
+    .eq('account_id', me.account_id)
     .maybeSingle();
 
   if (taskErr) {
@@ -88,7 +96,7 @@ export async function GET(
   }
 
   // 2. Fetch history events ordered by created_at ascending
-  const { data: events, error: eventsErr } = await supabase
+  const { data: events, error: eventsErr } = await db
     .from('action_item_events')
     .select('*')
     .eq('action_item_id', id)
@@ -112,9 +120,10 @@ export async function GET(
 
   const profileMap: Record<string, { full_name: string | null; avatar_url: string | null }> = {};
   if (userIds.size > 0) {
-    const { data: profiles } = await supabase
+    const { data: profiles } = await db
       .from('profiles')
       .select('user_id, full_name, avatar_url')
+      .eq('account_id', me.account_id)
       .in('user_id', Array.from(userIds));
 
     if (profiles) {

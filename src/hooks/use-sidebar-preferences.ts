@@ -9,11 +9,13 @@ export const DEFAULT_CUSTOMIZABLE_HREFS = [
   "/team-chat",
   "/contacts",
   "/pipelines",
-  "/to-assign",
-  "/jobs",
   "/billing",
   "/broadcasts",
   "/tasks",
+  "/team",
+  "/compliance",
+  "/to-assign",
+  "/jobs",
   "/automations",
   "/flows",
   "/attendance",
@@ -63,7 +65,7 @@ const RENAMED_HREFS: Record<string, string> = {
   "/quotations": "/billing",
   // My / Team Action Items became one Tasks page (8 Dec 2026).
   "/action-items": "/tasks",
-  "/team-action-items": "/tasks",
+  "/team-action-items": "/team",
 };
 
 export function migrateNavHref(href: string): string {

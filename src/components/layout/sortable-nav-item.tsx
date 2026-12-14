@@ -16,6 +16,8 @@ export interface NavItem {
   activePrefixes?: string[];
   /** Where the link goes when it differs from the id (href). */
   target?: string;
+  /** One line on what the page is for, shown on hover (src/lib/nav/page-hints.ts). */
+  hint?: string;
 }
 
 interface SortableNavItemProps {
@@ -100,6 +102,7 @@ export function SortableNavItem({
       {/* Main Link Area */}
       <Link
         href={linkHref}
+        title={item.hint}
         className={cn(
           "flex items-center flex-1 min-w-0 transition-transform duration-150",
           isCollapsed ? "justify-center" : "gap-2.5"

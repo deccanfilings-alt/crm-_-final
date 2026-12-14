@@ -1,10 +1,11 @@
 "use client";
 
-// Tasks -> Team (Team Leaders and owners). docs/work-assignment.md.
+// The Team page (/team): Today and Workload for everyone, Plans and Review for owners and admins. docs/work-assignment.md.
 //   Today     who's doing what today (team-day-view), plus what's waiting for a person
-//   Workload  open tasks per person, day by day (team-workload-view) | weekly/quarterly plans
-//   Review    the numbers for a date range (accountability, overdue) | Audit
-// ?tab=today|workload|review&sub=... ; the old ?tab= names still work.
+//   Workload  open tasks per person, day by day (team-workload-view)
+//   Plans     weekly / quarterly plans (owners and admins)
+//   Review    the numbers for a date range (accountability, overdue) | Audit (owners and admins)
+// ?tab=today|workload|plans|review&sub=audit ; the old ?tab= names still work.
 
 import { useEffect, useState, useMemo, Suspense, useCallback } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -26,12 +27,12 @@ import {
   TrendingUp,
   Crown,
   ShieldCheck,
+  Target,
 } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { toast } from "sonner";
-import { RequireRole } from "@/components/auth/require-role";
 import { Badge } from "@/components/ui/badge";
 import {
   Select,
@@ -105,14 +106,20 @@ function TeamActionItemsContent() {
     [router, pathname, searchParams],
   );
 
-  // Tabs from the address (old names: daily, plans, dashboard, audit).
+  // Tabs from the address: today | workload | plans | review (&sub=audit).
+  // Old names still work: daily, dashboard, audit, workload&sub=plans.
+  // Everyone sees Today and Workload; Plans and Review (per-person numbers,
+  // audit) are for owners and admins (agreed 14 Dec 2026).
+  const canManage = isOwner || isAdmin;
   const rawTab = searchParams?.get("tab") ?? "";
   const rawSub = searchParams?.get("sub") ?? "";
-  const OLD: Record<string, [string, string]> = { daily: ["today", ""], plans: ["workload", "plans"], dashboard: ["review", "numbers"], audit: ["review", "audit"] };
-  const [tab, sub] = OLD[rawTab] ?? [["today", "workload", "review"].includes(rawTab) ? rawTab : "today", rawSub];
-  const workloadSub = sub === "plans" ? "plans" : "grid";
+  const OLD: Record<string, [string, string]> = { daily: ["today", ""], dashboard: ["review", "numbers"], audit: ["review", "audit"] };
+  const [named, sub] = OLD[rawTab] ?? [["today", "workload", "plans", "review"].includes(rawTab) ? rawTab : "today", rawSub];
+  let tab = named;
+  if (tab === "workload" && sub === "plans") tab = "plans";
+  if (!canManage && (tab === "plans" || tab === "review")) tab = "today";
   const reviewSub = sub === "audit" ? "audit" : "numbers";
-  const activeTab = tab === "review" ? (reviewSub === "audit" ? "audit" : "dashboard") : tab === "workload" ? (workloadSub === "plans" ? "plans" : "workload") : "daily";
+  const activeTab = tab === "review" ? (reviewSub === "audit" ? "audit" : "dashboard") : tab === "workload" ? "workload" : tab === "plans" ? "plans" : "daily";
   const setTabs = useCallback(
     (t: string, s = "") => {
       const q = new URLSearchParams(searchParams?.toString() ?? "");
@@ -320,7 +327,7 @@ function TeamActionItemsContent() {
   };
 
   return (
-    <RequireRole min="admin">
+    <>
       <div className="flex h-full w-full flex-col space-y-6 overflow-hidden">
         <TeamHealthBanner reloadKey={auditRefresh + memberRefresh} onOpenTask={openTaskById} />
         {/* Tabs */}
@@ -333,30 +340,31 @@ function TeamActionItemsContent() {
               <TabsTrigger value="workload" className="gap-1.5">
                 <CalendarDays className="h-4 w-4" /> Workload
               </TabsTrigger>
-              <TabsTrigger value="review" className="gap-1.5">
-                <LayoutDashboard className="h-4 w-4" /> Review
-              </TabsTrigger>
+              {canManage && (
+                <TabsTrigger value="plans" className="gap-1.5">
+                  <Target className="h-4 w-4" /> Plans
+                </TabsTrigger>
+              )}
+              {canManage && (
+                <TabsTrigger value="review" className="gap-1.5">
+                  <LayoutDashboard className="h-4 w-4" /> Review
+                </TabsTrigger>
+              )}
             </TabsList>
           </Tabs>
-          {tab !== "today" && (
+          {tab === "review" && (
             <div className="inline-flex items-center rounded-lg bg-muted p-0.5 text-xs font-medium" role="group" aria-label="View">
-              {(tab === "workload"
-                ? [
-                    ["grid", "Next 7 days"],
-                    ["plans", "Weekly / quarterly plans"],
-                  ]
-                : [
-                    ["numbers", "Numbers"],
-                    ["audit", "Audit"],
-                  ]
-              ).map(([value, label]) => {
-                const on = (tab === "workload" ? workloadSub : reviewSub) === value;
+              {[
+                ["numbers", "Numbers"],
+                ["audit", "Audit"],
+              ].map(([value, label]) => {
+                const on = reviewSub === value;
                 return (
                   <button
                     key={value}
                     type="button"
                     aria-pressed={on}
-                    onClick={() => setTabs(tab, value === "grid" || value === "numbers" ? "" : value)}
+                    onClick={() => setTabs(tab, value === "numbers" ? "" : value)}
                     className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 transition-all ${on ? "bg-background font-semibold text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground"}`}
                   >
                     {value === "audit" && <ShieldCheck className="h-3.5 w-3.5" />}
@@ -773,11 +781,11 @@ function TeamActionItemsContent() {
           onDelete={handleDeleteTask}
         />
       </div>
-    </RequireRole>
+    </>
   );
 }
 
-/** Tasks -> "Team" (was the Team Action Items page). Team Leaders and owners. */
+/** The Team page (/team): Today and Workload for everyone; Plans and Review for owners and admins. */
 export function TeamTasksView() {
   return (
     <Suspense fallback={<ListSkeleton label="Loading team tasks" />}>

@@ -9,14 +9,18 @@ import { requireRole, toErrorResponse } from "@/lib/auth/account";
 import { todayIST } from "@/lib/dates";
 import { summaryLists, teamSummary, type SummaryList } from "@/lib/tasks/team-health";
 import { loadTeamPeople, loadTeamTasks } from "@/lib/tasks/team-health-server";
+import { supabaseAdmin } from "@/lib/flows/admin-client";
 
 const LIST_LIMIT = 200;
 
 export async function GET() {
   try {
-    const ctx = await requireRole("admin");
+    // Everyone sees the banner (Team is open to all). RLS shows staff only
+    // their own tasks, so read with the service client, limited to the account.
+    const ctx = await requireRole("viewer");
     const today = todayIST();
-    const [tasks, people] = await Promise.all([loadTeamTasks(ctx.supabase, ctx.accountId), loadTeamPeople(ctx.supabase, ctx.accountId)]);
+    const db = supabaseAdmin();
+    const [tasks, people] = await Promise.all([loadTeamTasks(db, ctx.accountId), loadTeamPeople(db, ctx.accountId)]);
     const members = new Set(people.map((p) => p.user_id));
     const names = new Map(people.map((p) => [p.user_id, p.full_name]));
 

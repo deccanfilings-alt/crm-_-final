@@ -1,6 +1,8 @@
 "use client";
 
-// Tasks -> Compliance (Team Leaders and owners). docs/work-assignment.md, "Compliance calendar".
+// The Compliance page (/compliance), for everyone. Only owners and admins add,
+// edit, extend or switch off a filing type (its due-date rule).
+// docs/work-assignment.md, "Compliance calendar".
 //   Upcoming  the due dates of the next 40 days (and late ones), with clients
 //             and how many of their tasks are done.
 //   Filings   every filing with its due-date rule, next due date, target,
@@ -62,6 +64,7 @@ import { ImportDialog } from "./import-dialog";
 import { SetupWizard } from "./setup-wizard";
 import { EditTypeDialog, ExtendDialog } from "./type-dialogs";
 import { ListSkeleton, LoadError } from "@/components/tasks/list-skeleton";
+import { useAuth } from "@/hooks/use-auth";
 import { OTHER_TEAM, SELECT_CLASS, api, teamOrder, useComplianceTypes, useMembers, type ClientFiling, type ComplianceType } from "./shared";
 
 type Section = "upcoming" | "filings" | "clients" | "report";
@@ -518,6 +521,9 @@ function FilingsSection({
   onShowClients: (typeId: string) => void;
   onAddClients: (typeId: string) => void;
 }) {
+  // Filing types (their due-date rules) are for owners and admins (14 Dec 2026).
+  const { isOwner, isAdmin } = useAuth();
+  const canManage = isOwner || isAdmin;
   const [seeding, setSeeding] = useState(false);
   const [editing, setEditing] = useState<ComplianceType | null | "new">(null);
   const [extending, setExtending] = useState<ComplianceType | null>(null);
@@ -569,6 +575,9 @@ function FilingsSection({
         <p className="mt-1 text-muted-foreground">
           Load the standard Indian due dates: GST (monthly, QRMP, annual), TDS, advance tax, ITR, tax audit, ROC, Telangana PT and PF. You can edit or switch off any of them afterwards.
         </p>
+        {!canManage ? (
+          <p className="mt-4 text-muted-foreground">An owner or admin loads them once.</p>
+        ) : (
         <div className="mt-4 flex justify-center gap-2">
           <Button onClick={() => void seed()} disabled={seeding}>
             {seeding && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />}
@@ -578,6 +587,7 @@ function FilingsSection({
             Add one myself
           </Button>
         </div>
+        )}
         <EditTypeDialog type={null} open={editing === "new"} onClose={() => setEditing(null)} onSaved={reload} />
       </div>
     );
@@ -590,9 +600,11 @@ function FilingsSection({
           <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Find a filing…" className="h-9 pl-8" />
         </div>
         <span className="hidden text-xs text-muted-foreground md:inline">One task per client and period, about 40 days ahead, due a few days before the legal date.</span>
-        <Button variant="outline" size="sm" className="ml-auto h-8 gap-1.5" onClick={() => setEditing("new")}>
-          <Plus className="h-4 w-4" /> New filing type
-        </Button>
+        {canManage && (
+          <Button variant="outline" size="sm" className="ml-auto h-8 gap-1.5" onClick={() => setEditing("new")}>
+            <Plus className="h-4 w-4" /> New filing type
+          </Button>
+        )}
       </div>
 
       {teams.map((team) => {
@@ -655,7 +667,13 @@ function FilingsSection({
                           </button>
                         )}
                       </div>
-                      <Switch checked={t.active} onCheckedChange={(v) => void setActive(t, Boolean(v))} aria-label={t.active ? "Turn off" : "Turn on"} title={t.active ? "On: makes tasks" : "Off: no new tasks"} />
+                      <Switch
+                        checked={t.active}
+                        disabled={!canManage}
+                        onCheckedChange={(v) => void setActive(t, Boolean(v))}
+                        aria-label={t.active ? "Turn off" : "Turn on"}
+                        title={canManage ? (t.active ? "On: makes tasks" : "Off: no new tasks") : "Only an owner or admin switches a filing on or off"}
+                      />
                       <DropdownMenu>
                         <DropdownMenuTrigger
                           render={
@@ -671,13 +689,17 @@ function FilingsSection({
                           <DropdownMenuItem onClick={() => onShowClients(t.id)}>
                             <Users className="mr-2 h-3.5 w-3.5" /> See clients
                           </DropdownMenuItem>
-                          <DropdownMenuSeparator />
+                          {canManage && <DropdownMenuSeparator />}
+                          {canManage && (
                           <DropdownMenuItem onClick={() => setEditing(t)}>
                             <Pencil className="mr-2 h-3.5 w-3.5" /> Edit
                           </DropdownMenuItem>
+                          )}
+                          {canManage && (
                           <DropdownMenuItem onClick={() => setExtending(t)}>
                             <CalendarClock className="mr-2 h-3.5 w-3.5" /> Extend a date…
                           </DropdownMenuItem>
+                          )}
                         </DropdownMenuContent>
                       </DropdownMenu>
                     </div>

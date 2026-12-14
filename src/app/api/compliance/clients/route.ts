@@ -19,11 +19,15 @@ const FIELDS =
 
 export async function GET(req: Request) {
   try {
+    // Compliance is open to everyone (14 Dec 2026). Its tables only let
+    // admins write (and staff only see their own tasks), so use the service
+    // client; every query here is limited to ctx.accountId.
     const ctx = await requireRole("viewer");
+    const db = supabaseAdmin();
     const sp = new URL(req.url).searchParams;
     const contactId = sp.get("contact_id");
     const typeId = sp.get("type_id");
-    let q = ctx.supabase.from("client_compliances").select(FIELDS).eq("account_id", ctx.accountId);
+    let q = db.from("client_compliances").select(FIELDS).eq("account_id", ctx.accountId);
     if (contactId) {
       if (!UUID.test(contactId)) return NextResponse.json({ error: "Bad client" }, { status: 400 });
       q = q.eq("contact_id", contactId);
@@ -45,7 +49,11 @@ export async function GET(req: Request) {
 
 export async function POST(req: Request) {
   try {
-    const ctx = await requireRole("admin");
+    // Compliance is open to everyone (14 Dec 2026). Its tables only let
+    // admins write (and staff only see their own tasks), so use the service
+    // client; every query here is limited to ctx.accountId.
+    const ctx = await requireRole("agent");
+    const db = supabaseAdmin();
     const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
     const contactIds = [
       ...new Set(
@@ -70,18 +78,18 @@ export async function POST(req: Request) {
     // The clients, filings and the person must be in this account.
     const found = new Set<string>();
     for (let i = 0; i < contactIds.length; i += 200) {
-      const { data } = await ctx.supabase.from("contacts").select("id").eq("account_id", ctx.accountId).in("id", contactIds.slice(i, i + 200));
+      const { data } = await db.from("contacts").select("id").eq("account_id", ctx.accountId).in("id", contactIds.slice(i, i + 200));
       for (const c of data ?? []) found.add(c.id as string);
     }
     if (found.size !== contactIds.length) return NextResponse.json({ error: contactIds.length === 1 ? "Client not found" : "Some clients weren't found" }, { status: 404 });
-    const { data: ownTypes, error: typeErr } = await ctx.supabase.from("compliance_types").select("id").eq("account_id", ctx.accountId).in("id", typeIds);
+    const { data: ownTypes, error: typeErr } = await db.from("compliance_types").select("id").eq("account_id", ctx.accountId).in("id", typeIds);
     if (typeErr) {
       if (isMissingSchema(typeErr)) return NextResponse.json({ error: "Run migration 106 first" }, { status: 409 });
       throw typeErr;
     }
     if ((ownTypes ?? []).length !== typeIds.length) return NextResponse.json({ error: "Unknown filing" }, { status: 400 });
     if (assignee) {
-      const { data: member } = await ctx.supabase.from("profiles").select("user_id").eq("user_id", assignee).eq("account_id", ctx.accountId).maybeSingle();
+      const { data: member } = await db.from("profiles").select("user_id").eq("user_id", assignee).eq("account_id", ctx.accountId).maybeSingle();
       if (!member) return NextResponse.json({ error: "That person isn't in your team" }, { status: 400 });
     }
 
@@ -98,7 +106,7 @@ export async function POST(req: Request) {
     if (rows.length > 5000) return NextResponse.json({ error: "Too many at once: add fewer clients or filings" }, { status: 400 });
     let added = 0;
     for (let i = 0; i < rows.length; i += 500) {
-      const { data, error } = await ctx.supabase
+      const { data, error } = await db
         .from("client_compliances")
         .upsert(rows.slice(i, i + 500), { onConflict: "contact_id,compliance_type_id", ignoreDuplicates: true })
         .select("id");

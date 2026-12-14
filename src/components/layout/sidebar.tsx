@@ -8,12 +8,15 @@ import { useAuth } from "@/hooks/use-auth";
 import { useTotalUnread } from "@/hooks/use-total-unread";
 import { useTeamChatUnread } from "@/hooks/use-team-chat-unread";
 import { useMyOverdue } from "@/hooks/use-my-overdue";
+import { useNeedsOwner } from "@/hooks/use-needs-owner";
+import { PAGE_HINTS } from "@/lib/nav/page-hints";
 import { useSidebarPreferences } from "@/hooks/use-sidebar-preferences";
 import { toast } from "sonner";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import {
   Bot,
   BrainCircuit,
+  CalendarRange,
   CheckSquare,
   ChevronDown,
   ChevronLeft,
@@ -113,12 +116,14 @@ const customizableNavItems: NavItem[] = [
   { href: "/emails", label: "Emails", icon: Mail },
   { href: "/contacts", label: "Contacts", icon: Users },
   { href: "/pipelines", label: "Pipelines", icon: GitBranch },
-  { href: "/to-assign", label: "To assign", icon: Inbox },
-  { href: "/jobs", label: "Jobs", icon: Briefcase },
+  { href: "/to-assign", label: "Needs an owner", icon: Inbox, hint: PAGE_HINTS["/to-assign"] },
+  { href: "/jobs", label: "Jobs", icon: Briefcase, hint: PAGE_HINTS["/jobs"] },
   // One item: the billing pages have Quotations / Invoices / Receipts tabs.
   { href: "/billing", label: "Billing", icon: Receipt, target: "/billing/quotations", activePrefixes: ["/billing", "/quotations"] },
   { href: "/broadcasts", label: "Broadcasts", icon: Megaphone },
-  { href: "/tasks", label: "Tasks", icon: CheckSquare, activePrefixes: ["/tasks", "/action-items", "/team-action-items"] },
+  { href: "/tasks", label: "Tasks", icon: CheckSquare, activePrefixes: ["/tasks", "/action-items"], hint: PAGE_HINTS["/tasks"] },
+  { href: "/team", label: "Team", icon: Users, activePrefixes: ["/team", "/team-action-items"], hint: PAGE_HINTS["/team"] },
+  { href: "/compliance", label: "Compliance", icon: CalendarRange, hint: PAGE_HINTS["/compliance"] },
   { href: "/automations", label: "Automations", icon: Zap },
   { href: "/flows", label: "Flows", icon: Bot },
   { href: "/attendance", label: "Attendance", icon: Clock },
@@ -150,6 +155,7 @@ export function Sidebar({ open = false, onClose, isCollapsed = false, onToggleCo
   const totalUnread = useTotalUnread();
   const teamChatUnread = useTeamChatUnread(user?.id);
   const myOverdue = useMyOverdue(user?.id);
+  const needsOwner = useNeedsOwner(user?.id);
 
   const {
     order,
@@ -519,9 +525,9 @@ export function Sidebar({ open = false, onClose, isCollapsed = false, onToggleCo
                             isCustomizing={isCustomizing}
                             showUnreadDot={false}
                             totalUnread={totalUnread}
-                            badge={item.href === "/team-chat" ? teamChatUnread : item.href === "/tasks" ? myOverdue : 0}
+                            badge={item.href === "/team-chat" ? teamChatUnread : item.href === "/tasks" ? myOverdue : item.href === "/to-assign" ? needsOwner : 0}
                             badgeTone={item.href === "/tasks" ? "danger" : "primary"}
-                            badgeNoun={item.href === "/tasks" ? "overdue task" : "unread message"}
+                            badgeNoun={item.href === "/tasks" ? "overdue task" : item.href === "/to-assign" ? "item needing an owner" : "unread message"}
                             onTogglePin={handleTogglePin}
                           />
                         ))}

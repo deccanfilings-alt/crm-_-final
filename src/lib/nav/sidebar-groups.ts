@@ -4,7 +4,7 @@
 //   (top)            Dashboard
 //   Communication    Inbox, Emails, Team Chat, Broadcasts
 //   Clients & Sales  Contacts, Pipelines, Billing
-//   Work             To assign, Jobs, My Action Items, Team Action Items (leads)
+//   Work             Tasks, Team, Compliance, Needs an owner (/to-assign), Jobs
 //   Productivity     Attendance, Workspace, Monthly report, Drive & Sheets
 //   Automation       Automations, Flows, Knowledge
 //   (bottom)         Settings
@@ -21,7 +21,7 @@ export interface NavGroupDef {
 export const NAV_GROUPS: readonly NavGroupDef[] = [
   { id: "communication", label: "Communication", hrefs: ["/inbox", "/emails", "/team-chat", "/broadcasts"] },
   { id: "clients", label: "Clients & Sales", hrefs: ["/contacts", "/pipelines", "/billing"] },
-  { id: "work", label: "Work", hrefs: ["/tasks", "/to-assign", "/jobs"] },
+  { id: "work", label: "Work", hrefs: ["/tasks", "/team", "/compliance", "/to-assign", "/jobs"] },
   { id: "productivity", label: "Productivity", hrefs: ["/attendance", "/workspace", "/reports", "/drive"] },
   { id: "automation", label: "Automation", hrefs: ["/automations", "/flows", "/knowledge-bases"] },
 ];

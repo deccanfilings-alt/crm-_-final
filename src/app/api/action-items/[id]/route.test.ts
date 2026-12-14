@@ -113,9 +113,27 @@ vi.mock('@/lib/supabase/server', () => ({
   }),
 }));
 
+// A query that returns itself for every filter and resolves to `result`.
+function readChain(result: { data: unknown; error: null }) {
+  const c: Record<string, unknown> = {};
+  for (const m of ['select', 'eq', 'in', 'order', 'not', 'lt', 'gte', 'lte', 'limit']) c[m] = vi.fn(() => c);
+  c.maybeSingle = vi.fn().mockResolvedValue(result);
+  c.single = c.maybeSingle;
+  c.then = (ok: (v: unknown) => unknown, bad: (e: unknown) => unknown) => Promise.resolve(result).then(ok, bad);
+  return c;
+}
+
 vi.mock('@/lib/flows/admin-client', () => ({
   supabaseAdmin: vi.fn().mockReturnValue({
-    from: vi.fn(() => ({
+    // GET reads the task, its events and names with the service client.
+    from: vi.fn((table: string) => ({
+      ...(table === 'action_items'
+        ? readChain({ data: mockExistingTask, error: null })
+        : table === 'action_item_events'
+          ? readChain({ data: mockEvents, error: null })
+          : table === 'profiles'
+            ? readChain({ data: mockProfilesList, error: null })
+            : {}),
       insert: mockInsertNotification,
     })),
   }),
