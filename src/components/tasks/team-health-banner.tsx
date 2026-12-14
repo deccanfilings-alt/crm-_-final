@@ -55,6 +55,8 @@ export function TeamHealthBanner({ reloadKey, onOpenTask }: { reloadKey: number;
   if (!data) return null;
   const s = data.summary;
   if (!s.overdue && !s.review && !s.left && !s.unassigned) return null;
+  // Same counts as Team -> Review, Team -> Today and Tasks -> Everyone (one rule:
+  // overdue = open, date passed, not waiting for review).
 
   const part = (key: SummaryList, text: string, tone: string) => (
     <button

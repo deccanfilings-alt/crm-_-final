@@ -140,6 +140,9 @@ function TeamActionItemsContent() {
   // Dashboard data
   const [stats, setStats] = useState<PersonStats[]>([]);
   const [teamOverdueTasks, setTeamOverdueTasks] = useState<ActionItem[]>([]);
+  // Whole-team counts (the banner's): open and overdue on the tiles come from
+  // here so every screen shows the same numbers.
+  const [teamTotals, setTeamTotals] = useState<{ open: number; overdue: number } | null>(null);
   const [loadingDashboard, setLoadingDashboard] = useState(false);
 
 
@@ -178,10 +181,15 @@ function TeamActionItemsContent() {
   const fetchDashboardData = useCallback(async () => {
     setLoadingDashboard(true);
     try {
-      const [statsRes, overdueRes] = await Promise.all([
+      const [statsRes, overdueRes, totalsRes] = await Promise.all([
         fetch(`/api/action-items/stats?from=${dateRange.from}&to=${dateRange.to}`),
         fetch(`/api/action-items?overdue=true&scope=team`),
+        fetch(`/api/action-items/team-summary`, { cache: "no-store" }),
       ]);
+      if (totalsRes.ok) {
+        const t = await totalsRes.json();
+        setTeamTotals(t?.summary ? { open: Number(t.summary.open ?? 0), overdue: Number(t.summary.overdue ?? 0) } : null);
+      }
 
       if (statsRes.ok) {
         const statsData = await statsRes.json();
@@ -278,9 +286,15 @@ function TeamActionItemsContent() {
     }
 
     const onTime = onTimeFigure(totalOnTime, totalCompleted);
+    // Whole team: use the shared counts (they also include tasks of people who
+    // left or with nobody on them, which no person's row has).
+    if (teamFilter === "all" && teamTotals) {
+      totalOpen = teamTotals.open;
+      totalOverdue = teamTotals.overdue;
+    }
 
     return { totalOpen, totalOverdue, totalCompleted, onTime };
-  }, [filteredStats]);
+  }, [filteredStats, teamFilter, teamTotals]);
 
   // Per-person table sorted by overdue count desc, then on-time %
   const sortedPersonStats = useMemo(() => {
@@ -331,7 +345,7 @@ function TeamActionItemsContent() {
       <div className="flex h-full w-full flex-col space-y-6 overflow-hidden">
         <TeamHealthBanner reloadKey={auditRefresh + memberRefresh} onOpenTask={openTaskById} />
         {/* Tabs */}
-        <div className="-mx-1 flex shrink-0 items-center gap-3 overflow-x-auto px-1 pb-0.5">
+        <div className="flex shrink-0 flex-wrap items-center gap-2 sm:gap-3">
           <Tabs value={tab} onValueChange={(v) => setTabs(String(v))}>
             <TabsList>
               <TabsTrigger value="today" className="gap-1.5">
@@ -380,11 +394,9 @@ function TeamActionItemsContent() {
         {activeTab === "dashboard" && (
           <div className="flex-1 overflow-y-auto space-y-6 pr-1">
             {/* Range and Team Filter Bar */}
-            <div className="flex flex-wrap items-center justify-between gap-4 p-3 bg-muted/40 rounded-xl border">
-              <div className="flex items-center gap-3">
-                <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                  Date Range
-                </span>
+            <div className="flex flex-wrap items-center justify-between gap-3 p-3 bg-muted/40 rounded-xl border">
+              <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+                <span className="text-xs font-medium text-muted-foreground">Dates</span>
                 <Select
                   value={rangePreset}
                   onValueChange={(val) => setRangePreset(val || "last_7")}
@@ -419,15 +431,13 @@ function TeamActionItemsContent() {
                     />
                   </div>
                 )}
-                <span className="text-xs text-muted-foreground ml-2">
+                <span className="text-xs text-muted-foreground">
                   ({dateRange.from} to {dateRange.to})
                 </span>
               </div>
 
               <div className="flex items-center gap-3">
-                <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                  Team
-                </span>
+                <span className="text-xs font-medium text-muted-foreground">Team</span>
                 <Select
                   value={teamFilter}
                   onValueChange={(val) => setTeamFilter(val || "all")}
@@ -449,51 +459,51 @@ function TeamActionItemsContent() {
             </div>
 
             {/* 4 Summary Tiles */}
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-              <Card className="bg-card shadow-sm border">
-                <CardHeader className="p-4 pb-2 flex flex-row items-center justify-between">
-                  <span className="text-xs font-medium text-muted-foreground">Open Tasks</span>
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+              <Card size="sm" className="shadow-none">
+                <CardHeader className="px-3 pb-1 flex flex-row items-center justify-between">
+                  <span className="text-xs font-medium text-muted-foreground">Open</span>
                   <Clock className="h-4 w-4 text-muted-foreground" />
                 </CardHeader>
-                <CardContent className="p-4 pt-0">
-                  <div className="text-2xl font-bold">{summaryMetrics.totalOpen}</div>
-                  <p className="text-[11px] text-muted-foreground mt-0.5">Active across all members</p>
+                <CardContent className="px-3 pt-0">
+                  <div className="text-xl font-semibold">{summaryMetrics.totalOpen}</div>
+                  <p className="text-[11px] text-muted-foreground mt-0.5">{teamFilter === "all" ? "Not finished yet, whole team" : "Not finished yet, this team"}</p>
                 </CardContent>
               </Card>
 
-              <Card className={`shadow-sm border ${summaryMetrics.totalOverdue > 0 ? "border-destructive/40 bg-destructive/5" : "bg-card"}`}>
-                <CardHeader className="p-4 pb-2 flex flex-row items-center justify-between">
-                  <span className="text-xs font-medium text-muted-foreground">Overdue Tasks</span>
+              <Card size="sm" className={`shadow-none ${summaryMetrics.totalOverdue > 0 ? "ring-destructive/40 bg-destructive/5" : ""}`}>
+                <CardHeader className="px-3 pb-1 flex flex-row items-center justify-between">
+                  <span className="text-xs font-medium text-muted-foreground">Overdue</span>
                   <AlertTriangle className={`h-4 w-4 ${summaryMetrics.totalOverdue > 0 ? "text-destructive" : "text-muted-foreground"}`} />
                 </CardHeader>
-                <CardContent className="p-4 pt-0">
-                  <div className={`text-2xl font-bold ${summaryMetrics.totalOverdue > 0 ? "text-destructive" : ""}`}>
+                <CardContent className="px-3 pt-0">
+                  <div className={`text-xl font-semibold ${summaryMetrics.totalOverdue > 0 ? "text-destructive" : ""}`}>
                     {summaryMetrics.totalOverdue}
                   </div>
                   <p className="text-[11px] text-muted-foreground mt-0.5">Date passed (waiting for review not counted)</p>
                 </CardContent>
               </Card>
 
-              <Card className="bg-card shadow-sm border">
-                <CardHeader className="p-4 pb-2 flex flex-row items-center justify-between">
-                  <span className="text-xs font-medium text-muted-foreground">Done in Range</span>
+              <Card size="sm" className="shadow-none">
+                <CardHeader className="px-3 pb-1 flex flex-row items-center justify-between">
+                  <span className="text-xs font-medium text-muted-foreground">Finished</span>
                   <CheckCircle2 className="h-4 w-4 text-emerald-500" />
                 </CardHeader>
-                <CardContent className="p-4 pt-0">
-                  <div className="text-2xl font-bold text-emerald-600 dark:text-emerald-400">
+                <CardContent className="px-3 pt-0">
+                  <div className="text-xl font-semibold text-emerald-600 dark:text-emerald-400">
                     {summaryMetrics.totalCompleted}
                   </div>
-                  <p className="text-[11px] text-muted-foreground mt-0.5">Completed by team</p>
+                  <p className="text-[11px] text-muted-foreground mt-0.5">In these dates</p>
                 </CardContent>
               </Card>
 
-              <Card className="bg-card shadow-sm border">
-                <CardHeader className="p-4 pb-2 flex flex-row items-center justify-between">
-                  <span className="text-xs font-medium text-muted-foreground">On-Time Delivery</span>
+              <Card size="sm" className="shadow-none">
+                <CardHeader className="px-3 pb-1 flex flex-row items-center justify-between">
+                  <span className="text-xs font-medium text-muted-foreground">On time</span>
                   <TrendingUp className="h-4 w-4 text-primary" />
                 </CardHeader>
-                <CardContent className="p-4 pt-0">
-                  <div className="text-2xl font-bold">{summaryMetrics.onTime.pct === null ? "—" : `${summaryMetrics.onTime.pct}%`}</div>
+                <CardContent className="px-3 pt-0">
+                  <div className="text-xl font-semibold">{summaryMetrics.onTime.pct === null ? "—" : `${summaryMetrics.onTime.pct}%`}</div>
                   <p className="text-[11px] text-muted-foreground mt-0.5">{summaryMetrics.onTime.text}</p>
                   <p className="text-[10px] text-muted-foreground/80 mt-1">Done on or before its date. Tasks created with a date already passed are left out.</p>
                 </CardContent>
@@ -509,7 +519,7 @@ function TeamActionItemsContent() {
             <Card className="border bg-card">
               <CardHeader className="p-4 border-b flex flex-row items-center justify-between">
                 <div>
-                  <CardTitle className="text-base font-semibold">Team Members Accountability</CardTitle>
+                  <CardTitle className="text-base font-semibold">By person</CardTitle>
                   <p className="text-xs text-muted-foreground mt-0.5">Sorted by overdue count and on-time performance · click a member to see all their action items</p>
                 </div>
               </CardHeader>
@@ -522,14 +532,14 @@ function TeamActionItemsContent() {
                   <Table>
                     <TableHeader>
                       <TableRow className="text-xs">
-                        <TableHead>Member</TableHead>
+                        <TableHead>Person</TableHead>
                         <TableHead>Team</TableHead>
                         <TableHead className="text-center">Open</TableHead>
                         <TableHead className="text-center">Overdue</TableHead>
-                        <TableHead className="text-center">Due Today</TableHead>
-                        <TableHead className="text-center">Done in Range</TableHead>
-                        <TableHead className="text-center">On-Time %</TableHead>
-                        <TableHead className="text-right">Avg Days Late</TableHead>
+                        <TableHead className="text-center">Due today</TableHead>
+                        <TableHead className="text-center">Finished</TableHead>
+                        <TableHead className="text-center">On time</TableHead>
+                        <TableHead className="text-right">Avg days late</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -656,7 +666,7 @@ function TeamActionItemsContent() {
                 <div>
                   <CardTitle className="text-base font-semibold flex items-center gap-2">
                     <AlertTriangle className="h-4 w-4 text-destructive" />
-                    Overdue Tasks Across All Days
+                    Overdue, all days
                     <Badge variant="destructive" className="ml-1 text-xs">
                       {filteredOverdueTasks.length}
                     </Badge>

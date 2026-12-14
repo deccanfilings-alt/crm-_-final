@@ -238,7 +238,7 @@ function Person({
           {p.member.full_name || 'Former member'}
         </span>
         {total === 0 ? (
-          <span className="text-muted-foreground text-xs">Nothing planned</span>
+          <span className="text-muted-foreground shrink-0 text-xs whitespace-nowrap">Nothing planned</span>
         ) : (
           <span className="flex items-center gap-3 text-xs">
             {p.overdue.length > 0 && (
@@ -407,7 +407,7 @@ export function TeamDayView({
     });
   const isToday = day === today;
   const kindOfAttention = (t: Task): TaskKind =>
-    t.target_date < day ? 'overdue' : 'due';
+    t.target_date < day && t.status !== 'review' ? 'overdue' : 'due';
 
   const stat = (label: string, n: number, tone?: string) => (
     <div className="bg-card rounded-xl border px-4 py-3">
@@ -533,7 +533,7 @@ export function TeamDayView({
           team&apos;s day…
         </div>
       ) : (
-        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto pr-1">
+        <div className="min-h-0 min-w-0 flex-1 space-y-5 overflow-x-hidden overflow-y-auto pr-1">
           {/* Totals */}
           <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
             {stat(
@@ -557,7 +557,7 @@ export function TeamDayView({
             )}
           </div>
           {(view.nothingPlanned.length > 0 || view.noneDone.length > 0) && (
-            <div className="space-y-1 text-sm">
+            <div className="min-w-0 space-y-1 text-sm break-words">
               {view.nothingPlanned.length > 0 && (
                 <p className="text-muted-foreground">
                   <span className="text-foreground font-medium">

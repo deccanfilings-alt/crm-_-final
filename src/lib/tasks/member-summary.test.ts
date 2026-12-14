@@ -35,6 +35,7 @@ describe("buckets and lateness", () => {
     expect(taskBuckets(task({ id: "a", target_date: "2026-11-05" }), TODAY)).toEqual(["open", "overdue"]);
     expect(taskBuckets(task({ id: "b" }), TODAY)).toEqual(["open", "due_today"]);
     expect(taskBuckets(task({ id: "c", status: "review", target_date: "2026-11-20" }), TODAY)).toEqual(["open", "review"]);
+    expect(taskBuckets(task({ id: "f", status: "review", target_date: "2026-11-05" }), TODAY)).toEqual(["open", "review"]);
     expect(taskBuckets(task({ id: "d", status: "completed" }), TODAY)).toEqual(["completed"]);
     expect(taskBuckets(task({ id: "e", status: "cancelled", target_date: "2026-11-01" }), TODAY)).toEqual(["cancelled"]);
   });

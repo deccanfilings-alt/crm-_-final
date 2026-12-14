@@ -318,7 +318,7 @@ export function TimeTrackerHeaderPill() {
     <Popover>
       <PopoverTrigger
         className={cn(
-          "flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium shadow-xs transition-all cursor-pointer focus:outline-none focus:ring-2 focus:ring-ring",
+          "flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-medium shadow-xs transition-all cursor-pointer focus:outline-none focus:ring-2 focus:ring-ring",
           state === "working" && "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400",
           state === "on_break" && "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400",
           state === "clocked_out" && "border-border bg-muted text-muted-foreground hover:bg-muted/80",

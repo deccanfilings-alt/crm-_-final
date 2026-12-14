@@ -19,6 +19,11 @@ describe("dueBucket / daysLate", () => {
     expect(dueBucket("2026-12-20", T)).toBe("week");
     expect(dueBucket("2026-12-21", T)).toBe("later");
   });
+  it("a task waiting for review is not counted as overdue (same rule as the Team page)", () => {
+    expect(dueBucket("2026-12-10", T, "review")).toBe("review");
+    expect(dueBucket(T, T, "review")).toBe("today");
+    expect(dueBucket("2026-12-10", T, "todo")).toBe("overdue");
+  });
   it("counts days late", () => {
     expect(daysLate("2026-12-10", T)).toBe(4);
     expect(daysLate(T, T)).toBe(0);

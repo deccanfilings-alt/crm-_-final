@@ -13,6 +13,12 @@ const t = (id: string, target_date: string, extra: Partial<MyDayTask> = {}): MyD
 const TODAY = "2026-12-09";
 
 describe("groupMyDay", () => {
+  it("a past task waiting for review sits under today, not with the late ones", () => {
+    const g = groupMyDay([t("r", "2026-12-01", { status: "review" }), t("l", "2026-12-01")], TODAY);
+    expect(g.carried.map((x) => x.id)).toEqual(["l"]);
+    expect(g.today.map((x) => x.id)).toEqual(["r"]);
+  });
+
   it("carries open tasks from earlier days forward, oldest first", () => {
     const g = groupMyDay([t("b", "2026-12-08"), t("a", "2026-12-01"), t("c", TODAY), t("d", "2026-12-12")], TODAY);
     expect(g.carried.map((x) => x.id)).toEqual(["a", "b"]);
@@ -28,7 +34,7 @@ describe("groupMyDay", () => {
 
   it("leaves out finished and cancelled tasks", () => {
     const g = groupMyDay(
-      [t("done", "2026-12-01", { status: "completed" }), t("x", "2026-12-01", { status: "cancelled" }), t("open", "2026-12-01", { status: "review" })],
+      [t("done", "2026-12-01", { status: "completed" }), t("x", "2026-12-01", { status: "cancelled" }), t("open", "2026-12-01", { status: "in_progress" })],
       TODAY,
     );
     expect(g.carried.map((x) => x.id)).toEqual(["open"]);

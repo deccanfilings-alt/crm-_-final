@@ -52,7 +52,9 @@ const RANK: Record<string, number> = { urgent: 0, high: 1, normal: 2, low: 3 };
 export function kindOf(t: TeamDayTask, day: string, doneOnDay: (t: TeamDayTask) => boolean): TaskKind | null {
   if (t.status === "cancelled") return null;
   if (t.status === "completed") return doneOnDay(t) ? "done" : null;
-  if (t.target_date < day) return "overdue";
+  // Waiting for review isn't overdue (one rule everywhere: src/lib/tasks/team-health.ts);
+  // it still shows on the day, flagged by its Review status.
+  if (t.target_date < day) return t.status === "review" ? "due" : "overdue";
   if (t.target_date === day) return "due";
   return null;
 }
