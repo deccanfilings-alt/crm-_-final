@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 
 /**
- * How much is waiting on "Needs an owner" (/to-assign): website jobs nobody
+ * How much is waiting on "Unassigned" (/to-assign): website jobs nobody
  * has plus new clients without a Handled by. Shown as a count on the menu item.
  * Recounted when the tab gets focus and every 5 minutes.
  */

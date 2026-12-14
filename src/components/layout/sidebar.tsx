@@ -116,7 +116,7 @@ const customizableNavItems: NavItem[] = [
   { href: "/emails", label: "Emails", icon: Mail },
   { href: "/contacts", label: "Contacts", icon: Users },
   { href: "/pipelines", label: "Pipelines", icon: GitBranch },
-  { href: "/to-assign", label: "Needs an owner", icon: Inbox, hint: PAGE_HINTS["/to-assign"] },
+  { href: "/to-assign", label: "Unassigned", icon: Inbox, hint: PAGE_HINTS["/to-assign"] },
   { href: "/jobs", label: "Jobs", icon: Briefcase, hint: PAGE_HINTS["/jobs"] },
   // One item: the billing pages have Quotations / Invoices / Receipts tabs.
   { href: "/billing", label: "Billing", icon: Receipt, target: "/billing/quotations", activePrefixes: ["/billing", "/quotations"] },
@@ -527,7 +527,7 @@ export function Sidebar({ open = false, onClose, isCollapsed = false, onToggleCo
                             totalUnread={totalUnread}
                             badge={item.href === "/team-chat" ? teamChatUnread : item.href === "/tasks" ? myOverdue : item.href === "/to-assign" ? needsOwner : 0}
                             badgeTone={item.href === "/tasks" ? "danger" : "primary"}
-                            badgeNoun={item.href === "/tasks" ? "overdue task" : item.href === "/to-assign" ? "item needing an owner" : "unread message"}
+                            badgeNoun={item.href === "/tasks" ? "overdue task" : item.href === "/to-assign" ? "unassigned item" : "unread message"}
                             onTogglePin={handleTogglePin}
                           />
                         ))}

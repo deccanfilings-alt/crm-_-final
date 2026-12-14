@@ -142,7 +142,7 @@ export default function ToAssignPage() {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="flex items-center gap-2 text-xl font-semibold">
-            <Inbox className="h-5 w-5" /> Needs an owner
+            <Inbox className="h-5 w-5" /> Unassigned
           </h1>
           <p className="max-w-2xl text-sm text-muted-foreground">
             New work nobody has yet. When you assign a new client&apos;s work, that person becomes the one who

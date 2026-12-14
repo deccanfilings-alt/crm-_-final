@@ -4,7 +4,7 @@
 //   (top)            Dashboard
 //   Communication    Inbox, Emails, Team Chat, Broadcasts
 //   Clients & Sales  Contacts, Pipelines, Billing
-//   Work             Tasks, Team, Compliance, Needs an owner (/to-assign), Jobs
+//   Work             Tasks, Team, Compliance, Unassigned (/to-assign), Jobs
 //   Productivity     Attendance, Workspace, Monthly report, Drive & Sheets
 //   Automation       Automations, Flows, Knowledge
 //   (bottom)         Settings

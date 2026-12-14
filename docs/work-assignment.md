@@ -474,3 +474,4 @@ The office has no fixed team leaders (some people run a whole area alone), so Te
 - **Team → Review** Open and Overdue tiles count the whole team (including tasks of people who left or with nobody on them), from the same count as the banner, so they match Tasks → Everyone. With one team picked they add up that team's people.
 - Review restyled in plain sentence case (Open, Overdue, Finished, On time, By person) with lighter tiles; the tab row wraps on phones so Numbers | Audit is not cut off.
 - Phone: the menu opens above the page header (no more title over "Deccan Filings"); Clock In and the status pill don't wrap, the status pill shows just its dot, and page titles get more room; the quick-add box says "Add a task…"; the "Nothing planned" names wrap.
+- **Needs an owner is now called Unassigned** (same page, /to-assign; same count on the menu).
