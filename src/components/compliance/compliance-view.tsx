@@ -1,13 +1,14 @@
 "use client";
 
 // Tasks -> Compliance (Team Leaders and owners). docs/work-assignment.md, "Compliance calendar".
-//   Upcoming  the due dates of the next 60 days (and late ones), with clients
+//   Upcoming  the due dates of the next 40 days (and late ones), with clients
 //             and how many of their tasks are done.
 //   Filings   every filing with its due-date rule, next due date, target,
 //             clients, on/off, edit and government extensions.
 //   Clients   which filings each client has and who does them.
-//   "Make tasks now" makes the due tasks straight away (the daily job does
-//   the same once the CRM's scheduler is on).
+//   "Set up clients" (SetupWizard) is the one main action; the other ways to
+//   add, the spreadsheet import and "Make tasks now" (the nightly job does the
+//   same on its own) sit in the ⋯ menu next to it.
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
@@ -58,6 +59,7 @@ import { PeriodBoard } from "./period-board";
 import { ReportSection } from "./report-section";
 import { ClientGrid } from "./client-grid";
 import { ImportDialog } from "./import-dialog";
+import { SetupWizard } from "./setup-wizard";
 import { EditTypeDialog, ExtendDialog } from "./type-dialogs";
 import { ListSkeleton, LoadError } from "@/components/tasks/list-skeleton";
 import { OTHER_TEAM, SELECT_CLASS, api, teamOrder, useComplianceTypes, useMembers, type ClientFiling, type ComplianceType } from "./shared";
@@ -121,6 +123,8 @@ export function ComplianceView() {
   const [typeFilter, setTypeFilter] = useState("");
   const [addClientsTo, setAddClientsTo] = useState<string | null>(null);
   const [addFilingsOpen, setAddFilingsOpen] = useState(false);
+  const [setupOpen, setSetupOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const [clientsKey, setClientsKey] = useState(0);
   const totalClients = types.reduce((n, t) => n + (t.clients ?? 0), 0);
   const changed = () => {
@@ -187,12 +191,33 @@ export function ComplianceView() {
           <Button variant="ghost" size="sm" className="h-8 w-8 p-0" onClick={changed} title="Refresh" aria-label="Refresh">
             <RefreshCw className="h-4 w-4" />
           </Button>
-          <Button variant="outline" size="sm" className="h-8 gap-1.5" onClick={() => setAddClientsTo("")} disabled={!types.length}>
-            <UserPlus className="h-4 w-4" /> Add clients
+          <Button size="sm" className="h-8 gap-1.5" onClick={() => setSetupOpen(true)} disabled={!types.length}>
+            <UserPlus className="h-4 w-4" /> Set up clients
           </Button>
-          <Button variant="outline" size="sm" className="h-8 gap-1.5" onClick={() => void makeNow()} disabled={making || !types.length} title="Make the tasks due in the next 40 days now">
-            {making ? <Loader2 className="h-4 w-4 animate-spin" /> : <Wand2 className="h-4 w-4" />} Make tasks now
-          </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={
+                <Button variant="outline" size="sm" className="h-8 w-8 p-0" aria-label="More ways to add" disabled={!types.length}>
+                  {making ? <Loader2 className="h-4 w-4 animate-spin" /> : <MoreHorizontal className="h-4 w-4" />}
+                </Button>
+              }
+            />
+            <DropdownMenuContent align="end" className="w-60 text-xs">
+              <DropdownMenuItem onClick={() => setAddClientsTo("")}>
+                <Users className="mr-2 h-3.5 w-3.5" /> Add clients to one filing
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => setAddFilingsOpen(true)}>
+                <ListChecks className="mr-2 h-3.5 w-3.5" /> Add filings to one client
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => setImportOpen(true)}>
+                <Upload className="mr-2 h-3.5 w-3.5" /> Upload a spreadsheet (CSV)
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onClick={() => void makeNow()} disabled={making}>
+                <Wand2 className="mr-2 h-3.5 w-3.5" /> Make tasks now (normally nightly)
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
       </div>
 
@@ -201,26 +226,25 @@ export function ComplianceView() {
           <UserPlus className="h-5 w-5 shrink-0 text-primary" />
           <div className="min-w-[220px] flex-1">
             <p className="font-medium">Next step: tell the CRM which clients file what.</p>
-            <p className="text-xs text-muted-foreground">The due dates are in. Until clients are added to a filing, no tasks are made.</p>
+            <p className="text-xs text-muted-foreground">
+              The due dates are in. Once clients are set up, a task is made for each client about 40 days before every due date, on its own.
+            </p>
           </div>
-          <Button size="sm" className="h-8" onClick={() => setAddClientsTo("")}>
-            Add clients to a filing
-          </Button>
-          <Button size="sm" variant="outline" className="h-8" onClick={() => setAddFilingsOpen(true)}>
-            Add filings to a client
+          <Button size="sm" className="h-8" onClick={() => setSetupOpen(true)}>
+            Set up clients
           </Button>
         </div>
       )}
 
       <div className="min-h-0 flex-1 overflow-y-auto pb-6 pr-1">
         {section === "upcoming" ? (
-          <UpcomingSection types={types} reloadKey={clientsKey} onShowClients={showClients} onAddClients={(id) => setAddClientsTo(id)} />
+          <UpcomingSection types={types} reloadKey={clientsKey} onShowClients={showClients} />
         ) : section === "report" ? (
           <ReportSection types={types} members={members} reloadKey={clientsKey} />
         ) : section === "filings" ? (
           <FilingsSection types={types} reload={reload} onShowClients={showClients} onAddClients={(id) => setAddClientsTo(id)} />
         ) : (
-          <ClientsSection key={clientsKey} types={types} members={members} typeFilter={typeFilter} setTypeFilter={setTypeFilter} onChanged={reload} />
+          <ClientsSection key={clientsKey} types={types} members={members} typeFilter={typeFilter} setTypeFilter={setTypeFilter} onChanged={reload} onSetup={() => setSetupOpen(true)} />
         )}
       </div>
 
@@ -233,6 +257,19 @@ export function ComplianceView() {
         members={members}
       />
       <AddFilingsDialog open={addFilingsOpen} onClose={() => setAddFilingsOpen(false)} onAdded={changed} types={types} members={members} />
+      {setupOpen && (
+        <SetupWizard
+          onClose={() => setSetupOpen(false)}
+          onAdded={changed}
+          onUpload={() => {
+            setSetupOpen(false);
+            setImportOpen(true);
+          }}
+          types={types}
+          members={members}
+        />
+      )}
+      <ImportDialog open={importOpen} onClose={() => setImportOpen(false)} onDone={changed} />
 
       <Dialog open={made !== null} onOpenChange={(o) => !o && setMade(null)}>
         <DialogContent className="sm:max-w-md">
@@ -282,17 +319,15 @@ function UpcomingSection({
   types,
   reloadKey,
   onShowClients,
-  onAddClients,
 }: {
   types: ComplianceType[];
   reloadKey: number;
   onShowClients: (typeId: string) => void;
-  onAddClients: (typeId: string) => void;
 }) {
   const today = todayIST();
   const [progress, setProgress] = useState<Map<string, Progress>>(new Map());
   const [team, setTeam] = useState("");
-  const [range, setRange] = useState(60);
+  const [range, setRange] = useState(40);
   const [board, setBoard] = useState<UpcomingItem | null>(null);
   const [progressKey, setProgressKey] = useState(0);
   const teams = useMemo(() => teamOrder(types.filter((t) => t.active).map((t) => t.team)), [types]);
@@ -346,8 +381,7 @@ function UpcomingSection({
           </button>
         ))}
         <select value={range} onChange={(e) => setRange(Number(e.target.value))} className={cn(SELECT_CLASS, "ml-auto h-8 text-xs")} aria-label="How far ahead">
-          <option value={30}>Next 30 days</option>
-          <option value={60}>Next 60 days</option>
+          <option value={40}>Next 40 days</option>
           <option value={90}>Next 90 days</option>
         </select>
       </div>
@@ -364,7 +398,7 @@ function UpcomingSection({
       )}
 
       {!byDay.length && !late.length && (
-        <div className="rounded-lg border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">Nothing due in the next {range} days.</div>
+        <div className="rounded-lg border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">Nothing due in the next {range} days.{range < 90 && " Pick Next 90 days to look further ahead."}</div>
       )}
 
       {byDay.map(([day, items]) => {
@@ -383,16 +417,9 @@ function UpcomingSection({
               </div>
             )}
             {without.length > 0 && (
-              <p className="px-1 text-xs text-muted-foreground">
-                {withClients.length ? "Also due, no clients yet: " : "Due, no clients yet: "}
-                {without.map((i, n) => (
-                  <span key={`${i.type.id}|${i.key}`}>
-                    {n > 0 && " · "}
-                    <button type="button" onClick={() => onAddClients(i.type.id)} className="hover:text-foreground hover:underline" title="Add clients to this filing">
-                      {i.type.name}
-                    </button>
-                  </span>
-                ))}
+              <p className="px-1 text-xs text-muted-foreground/80">
+                {withClients.length ? "Also due (no clients set up): " : "Due (no clients set up): "}
+                {without.map((i) => i.type.name).join(" · ")}
               </p>
             )}
           </section>
@@ -468,8 +495,8 @@ function UpcomingRow({
             </div>
           </div>
         ) : i.days <= 40 ? (
-          <span className="text-amber-600" title="Tasks should be there by now">
-            No tasks yet: press Make tasks now
+          <span className="text-amber-600" title="The nightly job makes them; ⋯ → Make tasks now does it straight away">
+            No tasks yet: made tonight
           </span>
         ) : (
           <span className="text-muted-foreground">Tasks appear {formatDue(addDays(i.due, -40))}</span>
@@ -621,9 +648,7 @@ function FilingsSection({
                       </div>
                       <div className="w-28">
                         {n === 0 ? (
-                          <Button variant="outline" size="sm" className="h-7 gap-1 px-2 text-xs" onClick={() => onAddClients(t.id)} disabled={!t.active}>
-                            <UserPlus className="h-3.5 w-3.5" /> Add clients
-                          </Button>
+                          <span className="text-xs text-muted-foreground">No clients</span>
                         ) : (
                           <button type="button" onClick={() => onShowClients(t.id)} className="text-left text-xs font-medium hover:underline" title="See the clients">
                             {n} client{n === 1 ? "" : "s"}
@@ -678,19 +703,19 @@ function ClientsSection({
   typeFilter,
   setTypeFilter,
   onChanged,
+  onSetup,
 }: {
   types: ComplianceType[];
   members: { user_id: string; full_name: string | null }[];
   typeFilter: string;
   setTypeFilter: (v: string) => void;
   onChanged: () => void;
+  onSetup: () => void;
 }) {
   const [rows, setRows] = useState<ClientFiling[]>([]);
   const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState("");
   const [team, setTeam] = useState("");
-  const [adding, setAdding] = useState(false);
-  const [importing, setImporting] = useState(false);
   const [mode, setMode] = useState<"list" | "grid">("list");
   const nameOf = useMemo(() => new Map(members.map((m) => [m.user_id, m.full_name || "Unnamed"])), [members]);
 
@@ -808,22 +833,25 @@ function ClientsSection({
         <span className="text-xs text-muted-foreground">
           {clients.length} client{clients.length === 1 ? "" : "s"}
         </span>
-        <Button size="sm" variant="outline" className="ml-auto h-8 gap-1.5" onClick={() => setImporting(true)} disabled={!types.length}>
-          <Upload className="h-4 w-4" /> Import CSV
-        </Button>
-        <Button size="sm" className="h-8 gap-1.5" onClick={() => setAdding(true)} disabled={!types.length}>
-          <Plus className="h-4 w-4" /> Add filings to a client
-        </Button>
       </div>
 
       {mode === "grid" ? (
         <ClientGrid types={types} rows={rows} team={gridTeam} query={query} onChanged={changed} />
       ) : loading && !rows.length ? (
-        <div className="py-10 text-center text-sm text-muted-foreground">Loading…</div>
+        <ListSkeleton rows={4} label="Loading the clients" />
       ) : !clients.length ? (
-        <div className="rounded-lg border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">
-          {rows.length ? "No clients match." : "No client has filings yet. Add them here, or from a client's Compliance tab."}
-        </div>
+        rows.length ? (
+          <div className="rounded-lg border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">No clients match.</div>
+        ) : (
+          <div className="mx-auto max-w-md rounded-xl border border-dashed p-6 text-center text-sm">
+            <Users className="mx-auto mb-2 h-8 w-8 text-muted-foreground/50" />
+            <p className="font-medium">This list shows which clients file what, and who does them.</p>
+            <p className="mt-1 text-muted-foreground">No client is set up yet. Pick clients and their filings, or upload your client spreadsheet.</p>
+            <Button size="sm" className="mt-4" onClick={onSetup} disabled={!types.length}>
+              Set up clients
+            </Button>
+          </div>
+        )
       ) : (
         <div className="divide-y rounded-lg border bg-card">
           {clients.map(({ contact, filings }) => (
@@ -881,8 +909,6 @@ function ClientsSection({
         </div>
       )}
 
-      <AddFilingsDialog open={adding} onClose={() => setAdding(false)} onAdded={changed} types={types} members={members} />
-      <ImportDialog open={importing} onClose={() => setImporting(false)} onDone={changed} />
     </div>
   );
 }

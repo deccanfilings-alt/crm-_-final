@@ -402,7 +402,12 @@ export function TaskSheet({ task, open, onOpenChange, onUpdate, onDelete }: Task
               aria-label="Due time (IST)"
               title="Due time (IST), optional"
             />
-            <Select value={form.priority || "normal"} disabled={readOnly} onValueChange={(v) => v && v !== form.priority && void save({ priority: v })}>
+            <Select
+              value={form.priority || "normal"}
+              disabled={readOnly}
+              onValueChange={(v) => v && v !== form.priority && void save({ priority: v })}
+              items={{ low: "Low", normal: "Normal", high: "High", urgent: "Urgent" }}
+            >
               <SelectTrigger className="h-8 w-[110px] text-xs" aria-label="Priority">
                 <SelectValue />
               </SelectTrigger>
@@ -475,7 +480,15 @@ export function TaskSheet({ task, open, onOpenChange, onUpdate, onDelete }: Task
           <section className="divide-y divide-border/50 rounded-lg border px-3 py-1">
             <Field label="Doing it">
               {(isOwner || isAdmin) && !readOnly ? (
-                <Select value={form.assignee_id || user?.id || ""} onValueChange={(v) => v && v !== form.assignee_id && void save({ assignee_id: v })}>
+                <Select
+                  value={form.assignee_id || user?.id || ""}
+                  onValueChange={(v) => v && v !== form.assignee_id && void save({ assignee_id: v })}
+                  items={{
+                    ...(form.assignee_id ? { [form.assignee_id]: task.assignee?.full_name || "Someone" } : {}),
+                    ...Object.fromEntries(members.map((m) => [m.user_id, m.full_name || "Unnamed"])),
+                    [user?.id || ""]: "Me",
+                  }}
+                >
                   <SelectTrigger className="h-8 text-sm" aria-label="Doing it">
                     <SelectValue placeholder="Pick a person" />
                   </SelectTrigger>
@@ -610,7 +623,7 @@ export function TaskSheet({ task, open, onOpenChange, onUpdate, onDelete }: Task
                     <div className="flex flex-wrap items-end gap-2">
                       <div className="space-y-1">
                         <Label className="text-[11px] text-muted-foreground">Every</Label>
-                        <Select value={repeatFrequency} onValueChange={(v) => v && setRepeatFrequency(v)}>
+                        <Select value={repeatFrequency} onValueChange={(v) => v && setRepeatFrequency(v)} items={{ weekly: "Week", monthly: "Month", quarterly: "Quarter", yearly: "Year" }}>
                           <SelectTrigger className="h-8 w-[120px] text-xs">
                             <SelectValue />
                           </SelectTrigger>
