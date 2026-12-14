@@ -60,7 +60,7 @@ function MyTasksContent() {
       .then((task) => {
         // A Team Leader/owner opening someone else's task goes to the Team view.
         if (user && (isAdmin || isOwner) && task.agent_id !== user.id && task.assignee_id !== user.id) {
-          router.replace(`/tasks?view=team&task=${task.id}`);
+          router.replace(`/team?task=${task.id}`);
           return;
         }
         setActiveTask(task);

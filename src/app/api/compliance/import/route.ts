@@ -37,7 +37,11 @@ function parseRows(raw: unknown): ImportInput[] | null {
 
 export async function POST(req: Request) {
   try {
-    const ctx = await requireRole("admin");
+    // Compliance is open to everyone (14 Dec 2026). Its tables only let
+    // admins write (and staff only see their own tasks), so use the service
+    // client; every query here is limited to ctx.accountId.
+    const ctx = await requireRole("agent");
+    const db = supabaseAdmin();
     const rl = checkRateLimit(`compliance-import:${ctx.userId}`, { limit: 30, windowMs: 10 * 60_000 });
     if (!rl.success) return rateLimitResponse(rl);
     const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
@@ -46,18 +50,18 @@ export async function POST(req: Request) {
     const apply = body?.apply === true;
     const today = todayIST();
 
-    const { data: typeRows, error: tErr } = await ctx.supabase.from("compliance_types").select("id, code, name, active, rule").eq("account_id", ctx.accountId);
+    const { data: typeRows, error: tErr } = await db.from("compliance_types").select("id, code, name, active, rule").eq("account_id", ctx.accountId);
     if (tErr) {
       if (isMissingSchema(tErr)) return NextResponse.json({ error: "Run migration 106 first" }, { status: 409 });
       throw tErr;
     }
-    const { data: memberRows, error: mErr } = await ctx.supabase.from("profiles").select("user_id, full_name, email, account_role").eq("account_id", ctx.accountId);
+    const { data: memberRows, error: mErr } = await db.from("profiles").select("user_id, full_name, email, account_role").eq("account_id", ctx.accountId);
     if (mErr) throw mErr;
     const members = ((memberRows ?? []) as (Member & { account_role?: string })[]).filter((m) => m.account_role !== "viewer");
 
     const contacts: ImportContact[] = [];
     for (let from = 0; from < 200_000; from += PAGE) {
-      const { data, error } = await ctx.supabase.from("contacts").select("id, name, phone").eq("account_id", ctx.accountId).order("id").range(from, from + PAGE - 1);
+      const { data, error } = await db.from("contacts").select("id, name, phone").eq("account_id", ctx.accountId).order("id").range(from, from + PAGE - 1);
       if (error) throw error;
       contacts.push(...((data ?? []) as ImportContact[]));
       if ((data ?? []).length < PAGE) break;
@@ -79,7 +83,7 @@ export async function POST(req: Request) {
         starts_on: l.starts_on,
         created_by: ctx.userId,
       }));
-      const { data, error } = await ctx.supabase.from("client_compliances").upsert(chunk, { onConflict: "contact_id,compliance_type_id", ignoreDuplicates: true }).select("id");
+      const { data, error } = await db.from("client_compliances").upsert(chunk, { onConflict: "contact_id,compliance_type_id", ignoreDuplicates: true }).select("id");
       if (error) throw error;
       added += data?.length ?? 0;
     }

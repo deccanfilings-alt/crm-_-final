@@ -21,6 +21,29 @@ vi.mock('@/lib/flows/admin-client', () => ({
           }),
         };
       }
+      // GET reads the task and its comments with the service client.
+      if (table === 'action_items') {
+        return {
+          select: vi.fn().mockReturnValue({
+            eq: vi.fn().mockImplementation((_c1: string, val1: string) => ({
+              eq: vi.fn().mockImplementation(() => ({
+                maybeSingle: vi.fn().mockImplementation(() =>
+                  Promise.resolve({ data: val1 === mockTask?.id ? mockTask : null, error: null }),
+                ),
+              })),
+            })),
+          }),
+        };
+      }
+      if (table === 'task_comments') {
+        return {
+          select: vi.fn().mockReturnValue({
+            eq: vi.fn().mockReturnValue({
+              order: vi.fn().mockImplementation(() => Promise.resolve({ data: mockComments, error: null })),
+            }),
+          }),
+        };
+      }
       return {};
     }),
   })),

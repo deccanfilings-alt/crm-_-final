@@ -113,6 +113,8 @@ export function TaskSheet({ task, open, onOpenChange, onUpdate, onDelete }: Task
   const isAssignee = Boolean(user && task && task.assignee_id === user.id);
   const canManageAll = Boolean(isOwner || isAdmin || isCreator);
   const readOnly = isAssignee && !canManageAll; // the person doing it: status, notes, checklist, time
+  // Someone else's task (everyone may look since 14 Dec 2026): look, don't touch.
+  const viewOnly = Boolean(task) && !isCreator && !isAssignee && !isOwner && !isAdmin;
 
   // A fresh copy whenever a task is opened (not on every update from the
   // parent, so typing isn't wiped by a save elsewhere on the panel).
@@ -317,6 +319,12 @@ export function TaskSheet({ task, open, onOpenChange, onUpdate, onDelete }: Task
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent className="w-full overflow-y-auto p-0 sm:max-w-lg">
+        {viewOnly && (
+          <p className="border-b bg-muted/60 px-4 py-2 text-xs text-muted-foreground sm:px-5">
+            View only: this is {task.assignee?.full_name ? `${task.assignee.full_name}'s` : "someone else's"} task. Only they, the person who gave it, or an admin can change it.
+          </p>
+        )}
+        <fieldset disabled={viewOnly} className="contents">
         {/* ── Header ── */}
         <SheetHeader className="space-y-2 border-b px-4 pb-3 pt-4 sm:px-5">
           <div className="flex items-center gap-2 pr-8 text-xs text-muted-foreground">
@@ -666,6 +674,8 @@ export function TaskSheet({ task, open, onOpenChange, onUpdate, onDelete }: Task
             </div>
           )}
         </div>
+
+        </fieldset>
 
         {/* ── Footer ── */}
         <div className="sticky bottom-0 flex items-center justify-between gap-2 border-t bg-background px-4 py-3 sm:px-5">

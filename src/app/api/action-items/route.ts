@@ -29,8 +29,11 @@ export async function GET(req: Request) {
   const scope = searchParams.get('scope');
   const targetId = searchParams.get('target_id');
   const weekStart = searchParams.get('week_start'); // fetch all plan-linked tasks for a week
-  // Tasks -> "All open": every open task across dates (RLS limits staff to
-  // their own), filtered by person, due and client.
+  // Tasks -> Everyone ("All open") and Team -> Workload: every open task in
+  // the account, for every member (agreed 14 Dec 2026: the office has no
+  // fixed team leaders, so everyone may see everyone's work). Read with the
+  // service client because RLS only shows staff their own; the account filter
+  // below keeps it to this account. Changing a task is still checked on PATCH.
   const open = searchParams.get('open') === 'true';
   // My tasks -> Today, "Done today": tasks I finished on this India day.
   const doneOn = searchParams.get('done_on');
@@ -39,7 +42,7 @@ export async function GET(req: Request) {
   }
   const withClient = open || doneOn !== null;
 
-  let query = supabase
+  let query = (open ? supabaseAdmin() : supabase)
     .from('action_items')
     .select(`
       *,

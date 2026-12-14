@@ -22,6 +22,7 @@ import { todayIST } from "@/lib/dates";
 import { formatDue } from "@/lib/compliance/schedule";
 import { cn } from "@/lib/utils";
 import { api } from "./shared";
+import { useAuth } from "@/hooks/use-auth";
 
 type BoardTask = ActionItem & { docs_received_on?: string | null; filed_on?: string | null; arn?: string | null };
 interface BoardRow {
@@ -72,6 +73,10 @@ export function PeriodBoard({
   periodLabel: string;
   legalDue: string;
 }) {
+  // Everyone sees the board; owners/admins (or the task's own people) move it along.
+  const { user, isOwner, isAdmin } = useAuth();
+  const canChange = (t: { assignee_id: string | null; agent_id: string }) =>
+    isOwner || isAdmin || t.assignee_id === user?.id || t.agent_id === user?.id;
   const today = todayIST();
   const [board, setBoard] = useState<Board | null>(null);
   const [loading, setLoading] = useState(false);
@@ -188,6 +193,7 @@ export function PeriodBoard({
                             {t.docs_received_on && c.key !== "todo" && <span className="text-muted-foreground"> · docs {formatDue(t.docs_received_on).replace(/ \d{4}$/, "")}</span>}
                           </div>
                         )}
+                        {canChange(t) && (
                         <div className="flex flex-wrap gap-1">
                           {c.key === "todo" && boardReady && (
                             <Button size="sm" variant="outline" className="h-6 gap-1 px-1.5 text-[11px]" disabled={busy === t.id} onClick={() => void move(r, { docs_received_on: today }, "Documents in")}>
@@ -210,6 +216,7 @@ export function PeriodBoard({
                             </Button>
                           )}
                         </div>
+                        )}
                       </div>
                     );
                   })}

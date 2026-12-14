@@ -5,6 +5,7 @@
 import { NextResponse } from "next/server";
 
 import { requireRole, toErrorResponse } from "@/lib/auth/account";
+import { supabaseAdmin } from "@/lib/flows/admin-client";
 import { todayIST } from "@/lib/dates";
 import { addDays } from "@/lib/compliance/schedule";
 import { isMissingSchema } from "@/lib/compliance/generate";
@@ -15,7 +16,11 @@ const MAX_ROWS = 20000;
 
 export async function GET(req: Request) {
   try {
-    const ctx = await requireRole("admin");
+    // Compliance is open to everyone (14 Dec 2026). Its tables only let
+    // admins write (and staff only see their own tasks), so use the service
+    // client; every query here is limited to ctx.accountId.
+    const ctx = await requireRole("viewer");
+    const db = supabaseAdmin();
     const sp = new URL(req.url).searchParams;
     const today = todayIST();
     const from = sp.get("from") ?? addDays(today, -45);
@@ -24,7 +29,7 @@ export async function GET(req: Request) {
 
     const by = new Map<string, { type_id: string; period: string; total: number; done: number; open: number }>();
     for (let start = 0; start < MAX_ROWS; start += PAGE) {
-      const { data, error } = await ctx.supabase
+      const { data, error } = await db
         .from("action_items")
         .select("id, compliance_type_id, compliance_period, status")
         .eq("account_id", ctx.accountId)

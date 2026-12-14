@@ -1,85 +1,80 @@
 "use client";
 
-// Tasks: one page for action items (docs/work-assignment.md, "Tasks").
-//   ?view=mine (default)  My tasks: overdue, today, next 7 days, later, done today
-//   ?view=open            All open: every open task across dates, with filters
-//   ?view=team            Team: Today, Workload, Review (Team Leaders and owners)
-//   ?view=compliance      Compliance calendar: filings, due dates, clients (Team Leaders and owners)
-// The old /action-items and /team-action-items addresses redirect here.
+// Tasks (docs/work-assignment.md, "Tasks"). No tabs, one switch:
+//   Mine (default)        My tasks: overdue, today, next 7 days, later, done today
+//   ?view=open (Everyone) everybody's open tasks, with filters and bulk actions
+// Team and Compliance have their own pages since 14 Dec 2026; the old
+// ?view=team and ?view=compliance addresses go there (keeping ?task= etc.).
+// The old /action-items and /team-action-items addresses redirect too.
 
-import { Suspense, useCallback } from "react";
+import { Suspense, useCallback, useEffect } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { CalendarRange, CheckSquare, ListTodo, Users } from "lucide-react";
+import { CheckSquare, ListTodo } from "lucide-react";
 
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { MyTasksView } from "@/components/tasks/my-tasks-view";
 import { OpenTasksView } from "@/components/tasks/open-tasks-view";
-import { TeamTasksView } from "@/components/tasks/team-tasks-view";
-import { ComplianceView } from "@/components/compliance/compliance-view";
 import { ListSkeleton } from "@/components/tasks/list-skeleton";
-import { useAuth } from "@/hooks/use-auth";
-
-type View = "mine" | "open" | "team" | "compliance";
+import { PAGE_HINTS } from "@/lib/nav/page-hints";
+import { cn } from "@/lib/utils";
 
 function TasksContent() {
-  const { isAdmin, isOwner, profileLoading } = useAuth();
-  const canTeam = isAdmin || isOwner;
   const params = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();
   const raw = params?.get("view");
-  const view: View = raw === "open" || ((raw === "team" || raw === "compliance") && canTeam) ? raw : "mine";
+  const moved = raw === "team" ? "/team" : raw === "compliance" ? "/compliance" : null;
+  const view = raw === "open" ? "open" : "mine";
+
+  // Old addresses: Tasks -> Team / Compliance.
+  useEffect(() => {
+    if (!moved) return;
+    const sp = new URLSearchParams(params?.toString() ?? "");
+    sp.delete("view");
+    const qs = sp.toString();
+    router.replace(qs ? `${moved}?${qs}` : moved);
+  }, [moved, params, router]);
 
   const setView = useCallback(
-    (v: string) => {
-      const sp = new URLSearchParams();
-      if (v !== "mine") sp.set("view", v);
-      const qs = sp.toString();
-      router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
-    },
+    (v: "mine" | "open") => router.replace(v === "open" ? `${pathname}?view=open` : pathname, { scroll: false }),
     [router, pathname],
   );
 
-  if (profileLoading) return <ListSkeleton label="Loading tasks" />;
+  if (moved) return <ListSkeleton label="Opening" />;
 
   return (
-    <div className="flex h-full w-full flex-col space-y-4 overflow-hidden">
-      {/* The page title ("Tasks") is in the top bar; one row of tabs here. */}
-      <div className="-mx-1 flex shrink-0 items-center gap-3 overflow-x-auto px-1 pb-0.5">
-        <Tabs value={view} onValueChange={setView}>
-          <TabsList>
-            <TabsTrigger value="mine" className="gap-1.5">
-              <CheckSquare className="h-4 w-4" /> My tasks
-            </TabsTrigger>
-            <TabsTrigger value="open" className="gap-1.5">
-              <ListTodo className="h-4 w-4" /> All open
-            </TabsTrigger>
-            {canTeam && (
-              <TabsTrigger value="team" className="gap-1.5">
-                <Users className="h-4 w-4" /> Team
-              </TabsTrigger>
-            )}
-            {canTeam && (
-              <TabsTrigger value="compliance" className="gap-1.5">
-                <CalendarRange className="h-4 w-4" /> Compliance
-              </TabsTrigger>
-            )}
-          </TabsList>
-        </Tabs>
+    <div className="flex h-full w-full flex-col space-y-3 overflow-hidden">
+      <div className="flex shrink-0 flex-wrap items-center gap-3">
+        <div className="inline-flex items-center rounded-lg bg-muted p-0.5 text-sm font-medium" role="group" aria-label="Whose tasks">
+          {(
+            [
+              ["mine", CheckSquare, "Mine"],
+              ["open", ListTodo, "Everyone"],
+            ] as const
+          ).map(([value, Icon, label]) => (
+            <button
+              key={value}
+              type="button"
+              aria-pressed={view === value}
+              onClick={() => setView(value)}
+              className={cn(
+                "flex items-center gap-1.5 rounded-md px-3 py-1 transition-all",
+                view === value ? "bg-background font-semibold text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              <Icon className="h-4 w-4" /> {label}
+            </button>
+          ))}
+        </div>
+        <p className="text-sm text-muted-foreground">{PAGE_HINTS["/tasks"]}</p>
       </div>
-      <div className="flex-1 min-h-0 overflow-hidden">
-        {view === "mine" && <MyTasksView />}
-        {view === "open" && <OpenTasksView />}
-        {view === "team" && <TeamTasksView />}
-        {view === "compliance" && <ComplianceView />}
-      </div>
+      <div className="min-h-0 flex-1 overflow-hidden">{view === "open" ? <OpenTasksView /> : <MyTasksView />}</div>
     </div>
   );
 }
 
 export default function TasksPage() {
   return (
-    <Suspense fallback={<div className="p-6 text-center text-muted-foreground">Loading tasks...</div>}>
+    <Suspense fallback={<ListSkeleton label="Loading tasks" />}>
       <TasksContent />
     </Suspense>
   );

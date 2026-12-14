@@ -58,12 +58,14 @@ describe("sidebar-preferences pure logic", () => {
 });
 
 describe("old Action Items links in saved sidebars", () => {
-  it("become the one Tasks item, once", async () => {
+  it("become Team and Tasks, once each", async () => {
     const { mergeNavHrefsWithDefaults, migrateNavHref } = await import("./use-sidebar-preferences");
     expect(migrateNavHref("/action-items")).toBe("/tasks");
-    expect(migrateNavHref("/team-action-items")).toBe("/tasks");
+    expect(migrateNavHref("/team-action-items")).toBe("/team");
     const merged = mergeNavHrefsWithDefaults(["/team-action-items", "/action-items", "/inbox"]);
     expect(merged.filter((h) => h === "/tasks")).toHaveLength(1);
-    expect(merged[0]).toBe("/tasks");
+    expect(merged.filter((h) => h === "/team")).toHaveLength(1);
+    expect(merged.slice(0, 2)).toEqual(["/team", "/tasks"]);
+    expect(merged).toContain("/compliance");
   });
 });

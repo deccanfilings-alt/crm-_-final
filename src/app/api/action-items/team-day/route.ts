@@ -8,6 +8,7 @@
 import { NextResponse } from "next/server";
 
 import { requireRole, toErrorResponse } from "@/lib/auth/account";
+import { supabaseAdmin } from "@/lib/flows/admin-client";
 import { todayIST } from "@/lib/dates";
 
 const FIELDS =
@@ -16,7 +17,10 @@ const LIMIT = 1000;
 
 export async function GET(req: Request) {
   try {
-    const ctx = await requireRole("admin");
+    // Everyone in the account (14 Dec 2026: no fixed team leaders). RLS shows
+    // staff only their own tasks, so read with the service client; every
+    // query below is limited to this account.
+    const ctx = await requireRole("viewer");
     const today = todayIST();
     const date = new URL(req.url).searchParams.get("date") || today;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(`${date}T00:00:00Z`))) {
@@ -24,7 +28,7 @@ export async function GET(req: Request) {
     }
     const start = new Date(`${date}T00:00:00+05:30`);
     const end = new Date(start.getTime() + 86_400_000);
-    const db = ctx.supabase;
+    const db = supabaseAdmin();
     const acc = ctx.accountId;
 
     const [open, doneAt, doneUndated, people] = await Promise.all([

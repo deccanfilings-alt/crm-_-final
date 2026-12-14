@@ -251,7 +251,7 @@ describe('Task 6: Task Digest and Reminders Cron', () => {
         expect.objectContaining({
           account_id: 'acc-1',
           user_id: 'admin-1',
-          link: '/tasks?view=team',
+          link: '/team',
         })
       );
 
@@ -261,7 +261,7 @@ describe('Task 6: Task Digest and Reminders Cron', () => {
           account_id: 'acc-1',
           user_id: 'admin-1',
           title: 'Overdue 2+ days: Old Task (Priya)',
-          link: '/tasks?view=team&task=t-3',
+          link: '/team?task=t-3',
         })
       );
 

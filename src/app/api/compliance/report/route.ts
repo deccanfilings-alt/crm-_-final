@@ -6,6 +6,7 @@
 import { NextResponse } from "next/server";
 
 import { requireRole, toErrorResponse } from "@/lib/auth/account";
+import { supabaseAdmin } from "@/lib/flows/admin-client";
 import { todayIST } from "@/lib/dates";
 import { isMissingSchema } from "@/lib/compliance/generate";
 import { buildReport, type ReportTask } from "@/lib/compliance/report";
@@ -19,7 +20,11 @@ function monthEnd(month: string): string {
 
 export async function GET(req: Request) {
   try {
-    const ctx = await requireRole("admin");
+    // Compliance is open to everyone (14 Dec 2026). Its tables only let
+    // admins write (and staff only see their own tasks), so use the service
+    // client; every query here is limited to ctx.accountId.
+    const ctx = await requireRole("viewer");
+    const db = supabaseAdmin();
     const today = todayIST();
     const month = new URL(req.url).searchParams.get("month") ?? today.slice(0, 7);
     if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return NextResponse.json({ error: "Bad month" }, { status: 400 });
@@ -28,7 +33,7 @@ export async function GET(req: Request) {
 
     const tasks: ReportTask[] = [];
     for (let start = 0; start < 20000; start += PAGE) {
-      const { data, error } = await ctx.supabase
+      const { data, error } = await db
         .from("action_items")
         .select("*")
         .eq("account_id", ctx.accountId)
@@ -54,7 +59,7 @@ export async function GET(req: Request) {
       if ((data ?? []).length < PAGE) break;
     }
 
-    const { data: last } = await ctx.supabase
+    const { data: last } = await db
       .from("action_items")
       .select("created_at")
       .eq("account_id", ctx.accountId)

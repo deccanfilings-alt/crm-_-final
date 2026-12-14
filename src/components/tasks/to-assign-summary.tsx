@@ -2,7 +2,7 @@
 
 // Tasks -> Team -> Today: a one-line reminder of what's waiting for a person
 // (website jobs nobody has, new clients without a Handled by). The work
-// itself stays on the To assign page, which every member can use.
+// itself stays on the Needs an owner page (/to-assign), which every member can use.
 
 import Link from "next/link";
 import { useEffect, useState } from "react";

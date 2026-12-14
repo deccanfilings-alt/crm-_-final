@@ -39,6 +39,7 @@ import {
 import { MoveDialog } from '@/components/tasks/my-day-view';
 import { patchTask, priorityMeta } from '@/components/tasks/task-quick';
 import type { ActionItem } from '@/components/tasks/types';
+import { useAuth } from '@/hooks/use-auth';
 import { cn } from '@/lib/utils';
 import { formatDateOnlyIST, todayIST } from '@/lib/dates';
 import {
@@ -87,12 +88,15 @@ function Row({
   onOpen,
   onMove,
   onReassign,
+  canChange = true,
 }: {
   task: Task;
   kind: TaskKind;
   day: string;
   members: TeamDayMember[];
   showPerson?: string | null;
+  /** False: someone else's task for a non-admin, so only Open is offered. */
+  canChange?: boolean;
   onOpen: () => void;
   onMove: () => void;
   onReassign: (userId: string) => void;
@@ -167,9 +171,12 @@ function Row({
           />
           <DropdownMenuContent align="end" className="w-52 text-xs">
             <DropdownMenuItem onClick={onOpen}>Open</DropdownMenuItem>
+            {canChange && (
             <DropdownMenuItem onClick={onMove}>
               <CalendarClock className="mr-2 h-3.5 w-3.5" /> Move date…
             </DropdownMenuItem>
+            )}
+            {canChange && (
             <DropdownMenuSub>
               <DropdownMenuSubTrigger>
                 <UserRoundCog className="mr-2 h-3.5 w-3.5" /> Reassign
@@ -189,6 +196,7 @@ function Row({
                   ))}
               </DropdownMenuSubContent>
             </DropdownMenuSub>
+            )}
           </DropdownMenuContent>
         </DropdownMenu>
       )}
@@ -301,6 +309,10 @@ export function TeamDayView({
   reloadKey?: number;
   onOpenTask: (t: ActionItem) => void;
 }) {
+  // Everyone sees the team's day; owners/admins (or the task's own people) change it.
+  const { user, isOwner, isAdmin } = useAuth();
+  const uid = user?.id ?? '';
+  const canManage = isOwner || isAdmin;
   const [today] = useState(todayIST);
   const [day, setDay] = useState(todayIST);
   const [tasks, setTasks] = useState<Task[]>([]);
@@ -382,6 +394,7 @@ export function TeamDayView({
           onOpen={() => onOpenTask(t)}
           onMove={() => setMoving(t)}
           onReassign={(u) => void reassign(t, u)}
+          canChange={canManage || t.assignee_id === uid || t.agent_id === uid}
         />
       );
     };

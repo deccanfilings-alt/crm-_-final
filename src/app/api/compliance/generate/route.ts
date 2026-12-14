@@ -10,7 +10,10 @@ import { runComplianceTasks } from "@/lib/compliance/generate";
 
 export async function POST() {
   try {
-    const ctx = await requireRole("admin");
+    // Compliance is open to everyone (14 Dec 2026). Its tables only let
+    // admins write (and staff only see their own tasks), so use the service
+    // client; every query here is limited to ctx.accountId.
+    const ctx = await requireRole("agent");
     const admin = supabaseAdmin();
     const run = await runComplianceTasks(admin, { today: todayIST(), accountId: ctx.accountId });
     if (!run.ready) return NextResponse.json({ ready: false, created: 0, already: 0, unassigned: [] });

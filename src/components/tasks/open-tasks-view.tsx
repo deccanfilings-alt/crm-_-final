@@ -25,6 +25,7 @@ import { TaskSheet } from "@/components/tasks/task-sheet";
 import { PRIORITIES, patchTask, priorityMeta, runInBatches } from "@/components/tasks/task-quick";
 import type { ActionItem } from "@/components/tasks/types";
 import { useCan } from "@/hooks/use-can";
+import { useAuth } from "@/hooks/use-auth";
 import { formatDateOnlyIST, todayIST } from "@/lib/dates";
 import { movedDueAt } from "@/lib/tasks/my-day";
 import { GROUP_LABELS, SORT_LABELS, daysLate, groupTasks, matchesText, sortTasks, tasksToCsv, type GroupBy, type SortBy } from "@/lib/tasks/open-list";
@@ -40,14 +41,17 @@ const SORTS = Object.keys(SORT_LABELS) as SortBy[];
 type Bulk = "move" | "cancel" | null;
 
 export function OpenTasksView() {
-  const isLead = useCan("bulk-assign-clients"); // Team Leader or owner
+  const isLead = useCan("bulk-assign-clients"); // owner or admin: may change anyone's task
+  const { user } = useAuth();
+  const uid = user?.id ?? "";
   const router = useRouter();
   const pathname = usePathname();
   const sp = useSearchParams();
   const today = todayIST();
 
   // Choices kept in the address (?who=&st=&due=&q=&group=&sort=).
-  const who = sp?.get("who") ?? "me";
+  // Tasks -> Everyone: everybody's open tasks by default (who=me narrows to mine).
+  const who = sp?.get("who") ?? "";
   const status = sp?.get("st") ?? "";
   const due = sp?.get("due") ?? "";
   const group = (GROUPS.includes(sp?.get("group") as GroupBy) ? sp?.get("group") : "due") as GroupBy;
@@ -84,19 +88,17 @@ export function OpenTasksView() {
   const [bulk, setBulk] = useState<Bulk>(null);
 
   useEffect(() => {
-    if (!isLead) return;
     void fetch("/api/account/members", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : { members: [] }))
       .then((d: { members?: Array<{ user_id: string; full_name: string }> }) => setMembers(d.members ?? []))
       .catch(() => setMembers([]));
-  }, [isLead]);
+  }, []);
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
       const q = new URLSearchParams({ open: "true" });
-      const person = isLead ? who : "me";
-      if (person) q.set("assignee", person);
+      if (who) q.set("assignee", who);
       if (status) q.set("status", status);
       if (due) q.set("due", due);
       const r = await fetch(`/api/action-items?${q}`, { cache: "no-store" });
@@ -111,7 +113,7 @@ export function OpenTasksView() {
     } finally {
       setLoading(false);
     }
-  }, [isLead, who, status, due]);
+  }, [who, status, due]);
 
   useEffect(() => {
     void load();
@@ -121,7 +123,9 @@ export function OpenTasksView() {
   const shown = useMemo(() => sortTasks(tasks.filter((t) => matchesText(t, q)), sort), [tasks, q, sort]);
   const groups = useMemo(() => groupTasks(shown, group, today), [shown, group, today]);
   const picked = useMemo(() => shown.filter((t) => selected.has(t.id)), [shown, selected]);
-  const showPerson = isLead && who !== "me";
+  const showPerson = who !== "me" && who !== uid;
+  // Everyone sees every task; only owners/admins (or the task's own people) change it.
+  const canChange = useCallback((t: ActionItem) => isLead || t.assignee_id === uid || t.agent_id === uid, [isLead, uid]);
 
   const toggle = (ids: string[], on: boolean) =>
     setSelected((prev) => {
@@ -159,7 +163,8 @@ export function OpenTasksView() {
     URL.revokeObjectURL(url);
   };
 
-  const allShownPicked = shown.length > 0 && picked.length === shown.length;
+  const changeable = shown.filter(canChange);
+  const allShownPicked = changeable.length > 0 && changeable.every((t) => selected.has(t.id));
 
   return (
     <div className="flex h-full w-full flex-col gap-3 overflow-hidden">
@@ -169,17 +174,17 @@ export function OpenTasksView() {
           <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
           <Input value={text} onChange={(e) => setText(e.target.value)} placeholder="Task or client…" className="h-9 pl-8" aria-label="Search" />
         </div>
-        {isLead && (
-          <select value={who} onChange={(e) => setParam("who", e.target.value, "me")} className={SELECT_CLASS} aria-label="Person">
-            <option value="me">My tasks</option>
-            <option value="">Everyone</option>
-            {members.map((m) => (
+        <select value={who} onChange={(e) => setParam("who", e.target.value)} className={SELECT_CLASS} aria-label="Person">
+          <option value="">Everyone</option>
+          <option value="me">Only mine</option>
+          {members
+            .filter((m) => m.user_id !== uid)
+            .map((m) => (
               <option key={m.user_id} value={m.user_id}>
                 {m.full_name || "Unnamed"}
               </option>
             ))}
-          </select>
-        )}
+        </select>
         <select value={status} onChange={(e) => setParam("st", e.target.value)} className={SELECT_CLASS} aria-label="Status">
           <option value="">Any open status</option>
           <option value="todo">To do</option>
@@ -292,7 +297,7 @@ export function OpenTasksView() {
                   className="font-medium text-primary hover:underline"
                   onClick={() => {
                     setText("");
-                    router.replace(`${pathname}?${new URLSearchParams(who === "me" ? {} : { who })}`, { scroll: false });
+                    router.replace(`${pathname}?${new URLSearchParams({ view: "open", ...(who ? { who } : {}) })}`, { scroll: false });
                   }}
                 >
                   Clear filters
@@ -305,13 +310,13 @@ export function OpenTasksView() {
         ) : (
           <div className="space-y-4">
             <label className="flex w-fit cursor-pointer items-center gap-2 px-3 text-xs text-muted-foreground">
-              <Checkbox checked={allShownPicked} onCheckedChange={(c) => toggle(shown.map((t) => t.id), Boolean(c))} aria-label="Tick all shown" />
-              Tick all {shown.length}
+              <Checkbox checked={allShownPicked} onCheckedChange={(c) => toggle(changeable.map((t) => t.id), Boolean(c))} aria-label="Tick all shown" />
+              Tick all {changeable.length}
             </label>
             {groups.map((g) => {
               const closed = closedGroups.has(g.key);
-              const ids = g.tasks.map((t) => t.id);
-              const allPicked = ids.every((id) => selected.has(id));
+              const ids = g.tasks.filter(canChange).map((t) => t.id);
+              const allPicked = ids.length > 0 && ids.every((id) => selected.has(id));
               return (
                 <section key={g.key} className="space-y-1.5">
                   {group !== "none" && (
@@ -345,6 +350,7 @@ export function OpenTasksView() {
                         today={today}
                         showPerson={showPerson}
                         picked={selected.has(t.id)}
+                        pickable={canChange(t)}
                         onPick={(on) => toggle([t.id], on)}
                         onOpen={() => {
                           setActive(t);
@@ -383,6 +389,7 @@ function OpenRow({
   today,
   showPerson,
   picked,
+  pickable,
   onPick,
   onOpen,
 }: {
@@ -390,6 +397,8 @@ function OpenRow({
   today: string;
   showPerson: boolean;
   picked: boolean;
+  /** False for someone else's task when you can't change it: no tick box. */
+  pickable: boolean;
   onPick: (on: boolean) => void;
   onOpen: () => void;
 }) {
@@ -398,7 +407,11 @@ function OpenRow({
   const where = [t.contact?.name, t.job?.service_name].filter(Boolean).join(" · ");
   return (
     <div className={cn("flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-border/60 bg-card px-3 py-2 hover:border-border sm:flex-nowrap", picked && "border-primary/50 bg-primary/5")}>
-      <Checkbox checked={picked} onCheckedChange={(c) => onPick(Boolean(c))} aria-label={`Tick ${t.title}`} />
+      {pickable ? (
+        <Checkbox checked={picked} onCheckedChange={(c) => onPick(Boolean(c))} aria-label={`Tick ${t.title}`} />
+      ) : (
+        <span className="w-4 shrink-0" aria-hidden />
+      )}
       <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${pr.dot}`} title={`Priority: ${pr.label}`} />
       <button type="button" onClick={onOpen} className="min-w-0 flex-1 basis-[50%] text-left sm:basis-auto">
         <div className="truncate text-sm font-medium">{t.title}</div>
