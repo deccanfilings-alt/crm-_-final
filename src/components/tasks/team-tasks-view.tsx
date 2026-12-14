@@ -1,5 +1,11 @@
 "use client";
 
+// Tasks -> Team (Team Leaders and owners). docs/work-assignment.md.
+//   Today     who's doing what today (team-day-view), plus what's waiting for a person
+//   Workload  open tasks per person, day by day (team-workload-view) | weekly/quarterly plans
+//   Review    the numbers for a date range (accountability, overdue) | Audit
+// ?tab=today|workload|review&sub=... ; the old ?tab= names still work.
+
 import { useEffect, useState, useMemo, Suspense, useCallback } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
@@ -35,6 +41,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { ListSkeleton } from "@/components/tasks/list-skeleton";
 import {
   Table,
   TableBody,
@@ -49,6 +56,8 @@ import { TaskSheet } from "@/components/tasks/task-sheet";
 import { TeamDayView } from "@/components/tasks/team-day-view";
 import { MemberTasksSheet } from "@/components/tasks/member-tasks-sheet";
 import { TeamAuditView } from "@/components/tasks/team-audit-view";
+import { TeamWorkloadView } from "@/components/tasks/team-workload-view";
+import { ToAssignSummary } from "@/components/tasks/to-assign-summary";
 import type { ActionItem } from "@/components/tasks/types";
 import { todayIST } from "@/lib/dates";
 
@@ -94,7 +103,24 @@ function TeamActionItemsContent() {
     [router, pathname, searchParams],
   );
 
-  const [activeTab, setActiveTab] = useState("dashboard");
+  // Tabs from the address (old names: daily, plans, dashboard, audit).
+  const rawTab = searchParams?.get("tab") ?? "";
+  const rawSub = searchParams?.get("sub") ?? "";
+  const OLD: Record<string, [string, string]> = { daily: ["today", ""], plans: ["workload", "plans"], dashboard: ["review", "numbers"], audit: ["review", "audit"] };
+  const [tab, sub] = OLD[rawTab] ?? [["today", "workload", "review"].includes(rawTab) ? rawTab : "today", rawSub];
+  const workloadSub = sub === "plans" ? "plans" : "grid";
+  const reviewSub = sub === "audit" ? "audit" : "numbers";
+  const activeTab = tab === "review" ? (reviewSub === "audit" ? "audit" : "dashboard") : tab === "workload" ? (workloadSub === "plans" ? "plans" : "workload") : "daily";
+  const setTabs = useCallback(
+    (t: string, s = "") => {
+      const q = new URLSearchParams(searchParams?.toString() ?? "");
+      q.set("tab", t);
+      if (s) q.set("sub", s);
+      else q.delete("sub");
+      router.replace(`${pathname}?${q}`, { scroll: false });
+    },
+    [router, pathname, searchParams],
+  );
 
   // Dashboard range and team filter
   const [rangePreset, setRangePreset] = useState("this_week");
@@ -278,31 +304,49 @@ function TeamActionItemsContent() {
   return (
     <RequireRole min="admin">
       <div className="flex h-full w-full flex-col space-y-6 overflow-hidden">
-        {/* Header and Tab switcher */}
-        <div className="flex items-center justify-between shrink-0">
-          <div>
-            <h2 className="text-lg font-semibold tracking-tight">Team</h2>
-            <p className="text-muted-foreground mt-1">
-              Accountability dashboard, productivity metrics, and team management.
-            </p>
-          </div>
-
-          <Tabs value={activeTab} onValueChange={setActiveTab}>
+        {/* Tabs */}
+        <div className="-mx-1 flex shrink-0 items-center gap-3 overflow-x-auto px-1 pb-0.5">
+          <Tabs value={tab} onValueChange={(v) => setTabs(String(v))}>
             <TabsList>
-              <TabsTrigger value="dashboard" className="gap-1.5">
-                <LayoutDashboard className="h-4 w-4" /> Dashboard
+              <TabsTrigger value="today" className="gap-1.5">
+                <CheckSquare className="h-4 w-4" /> Today
               </TabsTrigger>
-              <TabsTrigger value="audit" className="gap-1.5">
-                <ShieldCheck className="h-4 w-4" /> Audit
+              <TabsTrigger value="workload" className="gap-1.5">
+                <CalendarDays className="h-4 w-4" /> Workload
               </TabsTrigger>
-              <TabsTrigger value="plans" className="gap-1.5">
-                <CalendarDays className="h-4 w-4" /> Weekly/Quarterly Plans
-              </TabsTrigger>
-              <TabsTrigger value="daily" className="gap-1.5">
-                <CheckSquare className="h-4 w-4" /> Team today
+              <TabsTrigger value="review" className="gap-1.5">
+                <LayoutDashboard className="h-4 w-4" /> Review
               </TabsTrigger>
             </TabsList>
           </Tabs>
+          {tab !== "today" && (
+            <div className="inline-flex items-center rounded-lg bg-muted p-0.5 text-xs font-medium" role="group" aria-label="View">
+              {(tab === "workload"
+                ? [
+                    ["grid", "Next 7 days"],
+                    ["plans", "Weekly / quarterly plans"],
+                  ]
+                : [
+                    ["numbers", "Numbers"],
+                    ["audit", "Audit"],
+                  ]
+              ).map(([value, label]) => {
+                const on = (tab === "workload" ? workloadSub : reviewSub) === value;
+                return (
+                  <button
+                    key={value}
+                    type="button"
+                    aria-pressed={on}
+                    onClick={() => setTabs(tab, value === "grid" || value === "numbers" ? "" : value)}
+                    className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 transition-all ${on ? "bg-background font-semibold text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground"}`}
+                  >
+                    {value === "audit" && <ShieldCheck className="h-3.5 w-3.5" />}
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         {/* TAB 1: DASHBOARD */}
@@ -434,7 +478,7 @@ function TeamActionItemsContent() {
               </CardHeader>
               <CardContent className="p-0">
                 {loadingDashboard ? (
-                  <div className="py-12 text-center text-xs text-muted-foreground">Loading team stats...</div>
+                  <ListSkeleton rows={4} label="Loading team stats" />
                 ) : sortedPersonStats.length === 0 ? (
                   <div className="py-12 text-center text-xs text-muted-foreground">No member records found</div>
                 ) : (
@@ -651,7 +695,20 @@ function TeamActionItemsContent() {
 
         {activeTab === "plans" && <TeamPlanner />}
 
+        {activeTab === "workload" && (
+          <div className="min-h-0 flex-1">
+            <TeamWorkloadView
+              reloadKey={auditRefresh}
+              onOpenTask={(t) => {
+                setActiveTask(t);
+                setSheetOpen(true);
+              }}
+            />
+          </div>
+        )}
+
         {/* TAB 3: DAILY TASKS */}
+        {activeTab === "daily" && <ToAssignSummary reloadKey={auditRefresh} />}
         {activeTab === "daily" && (
           <TeamDayView
             reloadKey={auditRefresh}
@@ -691,7 +748,7 @@ function TeamActionItemsContent() {
 /** Tasks -> "Team" (was the Team Action Items page). Team Leaders and owners. */
 export function TeamTasksView() {
   return (
-    <Suspense fallback={<div className="p-6 text-center text-muted-foreground">Loading team tasks...</div>}>
+    <Suspense fallback={<ListSkeleton label="Loading team tasks" />}>
       <TeamActionItemsContent />
     </Suspense>
   );

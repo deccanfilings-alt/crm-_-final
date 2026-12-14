@@ -1,0 +1,70 @@
+// One filing, one period: every client and how far they've got
+// (docs/work-assignment.md, "Compliance calendar", period board).
+//   GET  Team Leaders and owners: ?type_id=&period=  ->
+//        { ready, board_ready, type, period, rows: [{ contact, link, task }] }
+//   board_ready is false until migration 107 (docs received / filed on / ARN).
+import { NextResponse } from "next/server";
+
+import { requireRole, toErrorResponse } from "@/lib/auth/account";
+import { isMissingSchema } from "@/lib/compliance/generate";
+
+const UUID = /^[0-9a-f-]{36}$/i;
+
+export async function GET(req: Request) {
+  try {
+    const ctx = await requireRole("admin");
+    const sp = new URL(req.url).searchParams;
+    const typeId = sp.get("type_id") ?? "";
+    const period = sp.get("period") ?? "";
+    if (!UUID.test(typeId)) return NextResponse.json({ error: "Bad filing" }, { status: 400 });
+    if (!period || period.length > 40) return NextResponse.json({ error: "Bad period" }, { status: 400 });
+
+    const { data: type, error: typeErr } = await ctx.supabase
+      .from("compliance_types")
+      .select("id, name, team, rule, target_days_before")
+      .eq("id", typeId)
+      .eq("account_id", ctx.accountId)
+      .maybeSingle();
+    if (typeErr) {
+      if (isMissingSchema(typeErr)) return NextResponse.json({ ready: false, rows: [] });
+      throw typeErr;
+    }
+    if (!type) return NextResponse.json({ error: "Filing not found" }, { status: 404 });
+
+    // Migration 107 in?
+    const probe = await ctx.supabase.from("action_items").select("filed_on").limit(1);
+    const boardReady = !probe.error;
+
+    const [linksRes, tasksRes] = await Promise.all([
+      ctx.supabase
+        .from("client_compliances")
+        .select("id, contact_id, assignee_id, active, starts_on, contact:contacts(id, name, phone, handled_by), assignee:profiles!client_compliances_assignee_id_fkey(full_name)")
+        .eq("account_id", ctx.accountId)
+        .eq("compliance_type_id", typeId)
+        .limit(5000),
+      ctx.supabase
+        .from("action_items")
+        .select("*, assignee:profiles!action_items_assignee_id_fkey(full_name, avatar_url), contact:contacts(id, name)")
+        .eq("account_id", ctx.accountId)
+        .eq("compliance_type_id", typeId)
+        .eq("compliance_period", period)
+        .neq("status", "cancelled")
+        .limit(5000),
+    ]);
+    if (linksRes.error) throw linksRes.error;
+    if (tasksRes.error) throw tasksRes.error;
+
+    type Row = { contact_id: string; contact: unknown; link: unknown; task: unknown };
+    const rows = new Map<string, Row>();
+    for (const l of linksRes.data ?? []) rows.set(l.contact_id as string, { contact_id: l.contact_id as string, contact: l.contact, link: l, task: null });
+    for (const t of tasksRes.data ?? []) {
+      const key = (t.contact_id as string) ?? `task:${t.id}`;
+      const r = rows.get(key);
+      if (r) r.task = t;
+      else rows.set(key, { contact_id: key, contact: t.contact, link: null, task: t });
+    }
+    return NextResponse.json({ ready: true, board_ready: boardReady, type, period, rows: [...rows.values()] }, { headers: { "Cache-Control": "no-store" } });
+  } catch (err) {
+    return toErrorResponse(err);
+  }
+}

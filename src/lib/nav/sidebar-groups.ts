@@ -21,7 +21,7 @@ export interface NavGroupDef {
 export const NAV_GROUPS: readonly NavGroupDef[] = [
   { id: "communication", label: "Communication", hrefs: ["/inbox", "/emails", "/team-chat", "/broadcasts"] },
   { id: "clients", label: "Clients & Sales", hrefs: ["/contacts", "/pipelines", "/billing"] },
-  { id: "work", label: "Work", hrefs: ["/my-work", "/to-assign", "/jobs", "/tasks"] },
+  { id: "work", label: "Work", hrefs: ["/tasks", "/to-assign", "/jobs"] },
   { id: "productivity", label: "Productivity", hrefs: ["/attendance", "/workspace", "/reports", "/drive"] },
   { id: "automation", label: "Automation", hrefs: ["/automations", "/flows", "/knowledge-bases"] },
 ];

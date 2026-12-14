@@ -24,6 +24,10 @@ const ALLOWED_UPDATE_FIELDS = new Set([
   'requires_review',
   'review_feedback',
   'time_spent_minutes',
+  // Compliance board (migration 107)
+  'docs_received_on',
+  'filed_on',
+  'arn',
 ]);
 
 const ASSIGNEE_ALLOWED_FIELDS = new Set([
@@ -33,7 +37,12 @@ const ASSIGNEE_ALLOWED_FIELDS = new Set([
   'estimated_hours',
   'review_feedback',
   'time_spent_minutes',
+  'docs_received_on',
+  'filed_on',
+  'arn',
 ]);
+
+const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 
 const FORBIDDEN_FIELDS = new Set([
   'account_id',
@@ -64,7 +73,9 @@ export async function GET(
     .select(`
       *,
       agent:profiles!action_items_agent_id_fkey(full_name, avatar_url),
-      assignee:profiles!action_items_assignee_id_fkey(full_name, avatar_url)
+      assignee:profiles!action_items_assignee_id_fkey(full_name, avatar_url),
+      contact:contacts(id, name, phone),
+      job:jobs(id, service_name)
     `)
     .eq('id', id)
     .maybeSingle();
@@ -185,6 +196,20 @@ export async function PATCH(
       const t = parseTimeSpent(updates.time_spent_minutes);
       if (!t.ok) return NextResponse.json({ error: t.error }, { status: 400 });
       updates.time_spent_minutes = t.value;
+    }
+
+    // Compliance board (migration 107): dates or null; ARN up to 60 characters.
+    for (const k of ['docs_received_on', 'filed_on'] as const) {
+      if (k in updates && updates[k] !== null && !(typeof updates[k] === 'string' && DATE_ONLY.test(updates[k]))) {
+        return NextResponse.json({ error: `${k} must be a date (YYYY-MM-DD) or empty` }, { status: 400 });
+      }
+    }
+    if ('arn' in updates) {
+      const arn = typeof updates.arn === 'string' ? updates.arn.trim() : updates.arn;
+      if (arn !== null && (typeof arn !== 'string' || arn.length > 60)) {
+        return NextResponse.json({ error: "ARN must be text, up to 60 characters" }, { status: 400 });
+      }
+      updates.arn = arn || null;
     }
 
     if (Object.keys(updates).length === 0) {

@@ -1,0 +1,91 @@
+// Compliance import from a sheet (docs/work-assignment.md, "Compliance calendar").
+//   POST  Team Leaders and owners:
+//         { rows: [{ line, client, phone, filings, person, starts_on }], apply?: boolean }
+//         Without apply: a preview (each row's client, filings, person, or the problem).
+//         With apply: adds the good rows' filings (ones a client already has are left
+//         as they are), then makes the due tasks once for the whole account.
+import { NextResponse } from "next/server";
+
+import { requireRole, toErrorResponse } from "@/lib/auth/account";
+import { todayIST } from "@/lib/dates";
+import { supabaseAdmin } from "@/lib/flows/admin-client";
+import { isMissingSchema, runComplianceTasks } from "@/lib/compliance/generate";
+import { MAX_COMPLIANCE_IMPORT_ROWS, planComplianceImport, type ImportContact, type ImportInput, type ImportType } from "@/lib/compliance/import";
+import type { Member } from "@/lib/contacts/handler-import";
+import { checkRateLimit, rateLimitResponse } from "@/lib/rate-limit";
+
+const PAGE = 1000;
+const str = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : "");
+
+function parseRows(raw: unknown): ImportInput[] | null {
+  if (!Array.isArray(raw) || !raw.length || raw.length > MAX_COMPLIANCE_IMPORT_ROWS) return null;
+  const out: ImportInput[] = [];
+  for (const r of raw) {
+    if (!r || typeof r !== "object") return null;
+    const o = r as Record<string, unknown>;
+    out.push({
+      line: typeof o.line === "number" ? o.line : out.length + 2,
+      client: str(o.client, 200),
+      phone: str(o.phone, 40),
+      filings: str(o.filings, 1000),
+      person: str(o.person, 120),
+      starts_on: str(o.starts_on, 20),
+    });
+  }
+  return out;
+}
+
+export async function POST(req: Request) {
+  try {
+    const ctx = await requireRole("admin");
+    const rl = checkRateLimit(`compliance-import:${ctx.userId}`, { limit: 30, windowMs: 10 * 60_000 });
+    if (!rl.success) return rateLimitResponse(rl);
+    const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
+    const rows = parseRows(body?.rows);
+    if (!rows) return NextResponse.json({ error: `Send 1 to ${MAX_COMPLIANCE_IMPORT_ROWS} rows` }, { status: 400 });
+    const apply = body?.apply === true;
+    const today = todayIST();
+
+    const { data: typeRows, error: tErr } = await ctx.supabase.from("compliance_types").select("id, code, name, active, rule").eq("account_id", ctx.accountId);
+    if (tErr) {
+      if (isMissingSchema(tErr)) return NextResponse.json({ error: "Run migration 106 first" }, { status: 409 });
+      throw tErr;
+    }
+    const { data: memberRows, error: mErr } = await ctx.supabase.from("profiles").select("user_id, full_name, email, account_role").eq("account_id", ctx.accountId);
+    if (mErr) throw mErr;
+    const members = ((memberRows ?? []) as (Member & { account_role?: string })[]).filter((m) => m.account_role !== "viewer");
+
+    const contacts: ImportContact[] = [];
+    for (let from = 0; from < 200_000; from += PAGE) {
+      const { data, error } = await ctx.supabase.from("contacts").select("id, name, phone").eq("account_id", ctx.accountId).order("id").range(from, from + PAGE - 1);
+      if (error) throw error;
+      contacts.push(...((data ?? []) as ImportContact[]));
+      if ((data ?? []).length < PAGE) break;
+    }
+
+    const plan = planComplianceImport(rows, { types: (typeRows ?? []) as ImportType[], contacts, members, today });
+    const names = new Map(members.map((m) => [m.user_id, m.full_name || m.email || "Unnamed"]));
+    const preview = plan.rows.map((r) => ({ ...r, person_name: r.person_id ? names.get(r.person_id) ?? null : null }));
+
+    if (!apply) return NextResponse.json({ rows: preview, links: plan.links.length });
+
+    let added = 0;
+    for (let i = 0; i < plan.links.length; i += 500) {
+      const chunk = plan.links.slice(i, i + 500).map((l) => ({
+        account_id: ctx.accountId,
+        contact_id: l.contact_id,
+        compliance_type_id: l.type_id,
+        assignee_id: l.assignee_id,
+        starts_on: l.starts_on,
+        created_by: ctx.userId,
+      }));
+      const { data, error } = await ctx.supabase.from("client_compliances").upsert(chunk, { onConflict: "contact_id,compliance_type_id", ignoreDuplicates: true }).select("id");
+      if (error) throw error;
+      added += data?.length ?? 0;
+    }
+    const run = await runComplianceTasks(supabaseAdmin(), { today, accountId: ctx.accountId });
+    return NextResponse.json({ added, already: plan.links.length - added, tasks_created: run.created, unassigned: run.unassigned.length });
+  } catch (err) {
+    return toErrorResponse(err);
+  }
+}

@@ -110,7 +110,7 @@ export function ContactComplianceTab({ contactId, contactName, contactPhone }: {
                     <Button size="icon" variant="ghost" className="h-7 w-7 text-muted-foreground" onClick={() => void patch(r, { active: !r.active }, r.active ? "Paused" : "Resumed")} title={r.active ? "Pause" : "Resume"}>
                       {r.active ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
                     </Button>
-                    <Button size="icon" variant="ghost" className="h-7 w-7 text-muted-foreground hover:text-destructive" onClick={() => void remove(r)} title="Remove">
+                    <Button size="icon" variant="ghost" className="h-7 w-7 text-muted-foreground hover:text-destructive" onClick={() => void remove(r)} title="Remove" aria-label="Remove this filing">
                       <Trash2 className="h-3.5 w-3.5" />
                     </Button>
                   </div>

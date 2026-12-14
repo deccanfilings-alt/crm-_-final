@@ -1,7 +1,8 @@
 "use client";
 
 // Tasks -> "My tasks": one list of everything assigned to me (my-day-view.tsx),
-// a slim targets row, a List / Board switch, and "Plan my week" (the planner,
+// a slim targets row, "Also waiting for you" (chats, jobs, new clients; was
+// the My work page), a List / Board switch, and "Plan my week" (the planner,
 // in a side panel). docs/work-assignment.md, "Tasks".
 
 import { useEffect, useState, Suspense } from "react";
@@ -14,6 +15,8 @@ import { TaskSheet } from "@/components/tasks/task-sheet";
 import { UserPlanner } from "@/components/tasks/user-planner";
 import { KpiProgressCards } from "@/components/tasks/kpi-progress-cards";
 import { MyDayView } from "@/components/tasks/my-day-view";
+import { WaitingForYou } from "@/components/tasks/waiting-for-you";
+import { ListSkeleton } from "@/components/tasks/list-skeleton";
 import { cn } from "@/lib/utils";
 import type { ActionItem } from "@/components/tasks/types";
 
@@ -106,6 +109,8 @@ function MyTasksContent() {
         <KpiProgressCards compact />
       </div>
 
+      <WaitingForYou reloadKey={reload} />
+
       <div className="min-h-0 flex-1 overflow-hidden">
         <MyDayView reloadKey={reload} onOpenTask={openTask} mode={layout} toolbar={toolbar} />
       </div>
@@ -135,7 +140,7 @@ function MyTasksContent() {
 /** Tasks -> "My tasks" (was the My Action Items page). */
 export function MyTasksView() {
   return (
-    <Suspense fallback={<div className="p-6 text-center text-muted-foreground">Loading tasks...</div>}>
+    <Suspense fallback={<ListSkeleton label="Loading your tasks" />}>
       <MyTasksContent />
     </Suspense>
   );

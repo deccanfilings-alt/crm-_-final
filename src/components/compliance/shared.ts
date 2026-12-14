@@ -87,15 +87,15 @@ export function useMembers(): Member[] {
   return members;
 }
 
-/** The filing types, plus whether migration 106 is in. */
-export function useComplianceTypes(reloadKey = 0): { ready: boolean | null; types: ComplianceType[]; reload: () => void } {
-  const [state, setState] = useState<{ ready: boolean | null; types: ComplianceType[] }>({ ready: null, types: [] });
+/** The filing types, plus whether migration 106 is in. failed = couldn't load (show Try again, not "no filings"). */
+export function useComplianceTypes(reloadKey = 0): { ready: boolean | null; types: ComplianceType[]; failed: boolean; reload: () => void } {
+  const [state, setState] = useState<{ ready: boolean | null; types: ComplianceType[]; failed: boolean }>({ ready: null, types: [], failed: false });
   const [n, setN] = useState(0);
   useEffect(() => {
     let live = true;
     api<{ ready: boolean; types: ComplianceType[] }>("/api/compliance/types")
-      .then((d) => live && setState({ ready: d.ready, types: d.types }))
-      .catch(() => live && setState({ ready: true, types: [] }));
+      .then((d) => live && setState({ ready: d.ready, types: d.types, failed: false }))
+      .catch(() => live && setState((s) => ({ ready: s.ready ?? true, types: s.types, failed: true })));
     return () => {
       live = false;
     };

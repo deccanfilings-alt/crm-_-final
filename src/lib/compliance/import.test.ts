@@ -1,0 +1,87 @@
+import { describe, expect, it } from "vitest";
+import { isTick, matchFiling, matchFilings, parseStart, planComplianceImport, type ImportType } from "./import";
+
+const types: ImportType[] = [
+  { id: "g1m", code: "GSTR1_M", name: "GSTR-1 (monthly)", active: true, rule: { kind: "monthly" } },
+  { id: "g1q", code: "GSTR1_Q", name: "GSTR-1 (QRMP, quarterly)", active: true, rule: { kind: "quarterly" } },
+  { id: "g3m", code: "GSTR3B_M", name: "GSTR-3B (monthly)", active: true, rule: { kind: "monthly" } },
+  { id: "tds", code: "TDS_PAY", name: "TDS payment", active: true, rule: { kind: "monthly" } },
+  { id: "old", code: "OLD", name: "Old filing", active: false, rule: { kind: "yearly" } },
+];
+
+describe("matchFiling", () => {
+  it("by code or full name, any case and punctuation", () => {
+    expect(matchFiling("gstr1_q", types).type_id).toBe("g1q");
+    expect(matchFiling("GSTR-1 (QRMP, quarterly)", types).type_id).toBe("g1q");
+    expect(matchFiling("tds payment", types).type_id).toBe("tds");
+  });
+  it("short name: monthly when several fit, marked as a guess", () => {
+    expect(matchFiling("GSTR-1", types)).toMatchObject({ type_id: "g1m", guessed: true });
+    expect(matchFiling("GSTR 3B", types)).toMatchObject({ type_id: "g3m", guessed: false });
+  });
+  it("switched-off and unknown filings don't match", () => {
+    expect(matchFiling("Old filing", types).type_id).toBeNull();
+    expect(matchFiling("Shop licence", types).type_id).toBeNull();
+  });
+});
+
+describe("matchFilings", () => {
+  it("splits on ; | and new lines, keeps commas inside names", () => {
+    expect(matchFilings("GSTR-1 (QRMP, quarterly); TDS payment", types).map((f) => f.type_id)).toEqual(["g1q", "tds"]);
+  });
+  it("falls back to commas", () => {
+    expect(matchFilings("GSTR 3B, TDS payment", types).map((f) => f.type_id)).toEqual(["g3m", "tds"]);
+  });
+});
+
+describe("parseStart / isTick", () => {
+  it("reads dates", () => {
+    expect(parseStart("", "2026-12-14")).toBe("2026-12-14");
+    expect(parseStart("2026-04-01", "x")).toBe("2026-04-01");
+    expect(parseStart("1/4/2026", "x")).toBe("2026-04-01");
+    expect(parseStart("31/02/2026", "x")).toBeNull();
+    expect(parseStart("April", "x")).toBeNull();
+  });
+  it("ticks", () => {
+    expect(["Y", "yes", "1", "✓", "x"].every(isTick)).toBe(true);
+    expect(["", "no", "0", "n"].some(isTick)).toBe(false);
+  });
+});
+
+describe("planComplianceImport", () => {
+  const contacts = [
+    { id: "c1", name: "Ravi Traders", phone: "+91 98480 22338" },
+    { id: "c2", name: "Sita Stores", phone: "9000000001" },
+    { id: "c3", name: "Sita Stores", phone: "9000000002" },
+  ];
+  const members = [{ user_id: "u1", full_name: "Anil Kumar", email: "anil@x.in" }];
+  const row = (x: Partial<Parameters<typeof planComplianceImport>[0][number]>) => ({ line: 2, client: "", phone: "", filings: "", person: "", starts_on: "", ...x });
+  const plan = planComplianceImport(
+    [
+      row({ line: 2, phone: "09848022338", filings: "GSTR 3B; TDS payment", person: "Anil" }),
+      row({ line: 3, client: "Sita Stores", filings: "GSTR 3B" }),
+      row({ line: 4, client: "Sita Stores", phone: "9000000002", filings: "GSTR 3B", starts_on: "01/01/2027" }),
+      row({ line: 5, client: "Nobody Ltd", filings: "GSTR 3B" }),
+      row({ line: 6, client: "Ravi Traders", filings: "Shop licence" }),
+      row({ line: 7, client: "Ravi Traders", filings: "GSTR 3B", person: "Zara" }),
+    ],
+    { types, contacts, members, today: "2026-12-14" },
+  );
+  it("matches by phone (any format) and by name, with the person", () => {
+    expect(plan.rows[0]).toMatchObject({ contact: { id: "c1" }, problem: null, person_id: "u1" });
+    expect(plan.rows[2]).toMatchObject({ contact: { id: "c3" }, problem: null, starts_on: "2027-01-01" });
+  });
+  it("explains each problem", () => {
+    expect(plan.rows[1].problem).toMatch(/Two clients have this name/);
+    expect(plan.rows[3].problem).toMatch(/not found/);
+    expect(plan.rows[4].problem).toMatch(/None of these filings/);
+    expect(plan.rows[5].problem).toMatch(/isn't on the team/);
+  });
+  it("only good rows become links", () => {
+    expect(plan.links).toEqual([
+      { contact_id: "c1", type_id: "g3m", assignee_id: "u1", starts_on: "2026-12-14" },
+      { contact_id: "c1", type_id: "tds", assignee_id: "u1", starts_on: "2026-12-14" },
+      { contact_id: "c3", type_id: "g3m", assignee_id: null, starts_on: "2027-01-01" },
+    ]);
+  });
+});
