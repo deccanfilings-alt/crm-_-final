@@ -42,6 +42,8 @@ import {
 } from "@/components/ui/select";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ListSkeleton } from "@/components/tasks/list-skeleton";
+import { TeamHealthBanner } from "@/components/tasks/team-health-banner";
+import { onTimeFigure } from "@/lib/tasks/team-health";
 import {
   Table,
   TableBody,
@@ -123,7 +125,7 @@ function TeamActionItemsContent() {
   );
 
   // Dashboard range and team filter
-  const [rangePreset, setRangePreset] = useState("this_week");
+  const [rangePreset, setRangePreset] = useState("last_7");
   const [customFrom, setCustomFrom] = useState("");
   const [customTo, setCustomTo] = useState("");
   const [teamFilter, setTeamFilter] = useState("all");
@@ -143,6 +145,10 @@ function TeamActionItemsContent() {
     const today = todayIST();
     const todayDate = new Date(today);
 
+    if (rangePreset === "this_week") {
+      const mon = startOfWeek(todayDate, { weekStartsOn: 1 });
+      return { from: format(mon, "yyyy-MM-dd"), to: today };
+    }
     if (rangePreset === "last_week") {
       const mon = subWeeks(startOfWeek(todayDate, { weekStartsOn: 1 }), 1);
       const sun = addDays(mon, 6);
@@ -157,10 +163,8 @@ function TeamActionItemsContent() {
       return { from: customFrom, to: customTo };
     }
 
-    // Default: this_week (Mon to Sun)
-    const mon = startOfWeek(todayDate, { weekStartsOn: 1 });
-    const sun = addDays(mon, 6);
-    return { from: format(mon, "yyyy-MM-dd"), to: format(sun, "yyyy-MM-dd") };
+    // Default: the last 7 days, today included (so a Monday isn't judged on one morning)
+    return { from: format(addDays(todayDate, -6), "yyyy-MM-dd"), to: today };
   }, [rangePreset, customFrom, customTo]);
 
   // Fetch Dashboard Stats & Overdue Tasks
@@ -178,7 +182,8 @@ function TeamActionItemsContent() {
       }
       if (overdueRes.ok) {
         const overdueData = await overdueRes.json();
-        setTeamOverdueTasks(Array.isArray(overdueData) ? overdueData : []);
+        // Waiting for review isn't the doer's lateness (src/lib/tasks/team-health.ts).
+        setTeamOverdueTasks(Array.isArray(overdueData) ? overdueData.filter((t: ActionItem) => t.status !== "review") : []);
       }
     } catch (err: any) {
       console.error("Failed to load dashboard data:", err);
@@ -193,6 +198,20 @@ function TeamActionItemsContent() {
       fetchDashboardData();
     }
   }, [activeTab, fetchDashboardData]);
+
+  // From the banner: open one task in the panel.
+  const openTaskById = useCallback((id: string) => {
+    fetch(`/api/action-items/${id}`)
+      .then((res) => {
+        if (!res.ok) throw new Error("Couldn't open that task");
+        return res.json();
+      })
+      .then((task) => {
+        setActiveTask(task);
+        setSheetOpen(true);
+      })
+      .catch((err) => toast.error(err.message));
+  }, []);
 
   // Deep-link handling: ?task=<id>
   useEffect(() => {
@@ -251,10 +270,9 @@ function TeamActionItemsContent() {
       totalOnTime += Number(row.completed_on_time || 0);
     }
 
-    const onTimeRate =
-      totalCompleted > 0 ? Math.round((totalOnTime / totalCompleted) * 100) : 100;
+    const onTime = onTimeFigure(totalOnTime, totalCompleted);
 
-    return { totalOpen, totalOverdue, totalCompleted, onTimeRate };
+    return { totalOpen, totalOverdue, totalCompleted, onTime };
   }, [filteredStats]);
 
   // Per-person table sorted by overdue count desc, then on-time %
@@ -304,6 +322,7 @@ function TeamActionItemsContent() {
   return (
     <RequireRole min="admin">
       <div className="flex h-full w-full flex-col space-y-6 overflow-hidden">
+        <TeamHealthBanner reloadKey={auditRefresh + memberRefresh} onOpenTask={openTaskById} />
         {/* Tabs */}
         <div className="-mx-1 flex shrink-0 items-center gap-3 overflow-x-auto px-1 pb-0.5">
           <Tabs value={tab} onValueChange={(v) => setTabs(String(v))}>
@@ -360,13 +379,14 @@ function TeamActionItemsContent() {
                 </span>
                 <Select
                   value={rangePreset}
-                  onValueChange={(val) => setRangePreset(val || "this_week")}
-                  items={{ this_week: "This week", last_week: "Last week", this_month: "This month", custom: "Custom range" }}
+                  onValueChange={(val) => setRangePreset(val || "last_7")}
+                  items={{ last_7: "Last 7 days", this_week: "This week", last_week: "Last week", this_month: "This month", custom: "Custom range" }}
                 >
                   <SelectTrigger className="w-[150px] h-8 text-xs bg-background">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
+                    <SelectItem value="last_7">Last 7 days</SelectItem>
                     <SelectItem value="this_week">This week</SelectItem>
                     <SelectItem value="last_week">Last week</SelectItem>
                     <SelectItem value="this_month">This month</SelectItem>
@@ -442,7 +462,7 @@ function TeamActionItemsContent() {
                   <div className={`text-2xl font-bold ${summaryMetrics.totalOverdue > 0 ? "text-destructive" : ""}`}>
                     {summaryMetrics.totalOverdue}
                   </div>
-                  <p className="text-[11px] text-muted-foreground mt-0.5">Need immediate attention</p>
+                  <p className="text-[11px] text-muted-foreground mt-0.5">Date passed (waiting for review not counted)</p>
                 </CardContent>
               </Card>
 
@@ -465,8 +485,9 @@ function TeamActionItemsContent() {
                   <TrendingUp className="h-4 w-4 text-primary" />
                 </CardHeader>
                 <CardContent className="p-4 pt-0">
-                  <div className="text-2xl font-bold">{summaryMetrics.onTimeRate}%</div>
-                  <p className="text-[11px] text-muted-foreground mt-0.5">Completed on or before deadline</p>
+                  <div className="text-2xl font-bold">{summaryMetrics.onTime.pct === null ? "—" : `${summaryMetrics.onTime.pct}%`}</div>
+                  <p className="text-[11px] text-muted-foreground mt-0.5">{summaryMetrics.onTime.text}</p>
+                  <p className="text-[10px] text-muted-foreground/80 mt-1">Done on or before its date. Tasks created with a date already passed are left out.</p>
                 </CardContent>
               </Card>
             </div>
@@ -511,8 +532,7 @@ function TeamActionItemsContent() {
 
                         const compCount = Number(person.completed_count || 0);
                         const onTimeCount = Number(person.completed_on_time || 0);
-                        const onTimePercent =
-                          compCount > 0 ? Math.round((onTimeCount / compCount) * 100) : null;
+                        const onTimePercent = onTimeFigure(onTimeCount, compCount).pct;
 
                         const overdue = Number(person.overdue_count || 0);
 
@@ -599,6 +619,10 @@ function TeamActionItemsContent() {
                                 >
                                   {onTimePercent}%
                                 </Badge>
+                              ) : compCount > 0 ? (
+                                <span className="text-muted-foreground text-[11px]" title="Under 5 finished: too few to tell">
+                                  {onTimeCount} of {compCount}
+                                </span>
                               ) : (
                                 <span className="text-muted-foreground text-[11px]">—</span>
                               )}

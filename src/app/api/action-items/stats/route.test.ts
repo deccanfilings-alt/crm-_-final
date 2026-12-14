@@ -1,113 +1,81 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { GET } from './route';
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const {
-  mockUser,
-  mockProfile,
-  mockRpc,
-  mockRpcData,
-} = vi.hoisted(() => {
-  const mockRpcData = [
-    {
-      user_id: 'user-ravi',
-      full_name: 'Ravi Staff',
-      team: 'registrations',
-      open_count: 5,
-      overdue_count: 2,
-      due_today_count: 1,
-      completed_count: 8,
-      completed_on_time: 7,
-      avg_days_late: 1.2,
-      oldest_overdue_date: '2026-10-21',
-    },
-    {
-      user_id: 'user-priya',
-      full_name: 'Priya Leader',
-      team: 'accounting',
-      open_count: 2,
-      overdue_count: 0,
-      due_today_count: 2,
-      completed_count: 10,
-      completed_on_time: 10,
-      avg_days_late: 0,
-      oldest_overdue_date: null,
-    },
+const { role, tasks, people, loadTeamTasks } = vi.hoisted(() => {
+  const tasks = [
+    // Ravi: one overdue, one waiting for review, one on time, one born late
+    { id: "1", assignee_id: "ravi", status: "pending", target_date: "2026-12-01", created_at: "2026-11-25T05:00:00Z", completed_at: null },
+    { id: "2", assignee_id: "ravi", status: "review", target_date: "2026-12-01", created_at: "2026-11-25T05:00:00Z", completed_at: null },
+    { id: "3", assignee_id: "ravi", status: "completed", target_date: "2026-12-13", created_at: "2026-12-10T05:00:00Z", completed_at: "2026-12-12T06:00:00Z" },
+    { id: "4", assignee_id: "ravi", status: "completed", target_date: "2026-12-01", created_at: "2026-12-11T05:00:00Z", completed_at: "2026-12-12T06:00:00Z" },
   ];
-
-  const mockRpc = vi.fn().mockResolvedValue({ data: mockRpcData, error: null });
-
   return {
-    mockUser: { id: 'admin-1' },
-    mockProfile: { account_id: 'acc-1', account_role: 'admin' },
-    mockRpc,
-    mockRpcData,
+    role: { value: "admin" },
+    tasks,
+    people: [
+      { user_id: "ravi", full_name: "Ravi Staff", team: "gst", account_role: "agent" },
+      { user_id: "priya", full_name: "Priya Lead", team: "it", account_role: "admin" },
+    ],
+    loadTeamTasks: vi.fn(),
   };
 });
 
-vi.mock('@/lib/supabase/server', () => ({
-  createClient: vi.fn().mockResolvedValue({
-    auth: {
-      getUser: vi.fn().mockResolvedValue({ data: { user: mockUser }, error: null }),
-    },
-    from: vi.fn((table: string) => {
-      if (table === 'profiles') {
-        return {
-          select: vi.fn(() => ({
-            eq: vi.fn(() => ({
-              maybeSingle: vi.fn().mockResolvedValue({ data: mockProfile, error: null }),
-            })),
-          })),
-        };
-      }
-      return {};
+vi.mock("@/lib/auth/account", async () => {
+  const actual = await vi.importActual<typeof import("@/lib/auth/account")>("@/lib/auth/account");
+  return {
+    ...actual,
+    requireRole: vi.fn(async () => {
+      if (role.value !== "admin") throw new actual.ForbiddenError("This action requires the 'admin' role or higher");
+      return { supabase: {}, accountId: "acc-1", role: role.value };
     }),
-    rpc: mockRpc,
-  }),
+  };
+});
+vi.mock("@/lib/dates", async () => {
+  const actual = await vi.importActual<typeof import("@/lib/dates")>("@/lib/dates");
+  return { ...actual, todayIST: () => "2026-12-14" };
+});
+vi.mock("@/lib/tasks/team-health-server", () => ({
+  loadTeamTasks: (...a: unknown[]) => {
+    loadTeamTasks(...a);
+    return Promise.resolve(tasks);
+  },
+  loadTeamPeople: () => Promise.resolve(people),
 }));
 
-describe('GET /api/action-items/stats - Task 5', () => {
+import { GET } from "./route";
+
+describe("GET /api/action-items/stats", () => {
   beforeEach(() => {
-    vi.clearAllMocks();
-    mockUser.id = 'admin-1';
-    mockProfile.account_role = 'admin';
+    role.value = "admin";
+    loadTeamTasks.mockClear();
   });
 
-  it('returns 403 Forbidden for non-admin agents', async () => {
-    mockProfile.account_role = 'agent';
-
-    const req = new Request('http://localhost/api/action-items/stats');
-    const res = await GET(req);
+  it("refuses people below admin", async () => {
+    role.value = "agent";
+    const res = await GET(new Request("http://localhost/api/action-items/stats"));
     expect(res.status).toBe(403);
-    const json = await res.json();
-    expect(json.error).toBe('Forbidden: Admins only');
   });
 
-  it('calls task_stats RPC with default Mon-Sun range in IST for admins', async () => {
-    const req = new Request('http://localhost/api/action-items/stats');
-    const res = await GET(req);
+  it("defaults to the last 7 days and applies the agreed rules", async () => {
+    const res = await GET(new Request("http://localhost/api/action-items/stats"));
     expect(res.status).toBe(200);
-
-    expect(mockRpc).toHaveBeenCalledWith(
-      'task_stats',
-      expect.objectContaining({
-        p_from: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
-        p_to: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
-      })
-    );
-
-    const json = await res.json();
-    expect(json.length).toBe(2);
-    expect(json[0].user_id).toBe('user-ravi');
-  });
-
-  it('accepts custom from and to date query parameters', async () => {
-    const req = new Request('http://localhost/api/action-items/stats?from=2026-10-01&to=2026-10-15');
-    const res = await GET(req);
-    expect(res.status).toBe(200);
-
-    expect(mockRpc).toHaveBeenCalledWith('task_stats', {
-      p_from: '2026-10-01',
-      p_to: '2026-10-15',
+    expect(loadTeamTasks).toHaveBeenCalledWith({}, "acc-1", "2026-12-08");
+    const rows = await res.json();
+    expect(rows).toHaveLength(2);
+    const ravi = rows[0];
+    expect(ravi).toMatchObject({
+      user_id: "ravi",
+      open_count: 2,
+      overdue_count: 1, // the review one isn't overdue
+      review_count: 1,
+      completed_count: 1, // the born-late one is left out
+      completed_on_time: 1,
+      left_out_count: 1,
     });
+    expect(rows[1]).toMatchObject({ user_id: "priya", open_count: 0, completed_count: 0 });
+  });
+
+  it("takes a custom period", async () => {
+    await GET(new Request("http://localhost/api/action-items/stats?from=2026-10-01&to=2026-10-15"));
+    expect(loadTeamTasks).toHaveBeenCalledWith({}, "acc-1", "2026-10-01");
   });
 });

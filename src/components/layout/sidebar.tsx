@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils";
 import { useAuth } from "@/hooks/use-auth";
 import { useTotalUnread } from "@/hooks/use-total-unread";
 import { useTeamChatUnread } from "@/hooks/use-team-chat-unread";
+import { useMyOverdue } from "@/hooks/use-my-overdue";
 import { useSidebarPreferences } from "@/hooks/use-sidebar-preferences";
 import { toast } from "sonner";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
@@ -148,6 +149,7 @@ export function Sidebar({ open = false, onClose, isCollapsed = false, onToggleCo
   const { user, profile, profileLoading, account, accountRole, signOut } = useAuth();
   const totalUnread = useTotalUnread();
   const teamChatUnread = useTeamChatUnread(user?.id);
+  const myOverdue = useMyOverdue(user?.id);
 
   const {
     order,
@@ -517,7 +519,9 @@ export function Sidebar({ open = false, onClose, isCollapsed = false, onToggleCo
                             isCustomizing={isCustomizing}
                             showUnreadDot={false}
                             totalUnread={totalUnread}
-                            badge={item.href === "/team-chat" ? teamChatUnread : 0}
+                            badge={item.href === "/team-chat" ? teamChatUnread : item.href === "/tasks" ? myOverdue : 0}
+                            badgeTone={item.href === "/tasks" ? "danger" : "primary"}
+                            badgeNoun={item.href === "/tasks" ? "overdue task" : "unread message"}
                             onTogglePin={handleTogglePin}
                           />
                         ))}

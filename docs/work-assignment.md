@@ -444,3 +444,14 @@ After an outside review. Part B (correct on-time numbers, overdue banner) and pa
 - **One number: 40 days.** Upcoming shows the next 40 days (or 90), the same window in which tasks are made.
 - Drop-downs show their label, not the stored value (Team date range showed "this_week"; the task panel's person picker showed an id).
 - Empty screens say what they're for and give one button (Clients: Set up clients; All open: Clear filters; My tasks: how to add a task).
+
+## Correct numbers, part B (14 Dec 2026)
+
+A check on 14 Dec showed "0% on time" meant 0 of 4 tasks (two were over 30 days late: old work being cleared), and "54 overdue" included 5 waiting for review, 6 of people who had left and 32 more than two weeks old. The rules are now (src/lib/tasks/team-health.ts, tested):
+
+- **On time** = done on or before its date, for tasks finished in the period. Tasks **created with a date that had already passed** are left out: they could never be on time.
+- Shown as **"3 of 4 on time"**; under 5 finished there is no percentage ("too few to tell"). Nothing finished shows "—", not 100%.
+- **Overdue** = open, date passed, and **not waiting for review** (the doer has finished; the wait is on the reviewer).
+- Team → Review → Numbers now starts on **Last 7 days** (not "this week", which on a Monday is one morning). The figures are counted in the server code (`/api/action-items/stats`) instead of the `task_stats` database function; no migration.
+- **Banner at the top of Team**: "49 overdue (32 for over 2 weeks) · 5 waiting for review · 6 belong to people who left · N with nobody on them". Each part opens its list (`/api/action-items/team-summary`); a task opens in the panel.
+- **Red count on Tasks** in the menu: your own overdue tasks (same rule).

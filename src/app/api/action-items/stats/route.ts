@@ -1,63 +1,53 @@
-import { createClient } from "@/lib/supabase/server";
+// Team -> Review -> Numbers: per-person figures for a period.
+// Counted in code with the agreed rules (src/lib/tasks/team-health.ts) rather
+// than the task_stats database function: born-late tasks are left out of on
+// time, and tasks waiting for review aren't counted as overdue.
+
 import { NextResponse } from "next/server";
-import { format, startOfWeek, addDays } from "date-fns";
+
+import { requireRole, toErrorResponse } from "@/lib/auth/account";
 import { todayIST } from "@/lib/dates";
+import { daysBefore, personHealth, type HealthTask } from "@/lib/tasks/team-health";
+import { loadTeamPeople, loadTeamTasks } from "@/lib/tasks/team-health-server";
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 export async function GET(req: Request) {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  try {
+    const ctx = await requireRole("admin");
+    const sp = new URL(req.url).searchParams;
+    const today = todayIST();
+    const fromRaw = sp.get("from") ?? "";
+    const toRaw = sp.get("to") ?? "";
+    const from = DAY.test(fromRaw) ? fromRaw : daysBefore(today, 6);
+    const to = DAY.test(toRaw) ? toRaw : today;
 
-  const { data: profile } = await supabase
-    .from('profiles')
-    .select('account_id, account_role')
-    .eq('user_id', user.id)
-    .maybeSingle();
+    const [tasks, people] = await Promise.all([loadTeamTasks(ctx.supabase, ctx.accountId, from), loadTeamPeople(ctx.supabase, ctx.accountId)]);
+    const byPerson = new Map<string, HealthTask[]>();
+    for (const t of tasks) {
+      if (!t.assignee_id) continue;
+      if (!byPerson.has(t.assignee_id)) byPerson.set(t.assignee_id, []);
+      byPerson.get(t.assignee_id)!.push(t);
+    }
 
-  if (!profile?.account_id) {
-    return NextResponse.json({ error: "Account not found" }, { status: 403 });
+    const rows = people.map((p) => {
+      const h = personHealth(byPerson.get(p.user_id) ?? [], today, from, to);
+      return {
+        user_id: p.user_id,
+        full_name: p.full_name,
+        team: p.team,
+        ...h,
+        // Older names some screens still read.
+        open_tasks: h.open_count,
+        overdue_tasks: h.overdue_count,
+        due_today: h.due_today_count,
+        completed_in_period: h.completed_count,
+        oldest_overdue: h.oldest_overdue_date,
+      };
+    });
+    rows.sort((a, b) => b.overdue_count - a.overdue_count || (a.full_name ?? "").localeCompare(b.full_name ?? ""));
+    return NextResponse.json(rows);
+  } catch (err) {
+    return toErrorResponse(err);
   }
-
-  const isAdmin = profile.account_role === 'owner' || profile.account_role === 'admin';
-  if (!isAdmin) {
-    return NextResponse.json({ error: "Forbidden: Admins only" }, { status: 403 });
-  }
-
-  const { searchParams } = new URL(req.url);
-  const today = todayIST();
-  const monDate = startOfWeek(new Date(today), { weekStartsOn: 1 });
-  const sunDate = addDays(monDate, 6);
-
-  const p_from = searchParams.get('from') || format(monDate, 'yyyy-MM-dd');
-  const p_to = searchParams.get('to') || format(sunDate, 'yyyy-MM-dd');
-
-  const { data, error } = await supabase.rpc('task_stats', {
-    p_from,
-    p_to,
-  });
-
-  if (error) {
-    console.error('[action-items/stats] rpc error:', error);
-    return NextResponse.json({ error: error.message }, { status: 500 });
-  }
-
-  const mapped = (data || []).map((row: any) => ({
-    user_id: row.user_id,
-    full_name: row.full_name,
-    team: row.team,
-    open_tasks: Number(row.open_tasks ?? row.open_count ?? 0),
-    open_count: Number(row.open_tasks ?? row.open_count ?? 0),
-    overdue_tasks: Number(row.overdue_tasks ?? row.overdue_count ?? 0),
-    overdue_count: Number(row.overdue_tasks ?? row.overdue_count ?? 0),
-    due_today: Number(row.due_today ?? row.due_today_count ?? 0),
-    due_today_count: Number(row.due_today ?? row.due_today_count ?? 0),
-    completed_in_period: Number(row.completed_in_period ?? row.completed_count ?? 0),
-    completed_count: Number(row.completed_in_period ?? row.completed_count ?? 0),
-    completed_on_time: Number(row.completed_on_time ?? 0),
-    avg_days_late: row.avg_days_late !== null ? Number(row.avg_days_late) : null,
-    oldest_overdue: row.oldest_overdue || row.oldest_overdue_date || null,
-    oldest_overdue_date: row.oldest_overdue || row.oldest_overdue_date || null,
-  }));
-
-  return NextResponse.json(mapped);
 }

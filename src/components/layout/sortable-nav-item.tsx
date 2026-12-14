@@ -28,6 +28,10 @@ interface SortableNavItemProps {
   totalUnread: number;
   /** Unread count shown on the item (e.g. Team Chat), hidden when 0. */
   badge?: number;
+  /** "danger" draws the count in red (e.g. overdue tasks on Tasks). */
+  badgeTone?: "primary" | "danger";
+  /** What the count means, for screen readers ("unread message" by default). */
+  badgeNoun?: string;
   onTogglePin: (href: string) => void;
 }
 
@@ -40,6 +44,8 @@ export function SortableNavItem({
   showUnreadDot,
   totalUnread,
   badge = 0,
+  badgeTone = "primary",
+  badgeNoun = "unread message",
   onTogglePin,
 }: SortableNavItemProps) {
   const {
@@ -125,7 +131,7 @@ export function SortableNavItem({
             </span>
           )}
           {isCollapsed && badge > 0 && (
-            <span aria-hidden className="absolute -right-1.5 -top-1.5 h-2 w-2 rounded-full bg-primary" />
+            <span aria-hidden className={cn("absolute -right-1.5 -top-1.5 h-2 w-2 rounded-full", badgeTone === "danger" ? "bg-destructive" : "bg-primary")} />
           )}
         </div>
 
@@ -135,8 +141,11 @@ export function SortableNavItem({
 
         {badge > 0 && !isCollapsed && (
           <span
-            aria-label={`${badge} unread message${badge === 1 ? "" : "s"}`}
-            className="shrink-0 rounded-full bg-primary px-1.5 py-0.5 text-[10px] font-semibold leading-none text-primary-foreground"
+            aria-label={`${badge} ${badgeNoun}${badge === 1 ? "" : "s"}`}
+            className={cn(
+              "shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-semibold leading-none",
+              badgeTone === "danger" ? "bg-destructive text-white" : "bg-primary text-primary-foreground",
+            )}
           >
             {badge > 99 ? "99+" : badge}
           </span>
