@@ -240,6 +240,27 @@ describe('PATCH & DELETE /api/action-items/[id] - Task 2 Permissions', () => {
     expect(json.error).toBe('Ask the person who created this task, or an admin.');
   });
 
+  it('deleting a compliance task cancels it instead, so the nightly run does not make it again', async () => {
+    mockUser.id = 'user-creator-9';
+    (mockExistingTask as Record<string, unknown>).compliance_type_id = 'type-gstr1';
+    try {
+      const res = await DELETE(new Request('http://localhost/api/action-items/task-123', { method: 'DELETE' }), { params: Promise.resolve({ id: 'task-123' }) });
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ success: true, cancelled: true });
+      expect(mockUpdate).toHaveBeenCalledWith(expect.objectContaining({ status: 'cancelled', cancel_reason: expect.stringContaining('Deleted') }));
+    } finally {
+      delete (mockExistingTask as Record<string, unknown>).compliance_type_id;
+    }
+  });
+
+  it('deleting an ordinary task still deletes it', async () => {
+    mockUser.id = 'user-creator-9';
+    const res = await DELETE(new Request('http://localhost/api/action-items/task-123', { method: 'DELETE' }), { params: Promise.resolve({ id: 'task-123' }) });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ success: true });
+    expect(mockUpdate).not.toHaveBeenCalled();
+  });
+
   it('cancelling without a reason returns 400', async () => {
     mockUser.id = 'user-creator-9'; // creator
 

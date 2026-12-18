@@ -299,15 +299,22 @@ export function TaskSheet({ task, open, onOpenChange, onUpdate, onDelete }: Task
   };
 
   const deleteTask = async () => {
-    if (!confirm("Delete this task for good? Cancelling keeps a record; deleting doesn't.")) return;
+    // A compliance task is cancelled instead (the server keeps it so the
+    // nightly run doesn't make it again).
+    const compliance = Boolean((task as { compliance_type_id?: string | null }).compliance_type_id);
+    const question = compliance
+      ? "Remove this compliance task? It's kept as cancelled, so the calendar doesn't make it again."
+      : "Delete this task for good? Cancelling keeps a record; deleting doesn't.";
+    if (!confirm(question)) return;
     try {
       const res = await fetch(`/api/action-items/${task.id}`, { method: "DELETE" });
       if (!res.ok) {
         const err = await res.json().catch(() => null);
         throw new Error(err?.error || "Couldn't delete the task");
       }
+      const done = (await res.json().catch(() => ({}))) as { cancelled?: boolean };
       onDelete(task.id);
-      toast.success("Task deleted");
+      toast.success(done.cancelled ? "Task cancelled (compliance tasks are kept)" : "Task deleted");
       onOpenChange(false);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Couldn't delete the task");
