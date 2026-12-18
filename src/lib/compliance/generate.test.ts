@@ -55,8 +55,8 @@ describe("planComplianceTasks", () => {
     const p = planComplianceTasks(base({ links: [link({ created_by: null })], handledBy: new Map() }));
     expect(p.rows).toEqual([]);
     expect(p.unassigned).toEqual([
-      { contact_id: "ravi", compliance_type_id: "t3b", period: "Nov 2026" },
-      { contact_id: "ravi", compliance_type_id: "t3b", period: "Dec 2026" },
+      { account_id: "acc", contact_id: "ravi", compliance_type_id: "t3b", period: "Nov 2026" },
+      { account_id: "acc", contact_id: "ravi", compliance_type_id: "t3b", period: "Dec 2026" },
     ]);
   });
 
@@ -80,6 +80,24 @@ describe("planComplianceTasks", () => {
     const p = planComplianceTasks(base({ links, today: "2026-06-25" }));
     expect(p.rows.map((r) => [r.title, r.legal_due_date, r.target_date, r.priority])).toEqual([["ITR – individual / salaried · FY 25-26", "2026-07-31", "2026-07-21", "high"]]);
     expect(p.rows[0].description).toBe("Legal due date: 31 Jul 2026. Period: FY 25-26. Ask for Form 16.");
+  });
+
+  it("catch-up: a start date in the past makes tasks for periods already due (overdue at once)", () => {
+    const p = planComplianceTasks(base({ links: [link({ starts_on: "2026-10-01" })] }));
+    expect(p.rows.map((r) => [r.compliance_period, r.legal_due_date, r.target_date])).toEqual([
+      ["2026-09", "2026-10-20", "2026-10-20"],
+      ["2026-10", "2026-11-20", "2026-11-20"],
+      ["2026-11", "2026-12-20", "2026-12-17"],
+      ["2026-12", "2027-01-20", "2027-01-16"],
+    ]);
+    expect(p.rows[0].description).toBe("Legal due date: 20 Oct 2026. Catch-up: the legal date had already passed when this task was made. Period: Sep 2026.");
+    expect(p.rows[2].description).not.toContain("Catch-up");
+  });
+
+  it("catch-up goes back at most a year", () => {
+    const p = planComplianceTasks(base({ links: [link({ starts_on: "2024-01-01" })] }));
+    expect(p.rows[0].legal_due_date >= "2025-12-12").toBe(true);
+    expect(p.rows[0].compliance_period).toBe("2025-11");
   });
 
   it("ignores a filing from another account", () => {

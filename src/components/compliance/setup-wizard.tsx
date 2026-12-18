@@ -20,6 +20,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 import { todayIST } from "@/lib/dates";
+import { earliestStart } from "@/lib/compliance/conflicts";
 import { describeRule } from "@/lib/compliance/schedule";
 import { OTHER_TEAM, SELECT_CLASS, api, teamOrder, type ComplianceType, type Member } from "./shared";
 
@@ -287,8 +288,8 @@ export function SetupWizard({
               </div>
               <div className="space-y-1.5">
                 <Label className="text-xs">Starting from</Label>
-                <Input type="date" value={startsOn} onChange={(e) => setStartsOn(e.target.value)} className="h-9 w-44" />
-                <p className="text-[11px] text-muted-foreground">Periods due before this date are skipped.</p>
+                <Input type="date" value={startsOn} min={earliestStart(todayIST())} max="9999-12-31" onChange={(e) => setStartsOn(e.target.value)} className="h-9 w-44" />
+                <p className="text-[11px] text-muted-foreground">Periods due before this date are skipped. An earlier date makes catch-up tasks for periods already due (up to a year back).</p>
               </div>
               <div className="rounded-md bg-muted/60 p-3 text-sm">
                 <strong>{picked.length}</strong> client{picked.length === 1 ? "" : "s"} × <strong>{filings.size}</strong> filing{filings.size === 1 ? "" : "s"} ={" "}

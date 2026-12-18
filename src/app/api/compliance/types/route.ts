@@ -1,7 +1,8 @@
 // Compliance calendar: the filing types (docs/work-assignment.md, "Compliance calendar").
 //   GET   everyone in the account: { ready, types: [...with clients, overrides] }
 //   POST  Team Leaders and owners:
-//           { seed: true }  load the standard Indian filings (skips ones already there)
+//           { seed: true, codes? }  load the standard Indian filings (skips ones already
+//                   there); codes: only those (e.g. PMT06, added later)
 //           { name, team, rule, target_days_before, priority, notes }  add one
 // Before migration 106 is applied: { ready: false, types: [] }.
 import { NextResponse } from "next/server";
@@ -51,6 +52,9 @@ export async function POST(req: Request) {
     if (!body) return NextResponse.json({ error: "Bad request" }, { status: 400 });
 
     if (body.seed === true) {
+      // `codes` (optional): only these standard filings, e.g. the ones added
+      // after an account first loaded the standard set (LATER_DEFAULT_CODES).
+      const only = Array.isArray(body.codes) ? new Set(body.codes.filter((c): c is string => typeof c === "string")) : null;
       const rows = DEFAULT_COMPLIANCE_TYPES.map((t, i) => ({
         account_id: ctx.accountId,
         code: t.code,
@@ -60,7 +64,8 @@ export async function POST(req: Request) {
         target_days_before: t.target_days_before,
         notes: t.notes ?? null,
         sort_order: (i + 1) * 10,
-      }));
+      })).filter((r) => !only || only.has(r.code));
+      if (!rows.length) return NextResponse.json({ added: 0 });
       const { data, error } = await ctx.supabase.from("compliance_types").upsert(rows, { onConflict: "account_id,code", ignoreDuplicates: true }).select("id");
       if (error) {
         if (isMissingSchema(error)) return NextResponse.json({ error: "Run migration 106 first" }, { status: 409 });

@@ -6,6 +6,7 @@
 // clients, filings and team and calls planComplianceImport.
 
 import { matchStaff, phoneKey, type Member } from "@/lib/contacts/handler-import";
+import { describeConflict, earliestStart, findConflict } from "./conflicts";
 
 export const MAX_COMPLIANCE_IMPORT_ROWS = 5000;
 
@@ -115,8 +116,20 @@ export function isTick(v: string): boolean {
 
 export function planComplianceImport(
   rows: readonly ImportInput[],
-  ctx: { types: readonly ImportType[]; contacts: readonly ImportContact[]; members: readonly Member[]; today: string },
+  ctx: {
+    types: readonly ImportType[];
+    contacts: readonly ImportContact[];
+    members: readonly Member[];
+    today: string;
+    /** contact id -> codes of the filings the client already has on (for the monthly/QRMP check). */
+    existing?: ReadonlyMap<string, readonly string[]>;
+  },
 ): { rows: PlannedRow[]; links: PlannedLink[] } {
+  const codeOf = new Map(ctx.types.map((t) => [t.id, t.code]));
+  const nameOf = new Map(ctx.types.map((t) => [t.code, t.name]));
+  // Codes each client will have: already on, plus rows accepted above.
+  const willHave = new Map<string, Set<string>>();
+  const floor = earliestStart(ctx.today);
   const byPhone = new Map<string, ImportContact[]>();
   const byName = new Map<string, ImportContact[]>();
   for (const c of ctx.contacts) {
@@ -156,6 +169,15 @@ export function planComplianceImport(
 
     const start = parseStart(r.starts_on, ctx.today);
     if (!start && !problem) problem = `Start date "${r.starts_on.trim()}" isn't a date`;
+    else if (start && start < floor && !problem) problem = "Start date can be at most a year back";
+
+    // Monthly and quarterly (QRMP) versions of one return can't go together.
+    if (!problem && contact) {
+      const set = new Set([...(willHave.get(contact.id) ?? ctx.existing?.get(contact.id) ?? []), ...known.map((f) => codeOf.get(f.type_id!) ?? "")]);
+      const pair = findConflict(set);
+      if (pair) problem = `Would have both ${describeConflict(pair, nameOf)}: pick one`;
+      else willHave.set(contact.id, set);
+    }
 
     planned.push({
       line: r.line,
