@@ -50,6 +50,7 @@ import { Label } from "@/components/ui/label";
 import { format } from "date-fns";
 import { toast } from "sonner";
 import { DEFAULT_CURRENCY } from "@/lib/currency";
+import { assignChat } from "@/lib/inbox/assign-client";
 
 interface ContactSidebarProps {
   contact: Contact | null;
@@ -323,14 +324,10 @@ export function ContactSidebar({ contact, conversation, onContactUpdate, onAssig
 
   const handleAssign = useCallback(async (userId: string | null) => {
     if (!conversation) return;
-    const supabase = createClient();
-    const { error } = await supabase
-      .from("conversations")
-      .update({ assigned_agent_id: userId })
-      .eq("id", conversation.id);
-      
+    // The server saves it and alerts the new person (bell + push).
+    const error = await assignChat(conversation.id, userId);
     if (error) {
-      toast.error("Failed to update assignment");
+      toast.error(error);
     } else {
       onAssignChange?.(conversation.id, userId);
       toast.success(userId ? "Conversation assigned" : "Conversation unassigned");

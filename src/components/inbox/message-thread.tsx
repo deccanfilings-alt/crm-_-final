@@ -61,6 +61,7 @@ import {
 import { deleteAccountMedia } from "@/lib/storage/upload-media";
 import { TemplatePicker } from "./template-picker";
 import { buildReplyPreview } from "./reply-quote";
+import { assignChat } from "@/lib/inbox/assign-client";
 import { toast } from "sonner";
 
 interface ReplyDraft {
@@ -889,15 +890,10 @@ export function MessageThread({
     async (agentId: string | null) => {
       if (!conversation) return;
 
-      const supabase = createClient();
-      const { error } = await supabase
-        .from("conversations")
-        .update({ assigned_agent_id: agentId })
-        .eq("id", conversation.id);
-
+      // The server saves it and alerts the new person (bell + push).
+      const error = await assignChat(conversation.id, agentId);
       if (error) {
-        console.error("Failed to update assignment:", error);
-        toast.error("Failed to update assignment");
+        toast.error(error);
         return;
       }
 

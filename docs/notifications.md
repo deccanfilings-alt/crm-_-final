@@ -85,6 +85,17 @@ Sound, Quiet hours (India time) and desktop pop-ups.
   the environment (see `.env.local.example`). Without them, or before migration 104, nothing is
   pushed and everything else works as before.
 
+## Chat assigned to you
+
+Assigning a chat in the Inbox (chat header **Assign**, or the contact panel) goes through
+`POST /api/conversations/:id/assign` (`src/lib/inbox/assign.ts`). It saves the change with the
+person's own permissions (RLS, Agent and up), then, if the chat went to someone else, saves a
+`conversation_assigned` alert for them: **"Chat assigned to you: <client>"**, "<name> assigned this
+chat to you". So it shows in their bell, pops up in an open CRM tab, and is pushed to their browsers
+and phone (following their alert settings and quiet hours). No alert when you assign a chat to
+yourself, unassign it, or pick the person it already has. Chats assigned some other way (an
+automation, a handoff) still get the quick in-tab pop-up; handoffs also save their own alert.
+
 ## Other alert types
 
 task_assigned, task_comment, task_review_needed, task_review_rejected, job_assigned, team_message,
