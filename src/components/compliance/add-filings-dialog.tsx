@@ -12,6 +12,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { todayIST } from "@/lib/dates";
+import { earliestStart } from "@/lib/compliance/conflicts";
 import { describeRule } from "@/lib/compliance/schedule";
 import { OTHER_TEAM, SELECT_CLASS, api, teamOrder, type ComplianceType, type Member } from "./shared";
 
@@ -195,7 +196,8 @@ export function AddFilingsDialog({
             </div>
             <div className="space-y-1.5">
               <Label className="text-xs">Make tasks for due dates from</Label>
-              <Input type="date" value={startsOn} onChange={(e) => setStartsOn(e.target.value)} className="h-9" />
+              <Input type="date" value={startsOn} min={earliestStart(todayIST())} max="9999-12-31" onChange={(e) => setStartsOn(e.target.value)} className="h-9" />
+              <p className="text-[11px] text-muted-foreground">An earlier date also makes tasks for periods already due (catch-up, up to a year back).</p>
             </div>
           </div>
           <p className="text-[11px] text-muted-foreground">

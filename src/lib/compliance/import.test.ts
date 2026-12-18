@@ -85,3 +85,33 @@ describe("planComplianceImport", () => {
     ]);
   });
 });
+
+describe("planComplianceImport: monthly vs QRMP and old start dates", () => {
+  const contacts = [
+    { id: "c1", name: "Ravi Traders", phone: "9848022338" },
+    { id: "c2", name: "Asha Foods", phone: "9000000003" },
+  ];
+  const row = (x: Partial<Parameters<typeof planComplianceImport>[0][number]>) => ({ line: 2, client: "", phone: "", filings: "", person: "", starts_on: "", ...x });
+  const plan = planComplianceImport(
+    [
+      row({ line: 2, client: "Ravi Traders", filings: "GSTR1_M; GSTR1_Q" }),
+      row({ line: 3, client: "Asha Foods", filings: "GSTR1_Q" }),
+      row({ line: 4, client: "Asha Foods", filings: "GSTR 3B" }),
+      row({ line: 5, client: "Asha Foods", filings: "TDS payment", starts_on: "01/04/2025" }),
+    ],
+    { types, contacts, members: [], today: "2026-12-18", existing: new Map([["c2", ["GSTR1_M"]]]) },
+  );
+  it("a row asking for both versions of a return is a problem", () => {
+    expect(plan.rows[0].problem).toBe("Would have both GSTR-1 (monthly) and GSTR-1 (QRMP, quarterly): pick one");
+  });
+  it("counts the filings the client already has", () => {
+    expect(plan.rows[1].problem).toMatch(/Would have both GSTR-1 \(monthly\) and GSTR-1 \(QRMP/);
+    expect(plan.rows[2].problem).toBeNull();
+  });
+  it("a start date over a year back is a problem", () => {
+    expect(plan.rows[3].problem).toBe("Start date can be at most a year back");
+  });
+  it("only the good row becomes a link", () => {
+    expect(plan.links).toEqual([{ contact_id: "c2", type_id: "g3m", assignee_id: null, starts_on: "2026-12-18" }]);
+  });
+});

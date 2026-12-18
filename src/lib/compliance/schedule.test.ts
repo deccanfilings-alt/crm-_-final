@@ -61,6 +61,20 @@ describe("the office DUE DATES sheet", () => {
     expect(["Q1", "Q2", "Q3", "Q4"].map((q) => dueFor("FORM16A", `FY2026-27-${q}`))).toEqual(["2026-08-15", "2026-11-15", "2027-02-15", "2027-06-15"]);
   });
 
+  it("PMT-06: 25th after months 1 and 2 of each quarter", () => {
+    const pmt = DEFAULT_COMPLIANCE_TYPES.find((t) => t.code === "PMT06")!.rule;
+    expect(occurrencesBetween(pmt, "2026-04-01", "2027-03-31").map((o) => [o.key, o.label, o.due])).toEqual([
+      ["FY2026-27-1", "FY 26-27 · Apr", "2026-05-25"],
+      ["FY2026-27-2", "FY 26-27 · May", "2026-06-25"],
+      ["FY2026-27-3", "FY 26-27 · Jul", "2026-08-25"],
+      ["FY2026-27-4", "FY 26-27 · Aug", "2026-09-25"],
+      ["FY2026-27-5", "FY 26-27 · Oct", "2026-11-25"],
+      ["FY2026-27-6", "FY 26-27 · Nov", "2026-12-25"],
+      ["FY2026-27-7", "FY 26-27 · Jan", "2027-02-25"],
+      ["FY2026-27-8", "FY 26-27 · Feb", "2027-03-25"],
+    ]);
+  });
+
   it("PT (Telangana) and PF", () => {
     expect(dueFor("PT_M", "2026-11")).toBe("2026-12-10");
     expect(dueFor("PT_M", "2026-12")).toBe("2027-01-10");

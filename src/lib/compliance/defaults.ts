@@ -29,6 +29,14 @@ const yearly = (day: number, month: number, y: number): ComplianceRule => ({ kin
 const MONTHLY_TARGET = 3;
 const YEARLY_TARGET = 10;
 
+/**
+ * Standard filings added after the first set (18 Dec 2026 onwards). Accounts
+ * that loaded the standard dates earlier are offered the ones they don't
+ * have on the Filings screen (only these: other standard filings someone
+ * deleted on purpose are not offered again).
+ */
+export const LATER_DEFAULT_CODES: readonly string[] = ["PMT06"];
+
 export const DEFAULT_COMPLIANCE_TYPES: DefaultComplianceType[] = [
   // GST
   { code: "GSTR1_M", name: "GSTR-1 (monthly)", team: "GST", rule: monthly(11), target_days_before: MONTHLY_TARGET },
@@ -43,6 +51,28 @@ export const DEFAULT_COMPLIANCE_TYPES: DefaultComplianceType[] = [
     notes: "States in the 22nd group, including Telangana and Andhra Pradesh.",
   },
   { code: "GSTR3B_Q24", name: "GSTR-3B (QRMP, 24th states)", team: "GST", rule: quarterly(24), target_days_before: MONTHLY_TARGET },
+  {
+    // Added 18 Dec 2026 (existing accounts get it from "Add new standard filings").
+    code: "PMT06",
+    name: "PMT-06 (QRMP monthly tax payment)",
+    team: "GST",
+    rule: {
+      kind: "yearly",
+      // The first two months of each quarter, paid by the 25th of the next month.
+      dates: [
+        { label: "Apr", month: 5, day: 25, years_after_fy_start: 0 },
+        { label: "May", month: 6, day: 25, years_after_fy_start: 0 },
+        { label: "Jul", month: 8, day: 25, years_after_fy_start: 0 },
+        { label: "Aug", month: 9, day: 25, years_after_fy_start: 0 },
+        { label: "Oct", month: 11, day: 25, years_after_fy_start: 0 },
+        { label: "Nov", month: 12, day: 25, years_after_fy_start: 0 },
+        { label: "Jan", month: 2, day: 25, years_after_fy_start: 1 },
+        { label: "Feb", month: 3, day: 25, years_after_fy_start: 1 },
+      ],
+    },
+    target_days_before: MONTHLY_TARGET,
+    notes: "QRMP clients only. Tax for months 1 and 2 of the quarter (fixed sum or self-assessment); the 3rd month is paid with GSTR-3B.",
+  },
   { code: "GSTR7", name: "GSTR-7 (TDS under GST)", team: "GST", rule: monthly(10), target_days_before: MONTHLY_TARGET },
   { code: "GSTR8", name: "GSTR-8 (TCS under GST)", team: "GST", rule: monthly(10), target_days_before: MONTHLY_TARGET },
   { code: "CMP08", name: "CMP-08 (composition payment)", team: "GST", rule: quarterly(18), target_days_before: MONTHLY_TARGET },

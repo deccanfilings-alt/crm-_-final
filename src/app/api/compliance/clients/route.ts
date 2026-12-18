@@ -11,6 +11,8 @@ import { requireRole, toErrorResponse } from "@/lib/auth/account";
 import { todayIST } from "@/lib/dates";
 import { supabaseAdmin } from "@/lib/flows/admin-client";
 import { isMissingSchema, runComplianceTasks } from "@/lib/compliance/generate";
+import { findClientConflicts, type TypeCode } from "@/lib/compliance/conflict-check";
+import { earliestStart } from "@/lib/compliance/conflicts";
 import { isDate } from "@/lib/compliance/input";
 
 const UUID = /^[0-9a-f-]{36}$/i;
@@ -74,6 +76,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Bad person" }, { status: 400 });
     }
     if (!isDate(startsOn)) return NextResponse.json({ error: "Bad start date" }, { status: 400 });
+    if (startsOn < earliestStart(todayIST())) return NextResponse.json({ error: "The start date can be at most a year back" }, { status: 400 });
 
     // The clients, filings and the person must be in this account.
     const found = new Set<string>();
@@ -82,12 +85,16 @@ export async function POST(req: Request) {
       for (const c of data ?? []) found.add(c.id as string);
     }
     if (found.size !== contactIds.length) return NextResponse.json({ error: contactIds.length === 1 ? "Client not found" : "Some clients weren't found" }, { status: 404 });
-    const { data: ownTypes, error: typeErr } = await db.from("compliance_types").select("id").eq("account_id", ctx.accountId).in("id", typeIds);
+    const { data: ownTypes, error: typeErr } = await db.from("compliance_types").select("id, code, name").eq("account_id", ctx.accountId).in("id", typeIds);
     if (typeErr) {
       if (isMissingSchema(typeErr)) return NextResponse.json({ error: "Run migration 106 first" }, { status: 409 });
       throw typeErr;
     }
     if ((ownTypes ?? []).length !== typeIds.length) return NextResponse.json({ error: "Unknown filing" }, { status: 400 });
+
+    // Monthly and quarterly (QRMP) versions of the same return can't both be on.
+    const clash = await findClientConflicts(db, ctx.accountId, contactIds, (ownTypes ?? []) as TypeCode[]);
+    if (clash) return NextResponse.json({ error: clash }, { status: 409 });
     if (assignee) {
       const { data: member } = await db.from("profiles").select("user_id").eq("user_id", assignee).eq("account_id", ctx.accountId).maybeSingle();
       if (!member) return NextResponse.json({ error: "That person isn't in your team" }, { status: 400 });

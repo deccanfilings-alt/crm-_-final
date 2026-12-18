@@ -67,7 +67,17 @@ export async function POST(req: Request) {
       if ((data ?? []).length < PAGE) break;
     }
 
-    const plan = planComplianceImport(rows, { types: (typeRows ?? []) as ImportType[], contacts, members, today });
+    // Filings clients already have on, for the monthly / QRMP check.
+    const codeById = new Map(((typeRows ?? []) as ImportType[]).map((t) => [t.id, t.code]));
+    const existing = new Map<string, string[]>();
+    for (let from = 0; from < 200_000; from += PAGE) {
+      const { data, error } = await db.from("client_compliances").select("contact_id, compliance_type_id").eq("account_id", ctx.accountId).eq("active", true).order("id").range(from, from + PAGE - 1);
+      if (error) throw error;
+      for (const l of data ?? []) existing.set(l.contact_id, [...(existing.get(l.contact_id) ?? []), codeById.get(l.compliance_type_id) ?? ""]);
+      if ((data ?? []).length < PAGE) break;
+    }
+
+    const plan = planComplianceImport(rows, { types: (typeRows ?? []) as ImportType[], contacts, members, today, existing });
     const names = new Map(members.map((m) => [m.user_id, m.full_name || m.email || "Unnamed"]));
     const preview = plan.rows.map((r) => ({ ...r, person_name: r.person_id ? names.get(r.person_id) ?? null : null }));
 

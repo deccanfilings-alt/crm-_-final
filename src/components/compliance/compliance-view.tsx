@@ -55,6 +55,7 @@ import {
 import { cn } from "@/lib/utils";
 import { todayIST } from "@/lib/dates";
 import { addDays, describeRule, formatDue, frequencyLabel, nextOccurrences, occurrencesBetween, targetDate } from "@/lib/compliance/schedule";
+import { DEFAULT_COMPLIANCE_TYPES, LATER_DEFAULT_CODES } from "@/lib/compliance/defaults";
 import { AddClientsDialog } from "./add-clients-dialog";
 import { AddFilingsDialog } from "./add-filings-dialog";
 import { PeriodBoard } from "./period-board";
@@ -536,10 +537,16 @@ function FilingsSection({
   }, [types, query]);
   const teams = useMemo(() => teamOrder(shown.map((t) => t.team)), [shown]);
 
-  const seed = async () => {
+  // Standard filings added after this account loaded the standard set (e.g. PMT-06).
+  const newDefaults = useMemo(() => {
+    const have = new Set(types.map((t) => t.code));
+    return DEFAULT_COMPLIANCE_TYPES.filter((d) => LATER_DEFAULT_CODES.includes(d.code) && !have.has(d.code));
+  }, [types]);
+
+  const seed = async (codes?: string[]) => {
     setSeeding(true);
     try {
-      const r = await api<{ added: number }>("/api/compliance/types", { method: "POST", body: JSON.stringify({ seed: true }) });
+      const r = await api<{ added: number }>("/api/compliance/types", { method: "POST", body: JSON.stringify({ seed: true, ...(codes ? { codes } : {}) }) });
       toast.success(`${r.added} filings added to the calendar`);
       reload();
     } catch (e) {
@@ -600,8 +607,21 @@ function FilingsSection({
           <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Find a filing…" className="h-9 pl-8" />
         </div>
         <span className="hidden text-xs text-muted-foreground md:inline">One task per client and period, about 40 days ahead, due a few days before the legal date.</span>
+        {canManage && newDefaults.length > 0 && (
+          <Button
+            variant="outline"
+            size="sm"
+            className="ml-auto h-8 gap-1.5 border-emerald-300 text-emerald-700 dark:border-emerald-800 dark:text-emerald-400"
+            disabled={seeding}
+            title={newDefaults.map((d) => d.name).join(", ")}
+            onClick={() => void seed(newDefaults.map((d) => d.code))}
+          >
+            {seeding ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
+            Add new standard filing{newDefaults.length === 1 ? "" : "s"}: {newDefaults.map((d) => d.name.split(" (")[0]).join(", ")}
+          </Button>
+        )}
         {canManage && (
-          <Button variant="outline" size="sm" className="ml-auto h-8 gap-1.5" onClick={() => setEditing("new")}>
+          <Button variant="outline" size="sm" className={cn("h-8 gap-1.5", newDefaults.length === 0 && "ml-auto")} onClick={() => setEditing("new")}>
             <Plus className="h-4 w-4" /> New filing type
           </Button>
         )}

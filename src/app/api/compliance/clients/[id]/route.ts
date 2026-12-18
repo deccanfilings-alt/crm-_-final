@@ -5,7 +5,10 @@ import { NextResponse } from "next/server";
 
 import { requireRole, toErrorResponse } from "@/lib/auth/account";
 import { supabaseAdmin } from "@/lib/flows/admin-client";
+import { findClientConflicts, type TypeCode } from "@/lib/compliance/conflict-check";
+import { earliestStart } from "@/lib/compliance/conflicts";
 import { isDate } from "@/lib/compliance/input";
+import { todayIST } from "@/lib/dates";
 
 const UUID = /^[0-9a-f-]{36}$/i;
 
@@ -34,6 +37,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     }
     if ("starts_on" in b) {
       if (!isDate(b.starts_on)) return NextResponse.json({ error: "Bad start date" }, { status: 400 });
+      if (b.starts_on < earliestStart(todayIST())) return NextResponse.json({ error: "The start date can be at most a year back" }, { status: 400 });
       patch.starts_on = b.starts_on;
     }
     if ("notes" in b) {
@@ -42,6 +46,24 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       patch.notes = notes || null;
     }
     if (!Object.keys(patch).length) return NextResponse.json({ error: "Nothing to change" }, { status: 400 });
+
+    // Switching a filing back on: it mustn't clash with the client's other
+    // active filings (monthly vs quarterly GST, src/lib/compliance/conflicts.ts).
+    if (patch.active === true) {
+      const { data: link, error: linkErr } = await db
+        .from("client_compliances")
+        .select("id, contact_id, type:compliance_types(id, code, name)")
+        .eq("id", id)
+        .eq("account_id", ctx.accountId)
+        .maybeSingle();
+      if (linkErr) throw linkErr;
+      if (!link) return NextResponse.json({ error: "Not found" }, { status: 404 });
+      const type = (link as unknown as { type: TypeCode | null }).type;
+      if (type) {
+        const clash = await findClientConflicts(db, ctx.accountId, [link.contact_id as string], [type], link.id as string);
+        if (clash) return NextResponse.json({ error: clash.replace("Nothing was added.", "It stays paused.") }, { status: 409 });
+      }
+    }
     const { data, error } = await db
       .from("client_compliances")
       .update({ ...patch, updated_at: new Date().toISOString() })

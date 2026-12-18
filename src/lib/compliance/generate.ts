@@ -15,6 +15,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logTaskEvents } from "@/lib/tasks/events";
+import { earliestStart } from "./conflicts";
 import { addDays, formatDue, occurrencesBetween, parseRule, targetDate, taskTitle, type ComplianceRule } from "./schedule";
 
 /** Tasks appear this many days before their legal due date (about a month ahead). */
@@ -73,7 +74,7 @@ export interface PlanInput {
 export interface PlanResult {
   rows: TaskRow[];
   /** Filings with a task due but nobody to give it to. */
-  unassigned: { contact_id: string; compliance_type_id: string; period: string }[];
+  unassigned: { account_id: string; contact_id: string; compliance_type_id: string; period: string }[];
   /** Tasks already there (not made again). */
   already: number;
 }
@@ -87,7 +88,10 @@ export function planComplianceTasks(input: PlanInput): PlanResult {
   for (const link of input.links) {
     const type = types.get(link.compliance_type_id);
     if (!type || type.account_id !== link.account_id) continue;
-    const from = link.starts_on > input.today ? link.starts_on : input.today;
+    // From the filing's start day, so periods already due when it was added
+    // still get a task (catch-up), but never more than a year back.
+    const floor = earliestStart(input.today);
+    const from = link.starts_on < floor ? floor : link.starts_on;
     if (from > to) continue;
     // Look a year further back so an extended period still counts.
     for (const occ of occurrencesBetween(type.rule, addDays(from, -400), to)) {
@@ -102,15 +106,17 @@ export function planComplianceTasks(input: PlanInput): PlanResult {
       const handler = input.handledBy.get(link.contact_id);
       const person = ok(link.assignee_id) ? link.assignee_id : ok(handler) ? handler : ok(link.created_by) ? link.created_by : null;
       if (!person) {
-        out.unassigned.push({ contact_id: link.contact_id, compliance_type_id: type.id, period: occ.label });
+        out.unassigned.push({ account_id: link.account_id, contact_id: link.contact_id, compliance_type_id: type.id, period: occ.label });
         continue;
       }
       const extended = legal !== occ.due;
+      const late = legal < input.today;
       out.rows.push({
         account_id: link.account_id,
         title: taskTitle(type.name, occ),
         description: [
           `Legal due date: ${formatDue(legal)}${extended ? " (extended)" : ""}.`,
+          late ? "Catch-up: the legal date had already passed when this task was made." : "",
           `Period: ${occ.label}.`,
           type.notes?.trim() || "",
         ]
