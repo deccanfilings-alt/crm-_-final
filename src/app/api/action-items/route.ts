@@ -143,9 +143,29 @@ export async function POST(req: Request) {
   }
 
   try {
-    const { title, description, priority, assignee_id, target_date, status, subtasks, contact_id, deal_id, target_id, estimated_hours, requires_review } = await req.json();
+    const body = await req.json();
+    const { title, description, priority, assignee_id, target_date, status, subtasks, deal_id, target_id, estimated_hours, requires_review, job_id } = body;
+    let contact_id: string | null = body.contact_id || null;
     if (!title) {
       return NextResponse.json({ error: "Title is required" }, { status: 400 });
+    }
+
+    // Added from a job's Tasks section: the job must be in this account; the
+    // task takes the job's client unless one was given.
+    let jobId: string | null = null;
+    if (job_id !== undefined && job_id !== null) {
+      if (typeof job_id !== 'string' || !/^[0-9a-f-]{36}$/i.test(job_id)) {
+        return NextResponse.json({ error: "Invalid job" }, { status: 400 });
+      }
+      const { data: job } = await supabase
+        .from('jobs')
+        .select('id, contact_id')
+        .eq('id', job_id)
+        .eq('account_id', profile.account_id)
+        .maybeSingle();
+      if (!job) return NextResponse.json({ error: "Job not found" }, { status: 404 });
+      jobId = job.id;
+      if (!contact_id) contact_id = job.contact_id ?? null;
     }
 
     const tDate = target_date || todayIST();
@@ -169,6 +189,7 @@ export async function POST(req: Request) {
         deal_id: deal_id || null,
         target_id: target_id || null,
         estimated_hours: estimated_hours || null,
+        ...(jobId ? { job_id: jobId } : {}),
         requires_review: requires_review !== undefined
           ? Boolean(requires_review)
           : (['admin', 'owner'].includes(profile.account_role || '') && finalAssigneeId !== user.id)

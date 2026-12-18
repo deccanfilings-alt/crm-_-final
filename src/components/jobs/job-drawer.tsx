@@ -37,6 +37,7 @@ import { describeDueReason, needsDueReason } from "@/lib/due-change";
 import { PaymentBadge, SyncBadge } from "./job-card";
 import { jobPayment } from "@/lib/jobs/payment";
 import { JobDriveButtons } from "@/components/google/job-drive-buttons";
+import { JobTasksPanel } from "./job-tasks-panel";
 
 const SELECT_CLASS =
   "h-9 w-full rounded-lg border border-border bg-muted px-2.5 text-sm text-foreground outline-none focus:border-primary disabled:opacity-60";
@@ -479,6 +480,8 @@ export function JobDrawer({ jobId, open, onOpenChange, members, canEdit, onChang
                 </div>
               ) : null}
             </section>
+
+            <JobTasksPanel jobId={job.id} jobAssigneeId={job.assignee_id} members={members} canEdit={canEdit} />
 
             {/* Notes */}
             <section className="space-y-1.5 px-4">
