@@ -450,7 +450,7 @@ export async function DELETE(
   // Fetch task to verify delete permissions
   const { data: existing, error: fetchErr } = await supabase
     .from('action_items')
-    .select('id, account_id, agent_id, assignee_id')
+    .select('id, account_id, agent_id, assignee_id, compliance_type_id')
     .eq('id', id)
     .maybeSingle();
 
@@ -476,6 +476,20 @@ export async function DELETE(
       { error: "Ask the person who created this task, or an admin." },
       { status: 403 }
     );
+  }
+
+  // A compliance task is cancelled, not deleted: the nightly run makes a task
+  // for every period that has none (catch-up goes a year back), so a deleted
+  // one would come back the next night. Cancelled tasks are never made again.
+  if (existing.compliance_type_id) {
+    const { error: cancelErr } = await supabase
+      .from('action_items')
+      .update({ status: 'cancelled', cancel_reason: 'Deleted (compliance task: kept as cancelled so it is not made again)' })
+      .eq('id', id);
+    if (cancelErr) {
+      return NextResponse.json({ error: cancelErr.message }, { status: 500 });
+    }
+    return NextResponse.json({ success: true, cancelled: true });
   }
 
   const { error } = await supabase

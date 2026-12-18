@@ -15,6 +15,7 @@ export const CONFLICT_GROUPS: readonly (readonly string[])[] = [
   ["GSTR1_M", "GSTR1_Q"],
   ["GSTR3B_M", "GSTR3B_Q22", "GSTR3B_Q24"],
   ["GSTR3B_M", "PMT06"],
+  ["ITC04_H", "ITC04_Y"],
 ];
 
 /** The first pair of codes in `codes` that can't go together, or null. */

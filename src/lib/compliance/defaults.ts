@@ -35,7 +35,7 @@ const YEARLY_TARGET = 10;
  * have on the Filings screen (only these: other standard filings someone
  * deleted on purpose are not offered again).
  */
-export const LATER_DEFAULT_CODES: readonly string[] = ["PMT06"];
+export const LATER_DEFAULT_CODES: readonly string[] = ["PMT06", "TCS_RET", "ITC04_H", "ITC04_Y", "DPT3", "MSME1", "ADT1", "ESI_M"];
 
 export const DEFAULT_COMPLIANCE_TYPES: DefaultComplianceType[] = [
   // GST
@@ -79,10 +79,41 @@ export const DEFAULT_COMPLIANCE_TYPES: DefaultComplianceType[] = [
   { code: "GSTR9", name: "GSTR-9 (annual return)", team: "GST", rule: yearly(31, 12, 1), target_days_before: YEARLY_TARGET },
   { code: "GSTR9C", name: "GSTR-9C (reconciliation, over ₹5 cr)", team: "GST", rule: yearly(31, 12, 1), target_days_before: YEARLY_TARGET },
   { code: "GSTR4", name: "GSTR-4 (composition annual)", team: "GST", rule: yearly(30, 6, 1), target_days_before: YEARLY_TARGET },
+  {
+    // Added 18 Dec 2026. Job work: goods sent to and received from job workers.
+    code: "ITC04_H",
+    name: "ITC-04 (job work, half-yearly, over ₹5 cr)",
+    team: "GST",
+    rule: {
+      kind: "yearly",
+      dates: [
+        { label: "Apr–Sep", month: 10, day: 25, years_after_fy_start: 0 },
+        { label: "Oct–Mar", month: 4, day: 25, years_after_fy_start: 1 },
+      ],
+    },
+    target_days_before: MONTHLY_TARGET,
+    notes: "Principals with turnover over ₹5 crore who send goods to job workers. Up to ₹5 crore: use ITC-04 (yearly).",
+  },
+  {
+    code: "ITC04_Y",
+    name: "ITC-04 (job work, yearly, up to ₹5 cr)",
+    team: "GST",
+    rule: yearly(25, 4, 1),
+    target_days_before: YEARLY_TARGET,
+    notes: "Principals with turnover up to ₹5 crore who send goods to job workers.",
+  },
 
   // Income Tax
   { code: "TDS_PAY", name: "TDS payment", team: "Income Tax", rule: monthly(7, { by_month: { "3": { day: 30, months_after: 1 } } }), target_days_before: MONTHLY_TARGET },
   { code: "TDS_RET", name: "TDS return (24Q / 26Q)", team: "Income Tax", rule: quarterly(31, 1, { Q4: { day: 31, months_after: 2 } }), target_days_before: YEARLY_TARGET },
+  {
+    // Added 18 Dec 2026.
+    code: "TCS_RET",
+    name: "TCS return (27EQ)",
+    team: "Income Tax",
+    rule: quarterly(15, 1, { Q4: { day: 15, months_after: 2 } }),
+    target_days_before: MONTHLY_TARGET,
+  },
   { code: "FORM16A", name: "Form 16A (TDS certificates)", team: "Income Tax", rule: quarterly(15, 2, { Q4: { day: 15, months_after: 3 } }), target_days_before: MONTHLY_TARGET },
   {
     code: "ADV_TAX",
@@ -109,6 +140,37 @@ export const DEFAULT_COMPLIANCE_TYPES: DefaultComplianceType[] = [
   { code: "ROC_AOC4", name: "AOC-4 (financial statements)", team: "ROC", rule: yearly(30, 10, 1), target_days_before: YEARLY_TARGET, notes: "Usually 30 days after the AGM (AGM by 30 Sep)." },
   { code: "ROC_MGT7", name: "MGT-7 / 7A (annual return)", team: "ROC", rule: yearly(29, 11, 1), target_days_before: YEARLY_TARGET, notes: "Usually 60 days after the AGM." },
   { code: "ROC_DIR3KYC", name: "DIR-3 KYC (directors)", team: "ROC", rule: yearly(30, 9, 1), target_days_before: YEARLY_TARGET },
+  {
+    // Added 18 Dec 2026.
+    code: "DPT3",
+    name: "DPT-3 (return of deposits)",
+    team: "ROC",
+    rule: yearly(30, 6, 1),
+    target_days_before: YEARLY_TARGET,
+    notes: "Companies (not LLPs): deposits and outstanding loans as on 31 March.",
+  },
+  {
+    code: "MSME1",
+    name: "MSME-1 (dues to micro and small suppliers)",
+    team: "ROC",
+    rule: {
+      kind: "yearly",
+      dates: [
+        { label: "Apr–Sep", month: 10, day: 31, years_after_fy_start: 0 },
+        { label: "Oct–Mar", month: 4, day: 30, years_after_fy_start: 1 },
+      ],
+    },
+    target_days_before: MONTHLY_TARGET,
+    notes: "Only companies with MSME supplier dues unpaid for over 45 days.",
+  },
+  {
+    code: "ADT1",
+    name: "ADT-1 (auditor appointment)",
+    team: "ROC",
+    rule: yearly(14, 10, 1),
+    target_days_before: YEARLY_TARGET,
+    notes: "Within 15 days of the AGM (AGM by 30 Sep). Usually only when the auditor is appointed or re-appointed (every 5 years): pause it in the other years.",
+  },
   { code: "LLP_FORM11", name: "LLP Form 11 (annual return)", team: "ROC", rule: yearly(30, 5, 1), target_days_before: YEARLY_TARGET },
   { code: "LLP_FORM8", name: "LLP Form 8 (accounts and solvency)", team: "ROC", rule: yearly(30, 10, 1), target_days_before: YEARLY_TARGET },
 
@@ -116,4 +178,6 @@ export const DEFAULT_COMPLIANCE_TYPES: DefaultComplianceType[] = [
   { code: "PT_M", name: "Professional tax – monthly (Telangana)", team: null, rule: monthly(10), target_days_before: MONTHLY_TARGET, notes: "Payment and Form V return." },
   { code: "PT_Y", name: "Professional tax – annual (Telangana)", team: null, rule: yearly(30, 6, 0), target_days_before: YEARLY_TARGET },
   { code: "PF_M", name: "PF payment + ECR", team: null, rule: monthly(15), target_days_before: MONTHLY_TARGET },
+  // Added 18 Dec 2026.
+  { code: "ESI_M", name: "ESI contribution", team: null, rule: monthly(15), target_days_before: MONTHLY_TARGET },
 ];

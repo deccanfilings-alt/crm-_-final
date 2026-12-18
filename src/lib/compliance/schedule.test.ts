@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_COMPLIANCE_TYPES } from "./defaults";
+import { DEFAULT_COMPLIANCE_TYPES, LATER_DEFAULT_CODES } from "./defaults";
 import { dateOn, describeRule, nextOccurrences, occurrencesBetween, parseRule, targetDate, taskTitle, type ComplianceRule } from "./schedule";
 
 const rule = (code: string): ComplianceRule => {
@@ -73,6 +73,32 @@ describe("the office DUE DATES sheet", () => {
       ["FY2026-27-7", "FY 26-27 · Jan", "2027-02-25"],
       ["FY2026-27-8", "FY 26-27 · Feb", "2027-03-25"],
     ]);
+  });
+
+  it("filings added 18 Dec 2026: 27EQ, ITC-04, DPT-3, MSME-1, ADT-1, ESI", () => {
+    // TCS return: 15th after each quarter, Q4 on 15 May.
+    expect(dueFor("TCS_RET", "FY2026-27-Q1")).toBe("2026-07-15");
+    expect(dueFor("TCS_RET", "FY2026-27-Q3")).toBe("2027-01-15");
+    expect(dueFor("TCS_RET", "FY2026-27-Q4")).toBe("2027-05-15");
+    // ITC-04 half-yearly: 25 Oct and 25 Apr; yearly: 25 Apr after the year.
+    expect(dueFor("ITC04_H", "FY2026-27-1")).toBe("2026-10-25");
+    expect(dueFor("ITC04_H", "FY2026-27-2")).toBe("2027-04-25");
+    expect(dueFor("ITC04_Y", "FY2026-27")).toBe("2027-04-25");
+    // DPT-3 for FY 25-26: 30 June 2026.
+    expect(dueFor("DPT3", "FY2025-26")).toBe("2026-06-30");
+    // MSME-1: Apr-Sep by 31 Oct, Oct-Mar by 30 Apr.
+    expect(dueFor("MSME1", "FY2026-27-1")).toBe("2026-10-31");
+    expect(dueFor("MSME1", "FY2026-27-2")).toBe("2027-04-30");
+    // ADT-1 for FY 25-26: 14 Oct 2026 (15 days after an AGM on 30 Sep).
+    expect(dueFor("ADT1", "FY2025-26")).toBe("2026-10-14");
+    // ESI: 15th of the next month.
+    expect(dueFor("ESI_M", "2026-11")).toBe("2026-12-15");
+  });
+
+  it("every later standard filing exists, once", () => {
+    const codes = DEFAULT_COMPLIANCE_TYPES.map((t) => t.code);
+    expect(new Set(codes).size).toBe(codes.length);
+    for (const c of LATER_DEFAULT_CODES) expect(codes).toContain(c);
   });
 
   it("PT (Telangana) and PF", () => {

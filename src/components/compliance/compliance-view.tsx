@@ -617,7 +617,13 @@ function FilingsSection({
             onClick={() => void seed(newDefaults.map((d) => d.code))}
           >
             {seeding ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
-            Add new standard filing{newDefaults.length === 1 ? "" : "s"}: {newDefaults.map((d) => d.name.split(" (")[0]).join(", ")}
+            {(() => {
+              // Short names, once each (ITC-04 comes in two versions).
+              const names = [...new Set(newDefaults.map((d) => d.name.split(" (")[0]))];
+              return names.length <= 3
+                ? `Add new standard filing${newDefaults.length === 1 ? "" : "s"}: ${names.join(", ")}`
+                : `Add ${newDefaults.length} new standard filings`;
+            })()}
           </Button>
         )}
         {canManage && (

@@ -22,4 +22,8 @@ describe("earliestStart", () => {
     expect(earliestStart("2026-12-18")).toBe("2025-12-17");
     expect(earliestStart("2028-03-01")).toBe("2027-03-01");
   });
+  it("ITC-04: half-yearly or yearly, not both", () => {
+    expect(findConflict(["ITC04_H", "ITC04_Y"])).toEqual(["ITC04_H", "ITC04_Y"]);
+    expect(findConflict(["ITC04_H", "GSTR1_M", "GSTR3B_M"])).toBeNull();
+  });
 });
