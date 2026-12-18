@@ -93,6 +93,8 @@ export function GlobalNotificationProvider({ children }: { children: React.React
   // Last chime per chat, so a burst of client messages chimes once.
   const lastChimeRef = useRef<Map<string, number>>(new Map());
   const assignedAgentsRef = useRef<Map<string, string | null>>(new Map());
+  /** Chats with a saved "assigned to you" alert just now (id -> when). */
+  const assignAlertedRef = useRef<Map<string, number>>(new Map());
   const channelsRef = useRef<RealtimeChannel[]>([]);
   const [pushActive, setPushActive] = useState(false);
   // With push on, the service worker shows the desktop notice, not this tab.
@@ -354,6 +356,11 @@ export function GlobalNotificationProvider({ children }: { children: React.React
       .subscribe();
 
     function handleIncoming(item: NotificationItem) {
+      // A saved "chat assigned" alert: the quick pop-up below stays quiet for that chat.
+      if (item.type === "conversation_assigned") {
+        const convId = item.metadata?.conversation_id as string | undefined;
+        if (convId) assignAlertedRef.current.set(convId, Date.now());
+      }
       const roomId =
         item.type === "team_message" || item.type === "team_mention"
           ? (item.metadata?.room_id as string | undefined)
@@ -429,12 +436,21 @@ export function GlobalNotificationProvider({ children }: { children: React.React
             newAssigned === user.id &&
             prevAssigned !== user.id
           ) {
-            dispatchAlert({
-              title: "💬 New Chat Assigned",
-              body: "A customer conversation was assigned to you.",
-              link: `/inbox?c=${newConv.id}`,
-              type: "conversation_assigned",
-            });
+            // Assigning from the Inbox also saves an alert (bell + push) that
+            // pops up by itself. Wait for it; pop up here only if none came
+            // (e.g. an automation assigned the chat).
+            const convId = newConv.id as string;
+            const seenAt = Date.now();
+            setTimeout(() => {
+              if ((assignAlertedRef.current.get(convId) ?? 0) >= seenAt - 5000) return;
+              if (assignedAgentsRef.current.get(convId) !== user.id) return;
+              dispatchAlert({
+                title: "💬 New Chat Assigned",
+                body: "A customer conversation was assigned to you.",
+                link: `/inbox?c=${convId}`,
+                type: "conversation_assigned",
+              });
+            }, 4000);
           }
         }
       )
