@@ -129,6 +129,22 @@ vi.mock('@/lib/supabase/server', () => ({
           insert: mockNotificationInsert,
         };
       }
+      if (table === 'jobs') {
+        // One job in acc-1: job-1 for client contact-7.
+        const f: Record<string, string> = {};
+        type Q = { select: () => Q; eq: (field: string, val: string) => Q; maybeSingle: () => Promise<unknown> };
+        const q: Q = {
+          select: vi.fn(() => q),
+          eq: vi.fn((field: string, val: string) => ((f[field] = val), q)),
+          maybeSingle: vi.fn(async () => ({
+            data: f.id === '11111111-1111-4111-8111-111111111111' && f.account_id === 'acc-1'
+              ? { id: f.id, contact_id: 'contact-7' }
+              : null,
+            error: null,
+          })),
+        };
+        return q;
+      }
       return {};
     }),
   }),
@@ -179,5 +195,35 @@ describe('GET & POST /api/action-items - Task 4 fixes', () => {
         link: '/action-items?task=new-task-99',
       })
     );
+  });
+
+  const JOB = '11111111-1111-4111-8111-111111111111';
+  const post = (body: Record<string, unknown>) =>
+    POST(new Request('http://localhost/api/action-items', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    }));
+
+  it('POST from a job links the task to the job and its client', async () => {
+    const res = await post({ title: 'Collect the bank statement', job_id: JOB, assignee_id: 'user-creator-1' });
+    expect(res.status).toBe(200);
+    expect(mockInsert).toHaveBeenCalledWith(expect.objectContaining({ job_id: JOB, contact_id: 'contact-7' }));
+  });
+
+  it('POST keeps a client that was given', async () => {
+    await post({ title: 'x', job_id: JOB, contact_id: 'contact-9', assignee_id: 'user-creator-1' });
+    expect(mockInsert).toHaveBeenCalledWith(expect.objectContaining({ job_id: JOB, contact_id: 'contact-9' }));
+  });
+
+  it('POST refuses a job from another account or a bad id', async () => {
+    expect((await post({ title: 'x', job_id: '22222222-2222-4222-8222-222222222222' })).status).toBe(404);
+    expect((await post({ title: 'x', job_id: 'nope' })).status).toBe(400);
+    expect(mockInsert).not.toHaveBeenCalled();
+  });
+
+  it('POST without a job sets no job', async () => {
+    await post({ title: 'x', assignee_id: 'user-creator-1' });
+    expect(mockInsert.mock.calls[0][0]).not.toHaveProperty('job_id');
   });
 });

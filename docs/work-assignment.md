@@ -475,3 +475,9 @@ The office has no fixed team leaders (some people run a whole area alone), so Te
 - Review restyled in plain sentence case (Open, Overdue, Finished, On time, By person) with lighter tiles; the tab row wraps on phones so Numbers | Audit is not cut off.
 - Phone: the menu opens above the page header (no more title over "Deccan Filings"); Clock In and the status pill don't wrap, the status pill shows just its dot, and page titles get more room; the quick-add box says "Add a task…"; the "Nothing planned" names wrap.
 - **Needs an owner is now called Unassigned** (same page, /to-assign; same count on the menu).
+
+## Tasks on the job screen (18 Dec 2026)
+
+- **Jobs → open a job → Tasks** (below Assigned to / Due date): the job's tasks, open ones first (soonest date first), with who's doing each, its date and status. Overdue uses the one rule (open, date passed, not in review) and shows in red, with "n open · n overdue" in the heading. Finished tasks are folded under **Done (n)**; cancelled ones are left out. Click a task to open it in Tasks (read only unless it's yours to change).
+- **Add a task** (Team Member and up): title, who does it (the job's person by default; empty means the client's handler, or you) and a date (today by default). The task joins the job and takes the job's client, and the person gets the usual "New task" alert.
+- Everyone can see every task on a job, as everywhere else. Routes: `GET /api/jobs/:id/tasks` (service client, limited to the account and job; `src/lib/jobs/job-tasks.ts`), and `POST /api/action-items` now takes `job_id` (checked to be in the account). No migration: tasks already had `job_id` (migration 082).
