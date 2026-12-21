@@ -28,6 +28,7 @@ import { Input } from '@/components/ui/input';
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
@@ -182,7 +183,11 @@ function Row({
                 <UserRoundCog className="mr-2 h-3.5 w-3.5" /> Reassign
               </DropdownMenuSubTrigger>
               <DropdownMenuSubContent className="max-h-72 w-48 overflow-y-auto text-xs">
-                <DropdownMenuLabel>Give to</DropdownMenuLabel>
+                {/* A label must sit inside a group, or Base UI throws error #31
+                    and the whole page fails (21 Dec 2026). */}
+                <DropdownMenuGroup>
+                  <DropdownMenuLabel>Give to</DropdownMenuLabel>
+                </DropdownMenuGroup>
                 <DropdownMenuSeparator />
                 {members
                   .filter((m) => m.user_id !== task.assignee_id)
