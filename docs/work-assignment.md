@@ -409,7 +409,7 @@ Statutory filings (GST, TDS, ITR, ROC, PT, PF) become tasks by themselves, one p
 - **Monthly or QRMP, not both (18 Dec 2026):** a client can't have GSTR-1 monthly and quarterly, more than one GSTR-3B (monthly / QRMP 22nd / QRMP 24th), or GSTR-3B monthly with PMT-06 on at the same time (`src/lib/compliance/conflicts.ts`). Adding, switching a paused filing back on and the CSV import refuse it with the client's name; nothing is changed. Filings added by hand never clash.
 - **PMT-06 (18 Dec 2026):** QRMP monthly tax payment, 25th of the month after months 1 and 2 of each quarter (8 dates a year, "FY 26-27 · Apr" … "· Feb"). New accounts get it with the standard set; accounts that loaded the set earlier see **Add new standard filing: PMT-06** on Filings (`LATER_DEFAULT_CODES`).
 - **More standard filings (18 Dec 2026):** TCS return 27EQ (15 Jul, 15 Oct, 15 Jan, 15 May); ITC-04 half-yearly, over ₹5 cr (25 Oct, 25 Apr) or yearly, up to ₹5 cr (25 Apr), never both on one client; DPT-3 (30 Jun); MSME-1 (31 Oct for Apr–Sep, 30 Apr for Oct–Mar); ADT-1 (14 Oct, 15 days after a 30 Sep AGM; usually only every 5 years, so pause it in the other years); ESI contribution (15th of the next month). Offered the same way as PMT-06.
-- **When tasks appear:** for periods whose legal date falls in the next 40 days. They are made straight away when filings are added to a client, by **Make tasks now**, and every night at 00:15 IST (cron 45 18 UTC, `/api/cron/compliance-tasks`). The nightly run only works once CRON_SECRET is set. Each client/filing/period gets one task only, however often it runs.
+- **When tasks appear:** for periods whose legal date falls in the next 40 days. They are made straight away when filings are added to a client, by **Make tasks now**, and every night at 00:15 IST (cron 45 18 UTC, `/api/cron/compliance-tasks`). The nightly run only works once CRON_SECRET is set. Each client/filing/period (and GSTIN, after migration 109) gets one task only, however often it runs.
 - **Pause / remove:** pausing a client's filing stops new tasks; existing tasks stay. Removing it does the same and forgets the link.
 - **Period board** (14 Dec 2026, migration 107): click a filing on **Upcoming** (or its **Board** button) to see that
   period's clients in four columns: **Not started → Documents in → In progress → Filed**. **Docs in** stamps today,
@@ -430,6 +430,18 @@ Statutory filings (GST, TDS, ITR, ROC, PT, PF) become tasks by themselves, one p
   problem by row number; **Add** adds the good rows (ones a client already has stay as they are) and makes the due tasks
   once. Clients not in Contacts are skipped; add them to Contacts first. Up to 5,000 rows.
 - **Migration 106** adds compliance_types, compliance_due_overrides and client_compliances, plus compliance_type_id, compliance_period and legal_due_date on tasks. Undo: supabase/undo/106_compliance_calendar.undo.sql (keeps the tasks). Until it is run, the Compliance tab says so and nothing else changes.
+- **One client, several GSTINs (28 Dec 2026, migration 109):** one mobile number can own several businesses, each with
+  its own GSTIN and returns (the GST team's sheet had 12 such numbers). A filing link can carry a **GSTIN** and a
+  **business name**; blank means the client's main registration, which is how everything before 109 reads. Rules: one
+  filing per client per GSTIN, one task per client, filing, period and GSTIN. Tasks for another GSTIN are titled
+  "GSTR-3B (monthly) · Dec 2026 · Sai Foods" (the GSTIN if there's no name) and say the GSTIN in the description.
+  Monthly vs QRMP is checked per GSTIN. **Add filings** has optional GSTIN / business name boxes; the **Grid** and the
+  **period board** show one row per client per GSTIN. **Import CSV** takes optional GSTIN and Business name columns, so the
+  same phone can be on several rows; headings that are exactly a filing's name are ticked as filing columns
+  automatically. The import refuses a GSTIN row for a filing the client already has with no GSTIN (remove that one
+  first), so one business never gets two tasks a month. Before 109 everything works as before and a GSTIN is refused
+  with "switch on after one database update". Undo: supabase/undo/109_compliance_gstin.undo.sql (stops if a client has
+  the same filing for two GSTINs).
 
 ## Polish (14 Dec 2026)
 

@@ -3,7 +3,8 @@
 // Compliance -> Clients -> Grid: clients down the side, one team's filings
 // across the top, a tick where the client has that filing. Ticking adds it
 // (and makes any due task straight away); unticking removes it (tasks
-// already made stay). "Add a client" puts a new row in.
+// already made stay). "Add a client" puts a new row in. A client with
+// several GSTINs (migration 109) has one row per GSTIN.
 
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
@@ -11,12 +12,20 @@ import { Loader2, Search, UserPlus } from "lucide-react";
 
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
+import { linkKey, registrationLabel } from "@/lib/compliance/gstin";
 import { OTHER_TEAM, api, type ClientFiling, type ComplianceType } from "./shared";
 
 interface Client {
   id: string;
   name: string | null;
   phone: string | null;
+}
+
+/** One grid row: a client, or one of their other businesses (GSTIN). */
+interface GridRow extends Client {
+  key: string;
+  gstin: string;
+  business: string | null;
 }
 
 export function ClientGrid({
@@ -41,27 +50,33 @@ export function ClientGrid({
   const cols = useMemo(() => types.filter((t) => t.active && (t.team || OTHER_TEAM) === team), [types, team]);
   const linkOf = useMemo(() => {
     const m = new Map<string, ClientFiling>();
-    for (const r of rows) m.set(`${r.contact_id}|${r.compliance_type_id}`, r);
+    for (const r of rows) m.set(linkKey(r.contact_id, r.compliance_type_id, r.gstin), r);
     return m;
   }, [rows]);
   const clients = useMemo(() => {
-    const by = new Map<string, Client>();
-    for (const r of rows) if (r.contact) by.set(r.contact_id, { id: r.contact_id, name: r.contact.name, phone: r.contact.phone });
-    for (const c of extra) if (!by.has(c.id)) by.set(c.id, c);
+    const by = new Map<string, GridRow>();
+    for (const r of rows) {
+      if (!r.contact) continue;
+      const gstin = r.gstin ?? "";
+      const key = `${r.contact_id}|${gstin}`;
+      const prev = by.get(key);
+      by.set(key, { key, id: r.contact_id, name: r.contact.name, phone: r.contact.phone, gstin, business: prev?.business || r.business_name || null });
+    }
+    for (const c of extra) if (!by.has(`${c.id}|`)) by.set(`${c.id}|`, { ...c, key: `${c.id}|`, gstin: "", business: null });
     const q = query.trim().toLowerCase();
     return [...by.values()]
-      .filter((c) => !q || [c.name, c.phone].some((v) => v?.toLowerCase().includes(q)))
-      .sort((a, b) => (a.name ?? "").localeCompare(b.name ?? ""));
+      .filter((c) => !q || [c.name, c.phone, c.gstin, c.business].some((v) => v?.toLowerCase().includes(q)))
+      .sort((a, b) => (a.name ?? "").localeCompare(b.name ?? "") || a.gstin.localeCompare(b.gstin));
   }, [rows, extra, query]);
 
-  const toggle = async (c: Client, t: ComplianceType, on: boolean) => {
-    const key = `${c.id}|${t.id}`;
+  const toggle = async (c: GridRow, t: ComplianceType, on: boolean) => {
+    const key = linkKey(c.id, t.id, c.gstin);
     setBusy(key);
     try {
       if (on) {
         const r = await api<{ tasks_created: number; unassigned: number }>("/api/compliance/clients", {
           method: "POST",
-          body: JSON.stringify({ contact_id: c.id, type_ids: [t.id] }),
+          body: JSON.stringify({ contact_id: c.id, type_ids: [t.id], ...(c.gstin ? { gstin: c.gstin, business_name: c.business } : {}) }),
         });
         toast.success(`${t.name} added for ${c.name || "the client"}${r.tasks_created ? ` · ${r.tasks_created} task made` : ""}`);
         if (r.unassigned) toast.warning("Nobody to give the task to: set the client's Handled by.");
@@ -136,13 +151,18 @@ export function ClientGrid({
           </thead>
           <tbody>
             {clients.map((c) => (
-              <tr key={c.id} className="hover:bg-muted/30">
+              <tr key={c.key} className="hover:bg-muted/30">
                 <td className="sticky left-0 border-b bg-card px-3 py-1.5">
                   <div className="truncate font-medium">{c.name || "Client"}</div>
+                  {c.gstin && (
+                    <div className="truncate text-[11px] text-primary" title={`GSTIN ${c.gstin}`}>
+                      {registrationLabel(c.gstin, c.business)}
+                    </div>
+                  )}
                   <div className="text-[11px] text-muted-foreground">{c.phone}</div>
                 </td>
                 {cols.map((t) => {
-                  const key = `${c.id}|${t.id}`;
+                  const key = linkKey(c.id, t.id, c.gstin);
                   const link = linkOf.get(key);
                   return (
                     <td key={t.id} className="border-b px-2 py-1.5 text-center">

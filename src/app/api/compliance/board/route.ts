@@ -40,13 +40,10 @@ export async function GET(req: Request) {
     const probe = await db.from("action_items").select("filed_on").limit(1);
     const boardReady = !probe.error;
 
-    const [linksRes, tasksRes] = await Promise.all([
-      db
-        .from("client_compliances")
-        .select("id, contact_id, assignee_id, active, starts_on, contact:contacts(id, name, phone, handled_by), assignee:profiles!client_compliances_assignee_id_fkey(full_name)")
-        .eq("account_id", ctx.accountId)
-        .eq("compliance_type_id", typeId)
-        .limit(5000),
+    const LINK_FIELDS = "id, contact_id, assignee_id, active, starts_on, contact:contacts(id, name, phone, handled_by), assignee:profiles!client_compliances_assignee_id_fkey(full_name)";
+    const links = (fields: string) => db.from("client_compliances").select(fields).eq("account_id", ctx.accountId).eq("compliance_type_id", typeId).limit(5000);
+    const [linksFirst, tasksRes] = await Promise.all([
+      links(`${LINK_FIELDS}, gstin, business_name`),
       db
         .from("action_items")
         .select("*, assignee:profiles!action_items_assignee_id_fkey(full_name, avatar_url), contact:contacts(id, name)")
@@ -56,17 +53,24 @@ export async function GET(req: Request) {
         .neq("status", "cancelled")
         .limit(5000),
     ]);
+    // Before migration 109 there is no GSTIN column.
+    const linksRes = linksFirst.error && isMissingSchema(linksFirst.error) ? await links(LINK_FIELDS) : linksFirst;
     if (linksRes.error) throw linksRes.error;
     if (tasksRes.error) throw tasksRes.error;
 
-    type Row = { contact_id: string; contact: unknown; link: unknown; task: unknown };
+    // One row per client and GSTIN ('' = the main one).
+    type Row = { key: string; contact_id: string; gstin: string; contact: unknown; link: unknown; task: unknown };
     const rows = new Map<string, Row>();
-    for (const l of linksRes.data ?? []) rows.set(l.contact_id as string, { contact_id: l.contact_id as string, contact: l.contact, link: l, task: null });
+    for (const l of (linksRes.data ?? []) as unknown as { contact_id: string; gstin?: string | null; contact: unknown }[]) {
+      const key = `${l.contact_id}|${l.gstin ?? ""}`;
+      rows.set(key, { key, contact_id: l.contact_id, gstin: l.gstin ?? "", contact: l.contact, link: l, task: null });
+    }
     for (const t of tasksRes.data ?? []) {
-      const key = (t.contact_id as string) ?? `task:${t.id}`;
+      const gstin = (t.compliance_gstin as string | null | undefined) ?? "";
+      const key = t.contact_id ? `${t.contact_id}|${gstin}` : `task:${t.id}`;
       const r = rows.get(key);
       if (r) r.task = t;
-      else rows.set(key, { contact_id: key, contact: t.contact, link: null, task: t });
+      else rows.set(key, { key, contact_id: (t.contact_id as string) ?? key, gstin, contact: t.contact, link: null, task: t });
     }
     return NextResponse.json({ ready: true, board_ready: boardReady, type, period, rows: [...rows.values()] }, { headers: { "Cache-Control": "no-store" } });
   } catch (err) {

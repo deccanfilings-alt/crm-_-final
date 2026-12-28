@@ -6,7 +6,7 @@
  * "GSTR-3B (monthly) · Nov 2026", target date = N days before the legal date,
  * legal_due_date kept on the task. A government extension (override)
  * replaces that period's legal date. Running it again makes nothing new:
- * the database keeps one task per client, filing and period.
+ * the database keeps one task per client, filing, period and GSTIN (109).
  *
  * Who gets it: the person on the client's filing, else the client's
  * Handled by person, else whoever added the filing. Only current members
@@ -16,6 +16,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logTaskEvents } from "@/lib/tasks/events";
 import { earliestStart } from "./conflicts";
+import { gstinReady, registrationLabel } from "./gstin";
 import { addDays, formatDue, occurrencesBetween, parseRule, targetDate, taskTitle, type ComplianceRule } from "./schedule";
 
 /** Tasks appear this many days before their legal due date (about a month ahead). */
@@ -38,6 +39,9 @@ export interface PlanLink {
   assignee_id: string | null;
   starts_on: string;
   created_by: string | null;
+  /** Migration 109: which GSTIN ('' = the main one) and its business name. */
+  gstin?: string;
+  business_name?: string | null;
 }
 
 export interface TaskRow {
@@ -53,6 +57,8 @@ export interface TaskRow {
   legal_due_date: string;
   compliance_type_id: string;
   compliance_period: string;
+  /** Only sent once migration 109 is in. */
+  compliance_gstin?: string;
   source: "compliance";
 }
 
@@ -65,7 +71,7 @@ export interface PlanInput {
   members: Map<string, Set<string>>;
   /** `${typeId}|${periodKey}` -> extended legal date */
   overrides: Map<string, string>;
-  /** `${contactId}|${typeId}|${periodKey}` of tasks that already exist */
+  /** `${contactId}|${typeId}|${periodKey}|${gstin}` of tasks that already exist */
   existing: Set<string>;
   today: string;
   lookaheadDays?: number;
@@ -74,7 +80,7 @@ export interface PlanInput {
 export interface PlanResult {
   rows: TaskRow[];
   /** Filings with a task due but nobody to give it to. */
-  unassigned: { account_id: string; contact_id: string; compliance_type_id: string; period: string }[];
+  unassigned: { account_id: string; contact_id: string; compliance_type_id: string; period: string; gstin?: string }[];
   /** Tasks already there (not made again). */
   already: number;
 }
@@ -94,10 +100,13 @@ export function planComplianceTasks(input: PlanInput): PlanResult {
     const from = link.starts_on < floor ? floor : link.starts_on;
     if (from > to) continue;
     // Look a year further back so an extended period still counts.
+    const gstin = link.gstin ?? "";
+    const reg = registrationLabel(gstin, link.business_name);
     for (const occ of occurrencesBetween(type.rule, addDays(from, -400), to)) {
       const legal = input.overrides.get(`${type.id}|${occ.key}`) ?? occ.due;
       if (legal < from || legal > to) continue;
-      if (input.existing.has(`${link.contact_id}|${type.id}|${occ.key}`)) {
+      const taskKey = `${link.contact_id}|${type.id}|${occ.key}|${gstin}`;
+      if (input.existing.has(taskKey)) {
         out.already++;
         continue;
       }
@@ -106,15 +115,16 @@ export function planComplianceTasks(input: PlanInput): PlanResult {
       const handler = input.handledBy.get(link.contact_id);
       const person = ok(link.assignee_id) ? link.assignee_id : ok(handler) ? handler : ok(link.created_by) ? link.created_by : null;
       if (!person) {
-        out.unassigned.push({ account_id: link.account_id, contact_id: link.contact_id, compliance_type_id: type.id, period: occ.label });
+        out.unassigned.push({ account_id: link.account_id, contact_id: link.contact_id, compliance_type_id: type.id, period: occ.label, ...(gstin ? { gstin } : {}) });
         continue;
       }
       const extended = legal !== occ.due;
       const late = legal < input.today;
       out.rows.push({
         account_id: link.account_id,
-        title: taskTitle(type.name, occ),
+        title: reg ? `${taskTitle(type.name, occ)} · ${reg}`.slice(0, 200) : taskTitle(type.name, occ),
         description: [
+          gstin ? `GSTIN: ${gstin}${reg !== gstin ? ` (${reg})` : ""}.` : "",
           `Legal due date: ${formatDue(legal)}${extended ? " (extended)" : ""}.`,
           late ? "Catch-up: the legal date had already passed when this task was made." : "",
           `Period: ${occ.label}.`,
@@ -133,9 +143,10 @@ export function planComplianceTasks(input: PlanInput): PlanResult {
         legal_due_date: legal,
         compliance_type_id: type.id,
         compliance_period: occ.key,
+        ...(gstin ? { compliance_gstin: gstin } : {}),
         source: "compliance",
       });
-      input.existing.add(`${link.contact_id}|${type.id}|${occ.key}`);
+      input.existing.add(taskKey);
     }
   }
   return out;
@@ -151,12 +162,13 @@ export function isMissingSchema(err: { code?: string; message?: string } | null 
 
 type Db = SupabaseClient;
 
-async function fetchAll<T>(make: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: { code?: string; message?: string } | null }>): Promise<T[]> {
+// Rows are typed by the caller: some column lists are built at run time (migration 109).
+async function fetchAll<T>(make: (from: number, to: number) => PromiseLike<{ data: unknown[] | null; error: { code?: string; message?: string } | null }>): Promise<T[]> {
   const out: T[] = [];
   for (let from = 0; ; from += 1000) {
     const { data, error } = await make(from, from + 999);
     if (error) throw error;
-    out.push(...(data ?? []));
+    out.push(...((data ?? []) as T[]));
     if (!data || data.length < 1000) return out;
   }
 }
@@ -190,8 +202,11 @@ export async function runComplianceTasks(db: Db, opts: { today: string; accountI
     if (!types.length) return empty;
     const typeIds = types.map((t) => t.id);
 
+    // Migration 109 in? Then links and tasks carry a GSTIN.
+    const ready109 = await gstinReady(db);
+    const linkFields = `contact_id, account_id, compliance_type_id, assignee_id, starts_on, created_by${ready109 ? ", gstin, business_name" : ""}`;
     const links = await fetchAll<PlanLink>((a, b) => {
-      let q = db.from("client_compliances").select("contact_id, account_id, compliance_type_id, assignee_id, starts_on, created_by").eq("active", true).in("compliance_type_id", typeIds);
+      let q = db.from("client_compliances").select(linkFields).eq("active", true).in("compliance_type_id", typeIds);
       if (opts.accountId) q = q.eq("account_id", opts.accountId);
       if (opts.contactId) q = q.eq("contact_id", opts.contactId);
       return q.order("id").range(a, b);
@@ -224,10 +239,16 @@ export async function runComplianceTasks(db: Db, opts: { today: string; accountI
     const periods = [...new Set([...probe.rows.map((r) => r.compliance_period)])];
     const existing = new Set<string>();
     for (const part of chunks(periods, 50)) {
-      const rows = await fetchAll<{ contact_id: string; compliance_type_id: string; compliance_period: string }>((a, b) =>
-        db.from("action_items").select("contact_id, compliance_type_id, compliance_period").in("compliance_type_id", typeIds).in("compliance_period", part).order("id").range(a, b),
+      const rows = await fetchAll<{ contact_id: string; compliance_type_id: string; compliance_period: string; compliance_gstin?: string | null }>((a, b) =>
+        db
+          .from("action_items")
+          .select(`contact_id, compliance_type_id, compliance_period${ready109 ? ", compliance_gstin" : ""}`)
+          .in("compliance_type_id", typeIds)
+          .in("compliance_period", part)
+          .order("id")
+          .range(a, b),
       );
-      for (const r of rows) existing.add(`${r.contact_id}|${r.compliance_type_id}|${r.compliance_period}`);
+      for (const r of rows) existing.add(`${r.contact_id}|${r.compliance_type_id}|${r.compliance_period}|${r.compliance_gstin ?? ""}`);
     }
 
     const plan = planComplianceTasks({ types, links, handledBy, members, overrides, existing, today: opts.today, lookaheadDays: opts.lookaheadDays });

@@ -67,7 +67,7 @@ export function AddClientsDialog({
     }
     let live = true;
     api<{ rows: ClientFiling[] }>(`/api/compliance/clients?type_id=${filing}`)
-      .then((d) => live && setAlready(new Set(d.rows.map((r) => r.contact_id))))
+      .then((d) => live && setAlready(new Set(d.rows.filter((r) => !r.gstin).map((r) => r.contact_id))))
       .catch(() => live && setAlready(new Set()));
     return () => {
       live = false;

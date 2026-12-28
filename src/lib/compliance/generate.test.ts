@@ -37,7 +37,7 @@ describe("planComplianceTasks", () => {
   });
 
   it("skips tasks that already exist, and running twice adds nothing", () => {
-    const existing = new Set(["ravi|t3b|2026-11"]);
+    const existing = new Set(["ravi|t3b|2026-11|"]);
     const p = planComplianceTasks(base({ existing }));
     expect(p.rows.map((r) => r.compliance_period)).toEqual(["2026-12"]);
     expect(p.already).toBe(1);
@@ -111,5 +111,23 @@ describe("isMissingSchema", () => {
     expect(isMissingSchema({ code: "PGRST205", message: "Could not find the table in the schema cache" })).toBe(true);
     expect(isMissingSchema({ code: "23505", message: "duplicate key" })).toBe(false);
     expect(isMissingSchema(null)).toBe(false);
+  });
+});
+
+describe("planComplianceTasks: several GSTINs (migration 109)", () => {
+  it("one task per GSTIN, named after the business, and existing ones are per GSTIN", () => {
+    const links = [link(), link({ gstin: "36ABCDE1234F2Z4", business_name: "Sai Foods" }), link({ gstin: "36ABCDE1234F3Z3" })];
+    const p = planComplianceTasks(base({ links, existing: new Set(["ravi|t3b|2026-11|36ABCDE1234F2Z4"]) }));
+    expect(p.rows.map((r) => [r.title, r.compliance_gstin ?? ""])).toEqual([
+      ["GSTR-3B (monthly) · Nov 2026", ""],
+      ["GSTR-3B (monthly) · Dec 2026", ""],
+      ["GSTR-3B (monthly) · Dec 2026 · Sai Foods", "36ABCDE1234F2Z4"],
+      ["GSTR-3B (monthly) · Nov 2026 · 36ABCDE1234F3Z3", "36ABCDE1234F3Z3"],
+      ["GSTR-3B (monthly) · Dec 2026 · 36ABCDE1234F3Z3", "36ABCDE1234F3Z3"],
+    ]);
+    expect(p.already).toBe(1);
+    expect(p.rows[2].description).toBe("GSTIN: 36ABCDE1234F2Z4 (Sai Foods). Legal due date: 20 Jan 2027. Period: Dec 2026.");
+    // The main registration's task carries no GSTIN field (works before 109 too).
+    expect("compliance_gstin" in p.rows[0]).toBe(false);
   });
 });

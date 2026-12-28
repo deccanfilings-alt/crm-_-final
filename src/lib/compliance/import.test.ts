@@ -99,7 +99,7 @@ describe("planComplianceImport: monthly vs QRMP and old start dates", () => {
       row({ line: 4, client: "Asha Foods", filings: "GSTR 3B" }),
       row({ line: 5, client: "Asha Foods", filings: "TDS payment", starts_on: "01/04/2025" }),
     ],
-    { types, contacts, members: [], today: "2026-12-18", existing: new Map([["c2", ["GSTR1_M"]]]) },
+    { types, contacts, members: [], today: "2026-12-18", existing: new Map([["c2|", ["GSTR1_M"]]]) },
   );
   it("a row asking for both versions of a return is a problem", () => {
     expect(plan.rows[0].problem).toBe("Would have both GSTR-1 (monthly) and GSTR-1 (QRMP, quarterly): pick one");
@@ -113,5 +113,39 @@ describe("planComplianceImport: monthly vs QRMP and old start dates", () => {
   });
   it("only the good row becomes a link", () => {
     expect(plan.links).toEqual([{ contact_id: "c2", type_id: "g3m", assignee_id: null, starts_on: "2026-12-18" }]);
+  });
+});
+
+describe("planComplianceImport: one mobile, several GSTINs (migration 109)", () => {
+  const contacts = [{ id: "c1", name: "Ravi Kumar", phone: "9848022338" }];
+  const row = (x: Partial<Parameters<typeof planComplianceImport>[0][number]>) => ({ line: 2, client: "", phone: "", filings: "", person: "", starts_on: "", ...x });
+  const plan = planComplianceImport(
+    [
+      row({ line: 2, phone: "9848022338", gstin: "36abcde1234f1z5", business: "Sri Sai Traders", filings: "GSTR1_M; GSTR 3B" }),
+      row({ line: 3, phone: "9848022338", gstin: "36ABCDE1234F2Z4", business: "Sai Foods", filings: "GSTR1_Q" }),
+      row({ line: 4, phone: "9848022338", gstin: "36ABCDE1234F3Z3", filings: "GSTR1_M; GSTR1_Q" }),
+      row({ line: 5, phone: "9848022338", gstin: "not-a-gstin", filings: "GSTR1_M" }),
+    ],
+    { types, contacts, members: [], today: "2026-12-28" },
+  );
+  it("each GSTIN gets its own filings, and monthly vs quarterly is checked per GSTIN", () => {
+    expect(plan.rows.map((r) => r.problem)).toEqual([null, null, "Would have both GSTR-1 (monthly) and GSTR-1 (QRMP, quarterly): pick one", 'GSTIN "not-a-gstin" doesn\'t look right']);
+    expect(plan.rows[0]).toMatchObject({ gstin: "36ABCDE1234F1Z5", business_name: "Sri Sai Traders" });
+    expect(plan.links.map((l) => [l.type_id, l.gstin, l.business_name])).toEqual([
+      ["g1m", "36ABCDE1234F1Z5", "Sri Sai Traders"],
+      ["g3m", "36ABCDE1234F1Z5", "Sri Sai Traders"],
+      ["g1q", "36ABCDE1234F2Z4", "Sai Foods"],
+    ]);
+  });
+  it("won't add a filing for a GSTIN when the client already has it with no GSTIN", () => {
+    const p = planComplianceImport([row({ phone: "9848022338", gstin: "36ABCDE1234F1Z5", filings: "GSTR 3B" })], {
+      types,
+      contacts,
+      members: [],
+      today: "2026-12-28",
+      existingLinks: new Set(["c1|g3m|"]),
+    });
+    expect(p.rows[0].problem).toMatch(/^Already has GSTR-3B \(monthly\) with no GSTIN/);
+    expect(p.links).toEqual([]);
   });
 });
