@@ -2,7 +2,9 @@
 //   GET   everyone: ?contact_id=  one client's filings; ?type_id= one filing's clients;
 //         neither: all (up to 5000). -> { ready, rows: [...] }
 //   POST  Team Leaders and owners: { contact_id | contact_ids: [...], type_ids: [...],
-//         assignee_id?, starts_on? } adds the filings to one client or many
+//         assignee_id?, starts_on?, gstin?, business_name? } adds the filings to one client or many
+//         (gstin / business_name: one client only, after migration 109: the same filing
+//         can then be on once per GSTIN)
 //         (ones a client already has are left as they are), then makes the
 //         due tasks straight away.
 import { NextResponse } from "next/server";
@@ -14,10 +16,13 @@ import { isMissingSchema, runComplianceTasks } from "@/lib/compliance/generate";
 import { findClientConflicts, type TypeCode } from "@/lib/compliance/conflict-check";
 import { earliestStart } from "@/lib/compliance/conflicts";
 import { isDate } from "@/lib/compliance/input";
+import { NEEDS_109, cleanBusinessName, cleanGstin, gstinReady } from "@/lib/compliance/gstin";
 
 const UUID = /^[0-9a-f-]{36}$/i;
 const FIELDS =
   "id, contact_id, compliance_type_id, assignee_id, starts_on, active, notes, created_at, contact:contacts(id, name, phone, handled_by), type:compliance_types(id, name, team), assignee:profiles!client_compliances_assignee_id_fkey(full_name)";
+// Migration 109: which GSTIN each filing is for.
+const FIELDS_109 = `${FIELDS}, gstin, business_name`;
 
 export async function GET(req: Request) {
   try {
@@ -29,16 +34,16 @@ export async function GET(req: Request) {
     const sp = new URL(req.url).searchParams;
     const contactId = sp.get("contact_id");
     const typeId = sp.get("type_id");
-    let q = db.from("client_compliances").select(FIELDS).eq("account_id", ctx.accountId);
-    if (contactId) {
-      if (!UUID.test(contactId)) return NextResponse.json({ error: "Bad client" }, { status: 400 });
-      q = q.eq("contact_id", contactId);
-    }
-    if (typeId) {
-      if (!UUID.test(typeId)) return NextResponse.json({ error: "Bad filing" }, { status: 400 });
-      q = q.eq("compliance_type_id", typeId);
-    }
-    const { data, error } = await q.order("created_at", { ascending: false }).limit(5000);
+    if (contactId && !UUID.test(contactId)) return NextResponse.json({ error: "Bad client" }, { status: 400 });
+    if (typeId && !UUID.test(typeId)) return NextResponse.json({ error: "Bad filing" }, { status: 400 });
+    const query = (fields: string) => {
+      let q = db.from("client_compliances").select(fields).eq("account_id", ctx.accountId);
+      if (contactId) q = q.eq("contact_id", contactId);
+      if (typeId) q = q.eq("compliance_type_id", typeId);
+      return q.order("created_at", { ascending: false }).limit(5000);
+    };
+    let { data, error } = await query(FIELDS_109);
+    if (error && isMissingSchema(error)) ({ data, error } = await query(FIELDS));
     if (error) {
       if (isMissingSchema(error)) return NextResponse.json({ ready: false, rows: [] });
       throw error;
@@ -77,6 +82,12 @@ export async function POST(req: Request) {
     }
     if (!isDate(startsOn)) return NextResponse.json({ error: "Bad start date" }, { status: 400 });
     if (startsOn < earliestStart(todayIST())) return NextResponse.json({ error: "The start date can be at most a year back" }, { status: 400 });
+    const gstin = cleanGstin(body?.gstin);
+    if (gstin === null) return NextResponse.json({ error: "That GSTIN doesn't look right (15 letters and digits, starting with the 2-digit state code)" }, { status: 400 });
+    const businessName = cleanBusinessName(body?.business_name);
+    if (gstin && contactIds.length !== 1) return NextResponse.json({ error: "A GSTIN goes with one client at a time" }, { status: 400 });
+    const ready109 = await gstinReady(db);
+    if (gstin && !ready109) return NextResponse.json({ error: NEEDS_109 }, { status: 409 });
 
     // The clients, filings and the person must be in this account.
     const found = new Set<string>();
@@ -93,7 +104,7 @@ export async function POST(req: Request) {
     if ((ownTypes ?? []).length !== typeIds.length) return NextResponse.json({ error: "Unknown filing" }, { status: 400 });
 
     // Monthly and quarterly (QRMP) versions of the same return can't both be on.
-    const clash = await findClientConflicts(db, ctx.accountId, contactIds, (ownTypes ?? []) as TypeCode[]);
+    const clash = await findClientConflicts(db, ctx.accountId, contactIds, (ownTypes ?? []) as TypeCode[], undefined, gstin);
     if (clash) return NextResponse.json({ error: clash }, { status: 409 });
     if (assignee) {
       const { data: member } = await db.from("profiles").select("user_id").eq("user_id", assignee).eq("account_id", ctx.accountId).maybeSingle();
@@ -108,6 +119,7 @@ export async function POST(req: Request) {
         assignee_id: (assignee as string | null | undefined) ?? null,
         starts_on: startsOn,
         created_by: ctx.userId,
+        ...(ready109 ? { gstin, business_name: gstin ? businessName : null } : {}),
       })),
     );
     if (rows.length > 5000) return NextResponse.json({ error: "Too many at once: add fewer clients or filings" }, { status: 400 });
@@ -115,7 +127,7 @@ export async function POST(req: Request) {
     for (let i = 0; i < rows.length; i += 500) {
       const { data, error } = await db
         .from("client_compliances")
-        .upsert(rows.slice(i, i + 500), { onConflict: "contact_id,compliance_type_id", ignoreDuplicates: true })
+        .upsert(rows.slice(i, i + 500), { onConflict: ready109 ? "contact_id,compliance_type_id,gstin" : "contact_id,compliance_type_id", ignoreDuplicates: true })
         .select("id");
       if (error) {
         if (isMissingSchema(error)) return NextResponse.json({ error: "Run migration 106 first" }, { status: 409 });

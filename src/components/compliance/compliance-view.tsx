@@ -66,6 +66,7 @@ import { SetupWizard } from "./setup-wizard";
 import { EditTypeDialog, ExtendDialog } from "./type-dialogs";
 import { ListSkeleton, LoadError } from "@/components/tasks/list-skeleton";
 import { useAuth } from "@/hooks/use-auth";
+import { registrationLabel } from "@/lib/compliance/gstin";
 import { OTHER_TEAM, SELECT_CLASS, api, teamOrder, useComplianceTypes, useMembers, type ClientFiling, type ComplianceType } from "./shared";
 
 type Section = "upcoming" | "filings" | "clients" | "report";
@@ -915,6 +916,7 @@ function ClientsSection({
                   <div key={r.id} className={cn("flex items-center gap-2 text-xs", !r.active && "opacity-55")}>
                     <span className="min-w-0 flex-1 truncate">
                       <span className="font-medium">{r.type?.name ?? "Filing"}</span>
+                      {r.gstin && <span className="text-primary" title={`GSTIN ${r.gstin}`}> · {registrationLabel(r.gstin, r.business_name)}</span>}
                       <span className="text-muted-foreground"> · {who(r)}</span>
                       {!r.active && <span className="text-muted-foreground"> · paused</span>}
                       {r.starts_on > todayIST() && <span className="text-muted-foreground"> · from {formatDue(r.starts_on)}</span>}

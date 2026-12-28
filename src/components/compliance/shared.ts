@@ -35,6 +35,9 @@ export interface ClientFiling {
   starts_on: string;
   active: boolean;
   notes: string | null;
+  /** Migration 109: '' / missing = the client's main registration. */
+  gstin?: string | null;
+  business_name?: string | null;
   contact: { id: string; name: string | null; phone: string | null; handled_by: string | null } | null;
   type: { id: string; name: string; team: string | null } | null;
   assignee: { full_name: string | null } | null;

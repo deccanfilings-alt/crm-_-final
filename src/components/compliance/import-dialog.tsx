@@ -4,7 +4,8 @@
 // as CSV), check which column is which, see what will happen row by row,
 // then add. Filings can be one column ("GSTR-1; GSTR-3B") or one column per
 // filing with a tick. Clients must already be in Contacts (matched by phone,
-// else exact name). POST /api/compliance/import.
+// else exact name). Optional GSTIN and business name columns: one client can
+// be on several rows, one per GSTIN (migration 109). POST /api/compliance/import.
 
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
@@ -15,15 +16,18 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { Label } from "@/components/ui/label";
 import { parseCsv } from "@/lib/contacts/handler-import";
 import { isTick, MAX_COMPLIANCE_IMPORT_ROWS, type PlannedRow } from "@/lib/compliance/import";
-import { SELECT_CLASS, api } from "./shared";
+import { SELECT_CLASS, api, useComplianceTypes } from "./shared";
 
-type Field = "client" | "phone" | "filings" | "person" | "starts_on";
-const FIELDS: { key: Field; label: string; words: string[]; needed?: boolean }[] = [
+type Field = "client" | "phone" | "filings" | "person" | "starts_on" | "gstin" | "business";
+// start: the heading must begin with the word ("GSTR-9 (annual return)" is a filing, not the filings column).
+const FIELDS: { key: Field; label: string; words: string[]; needed?: boolean; start?: boolean }[] = [
   { key: "client", label: "Client name", words: ["client", "customer", "company", "firm", "name"] },
   { key: "phone", label: "Phone", words: ["phone", "mobile", "whatsapp", "contact"] },
-  { key: "filings", label: "Filings (one cell)", words: ["filing", "compliance", "return", "service"] },
+  { key: "filings", label: "Filings (one cell)", words: ["filing", "compliance", "return", "service"], start: true },
   { key: "person", label: "Who does them", words: ["person", "staff", "handled", "assigned", "executive", "employee"] },
   { key: "starts_on", label: "From date", words: ["start", "from", "since"] },
+  { key: "gstin", label: "GSTIN (if a client has several)", words: ["gstin", "gst no", "gst number"] },
+  { key: "business", label: "Business name (with the GSTIN)", words: ["business", "trade name"] },
 ];
 
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
@@ -32,7 +36,7 @@ function guess(headers: string[]): Record<Field, number> {
   const used = new Set<number>();
   const out = {} as Record<Field, number>;
   for (const f of [...FIELDS].sort((a, b) => (a.key === "client" ? 1 : 0) - (b.key === "client" ? 1 : 0))) {
-    const i = headers.findIndex((h, n) => !used.has(n) && f.words.some((w) => norm(h).includes(w)));
+    const i = headers.findIndex((h, n) => !used.has(n) && f.words.some((w) => (f.start ? norm(h).startsWith(w) : norm(h).includes(w))));
     out[f.key] = i;
     if (i >= 0) used.add(i);
   }
@@ -47,11 +51,12 @@ interface Preview {
 export function ImportDialog({ open, onClose, onDone }: { open: boolean; onClose: () => void; onDone: () => void }) {
   const [fileName, setFileName] = useState("");
   const [table, setTable] = useState<string[][]>([]);
-  const [cols, setCols] = useState<Record<Field, number>>({ client: -1, phone: -1, filings: -1, person: -1, starts_on: -1 });
+  const [cols, setCols] = useState<Record<Field, number>>({ client: -1, phone: -1, filings: -1, person: -1, starts_on: -1, gstin: -1, business: -1 });
   /** Columns that are one filing each (header = filing name, cell = tick). */
   const [tickCols, setTickCols] = useState<Set<number>>(new Set());
   const [preview, setPreview] = useState<Preview | null>(null);
   const [busy, setBusy] = useState(false);
+  const { types } = useComplianceTypes();
 
   const headers = useMemo(() => table[0] ?? [], [table]);
   const body = useMemo(() => table.slice(1), [table]);
@@ -71,8 +76,12 @@ export function ImportDialog({ open, onClose, onDone }: { open: boolean; onClose
     if (rows.length - 1 > MAX_COMPLIANCE_IMPORT_ROWS) return toast.error(`Up to ${MAX_COMPLIANCE_IMPORT_ROWS} rows at a time`);
     setFileName(file.name);
     setTable(rows);
-    setCols(guess(rows[0]));
-    setTickCols(new Set());
+    const guessed = guess(rows[0]);
+    setCols(guessed);
+    // Headings that are exactly a filing's name or code are tick columns (the team templates).
+    const taken = new Set(Object.values(guessed));
+    const exact = (h: string) => types.some((t) => t.active && (norm(t.name) === norm(h) || norm(t.code) === norm(h)));
+    setTickCols(new Set(rows[0].flatMap((h, i) => (!taken.has(i) && h.trim() && exact(h) ? [i] : []))));
     setPreview(null);
   };
 
@@ -88,6 +97,8 @@ export function ImportDialog({ open, onClose, onDone }: { open: boolean; onClose
           filings: [cell(cols.filings), ...ticked].filter(Boolean).join("; "),
           person: cell(cols.person),
           starts_on: cell(cols.starts_on),
+          gstin: cell(cols.gstin),
+          business: cell(cols.business),
         };
       }),
     [body, cols, tickCols, headers],
@@ -251,7 +262,10 @@ export function ImportDialog({ open, onClose, onDone }: { open: boolean; onClose
                   <tbody className="divide-y">
                     {good.slice(0, 200).map((r) => (
                       <tr key={r.line}>
-                        <td className="px-2 py-1 font-medium">{r.contact?.name || r.client_text}</td>
+                        <td className="px-2 py-1 font-medium">
+                          {r.contact?.name || r.client_text}
+                          {r.gstin && <span className="block font-normal text-muted-foreground">{r.business_name || r.gstin}</span>}
+                        </td>
                         <td className="px-2 py-1">{r.filings.filter((f) => f.type_name).map((f) => f.type_name).join(", ")}</td>
                         <td className="px-2 py-1 text-muted-foreground">{r.person_name || "Handled by"}</td>
                       </tr>

@@ -1,6 +1,8 @@
 "use client";
 
 // Add filings to a client (Tasks -> Compliance -> Clients, and the client's Compliance tab).
+// Optionally for one of the client's other businesses: its GSTIN and name
+// (migration 109; one mobile can own several GSTINs).
 
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
@@ -14,6 +16,7 @@ import { Label } from "@/components/ui/label";
 import { todayIST } from "@/lib/dates";
 import { earliestStart } from "@/lib/compliance/conflicts";
 import { describeRule } from "@/lib/compliance/schedule";
+import { cleanGstin } from "@/lib/compliance/gstin";
 import { OTHER_TEAM, SELECT_CLASS, api, teamOrder, type ComplianceType, type Member } from "./shared";
 
 interface Client {
@@ -30,6 +33,7 @@ export function AddFilingsDialog({
   members,
   client,
   existingTypeIds = [],
+  existingLinks,
 }: {
   open: boolean;
   onClose: () => void;
@@ -39,6 +43,8 @@ export function AddFilingsDialog({
   /** Fixed client (from the client page); otherwise pick one here. */
   client?: Client;
   existingTypeIds?: string[];
+  /** `${typeId}|${gstin}` of the filings the client has (per GSTIN); wins over existingTypeIds. */
+  existingLinks?: string[];
 }) {
   const [picked, setPicked] = useState<Client | null>(client ?? null);
   const [query, setQuery] = useState("");
@@ -48,6 +54,8 @@ export function AddFilingsDialog({
   const [person, setPerson] = useState("");
   const [startsOn, setStartsOn] = useState(todayIST());
   const [saving, setSaving] = useState(false);
+  const [gstinText, setGstinText] = useState("");
+  const [business, setBusiness] = useState("");
 
   useEffect(() => {
     if (!open) return;
@@ -57,6 +65,8 @@ export function AddFilingsDialog({
     setChosen(new Set());
     setPerson("");
     setStartsOn(todayIST());
+    setGstinText("");
+    setBusiness("");
   }, [open, client]);
 
   // Client search (only when no client is fixed).
@@ -79,7 +89,11 @@ export function AddFilingsDialog({
 
   const active = useMemo(() => types.filter((t) => t.active), [types]);
   const teams = useMemo(() => teamOrder(active.map((t) => t.team)), [active]);
-  const have = useMemo(() => new Set(existingTypeIds), [existingTypeIds]);
+  const gstin = cleanGstin(gstinText);
+  const have = useMemo(
+    () => (existingLinks ? new Set(existingLinks.filter((k) => k.endsWith(`|${gstin ?? ""}`)).map((k) => k.split("|")[0])) : new Set(existingTypeIds)),
+    [existingLinks, existingTypeIds, gstin],
+  );
 
   const toggle = (id: string) =>
     setChosen((prev) => {
@@ -92,11 +106,18 @@ export function AddFilingsDialog({
   const save = async () => {
     if (!picked) return toast.error("Pick a client");
     if (!chosen.size) return toast.error("Tick at least one filing");
+    if (gstin === null) return toast.error("That GSTIN doesn't look right: 15 letters and digits, starting with the 2-digit state code");
     setSaving(true);
     try {
       const r = await api<{ added: number; tasks_created: number; unassigned: number }>("/api/compliance/clients", {
         method: "POST",
-        body: JSON.stringify({ contact_id: picked.id, type_ids: [...chosen], assignee_id: person || null, starts_on: startsOn }),
+        body: JSON.stringify({
+          contact_id: picked.id,
+          type_ids: [...chosen].filter((id) => !have.has(id)),
+          assignee_id: person || null,
+          starts_on: startsOn,
+          ...(gstin ? { gstin, business_name: business.trim() || null } : {}),
+        }),
       });
       const parts = [`${r.added} filing${r.added === 1 ? "" : "s"} added`];
       if (r.tasks_created) parts.push(`${r.tasks_created} task${r.tasks_created === 1 ? "" : "s"} made`);
@@ -153,8 +174,27 @@ export function AddFilingsDialog({
             </div>
           )}
 
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <Label className="text-xs">GSTIN (only for another business of this client)</Label>
+              <Input
+                value={gstinText}
+                onChange={(e) => setGstinText(e.target.value.toUpperCase())}
+                placeholder="Leave blank for the main one"
+                maxLength={20}
+                className="h-9 font-mono"
+                aria-invalid={gstin === null}
+              />
+              {gstin === null && <p className="text-[11px] text-destructive">15 letters and digits, starting with the 2-digit state code.</p>}
+            </div>
+            <div className="space-y-1.5">
+              <Label className="text-xs">Business name</Label>
+              <Input value={business} onChange={(e) => setBusiness(e.target.value)} placeholder="Shown on its tasks" maxLength={200} disabled={!gstin} className="h-9" />
+            </div>
+          </div>
+
           <div className="space-y-2">
-            <Label className="text-xs">Filings</Label>
+            <Label className="text-xs">Filings{gstin ? ` for ${business.trim() || gstin}` : ""}</Label>
             {teams.map((team) => (
               <div key={team} className="space-y-1">
                 <div className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{team}</div>

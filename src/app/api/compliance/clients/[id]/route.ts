@@ -8,6 +8,7 @@ import { supabaseAdmin } from "@/lib/flows/admin-client";
 import { findClientConflicts, type TypeCode } from "@/lib/compliance/conflict-check";
 import { earliestStart } from "@/lib/compliance/conflicts";
 import { isDate } from "@/lib/compliance/input";
+import { isMissingSchema } from "@/lib/compliance/generate";
 import { todayIST } from "@/lib/dates";
 
 const UUID = /^[0-9a-f-]{36}$/i;
@@ -50,17 +51,16 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     // Switching a filing back on: it mustn't clash with the client's other
     // active filings (monthly vs quarterly GST, src/lib/compliance/conflicts.ts).
     if (patch.active === true) {
-      const { data: link, error: linkErr } = await db
-        .from("client_compliances")
-        .select("id, contact_id, type:compliance_types(id, code, name)")
-        .eq("id", id)
-        .eq("account_id", ctx.accountId)
-        .maybeSingle();
-      if (linkErr) throw linkErr;
+      const one = (fields: string) => db.from("client_compliances").select(fields).eq("id", id).eq("account_id", ctx.accountId).maybeSingle();
+      let res = await one("id, contact_id, gstin, type:compliance_types(id, code, name)");
+      // Before migration 109 there is no GSTIN column.
+      if (res.error && isMissingSchema(res.error)) res = await one("id, contact_id, type:compliance_types(id, code, name)");
+      if (res.error) throw res.error;
+      const link = res.data as unknown as { id: string; contact_id: string; gstin?: string | null; type: TypeCode | null } | null;
       if (!link) return NextResponse.json({ error: "Not found" }, { status: 404 });
-      const type = (link as unknown as { type: TypeCode | null }).type;
+      const type = link.type;
       if (type) {
-        const clash = await findClientConflicts(db, ctx.accountId, [link.contact_id as string], [type], link.id as string);
+        const clash = await findClientConflicts(db, ctx.accountId, [link.contact_id], [type], link.id, link.gstin ?? "");
         if (clash) return NextResponse.json({ error: clash.replace("Nothing was added.", "It stays paused.") }, { status: 409 });
       }
     }

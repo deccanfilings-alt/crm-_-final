@@ -2,11 +2,14 @@
 // A sheet saved as CSV, one row per client: client name and/or phone, the
 // filings they have, who does them (optional) and from when (optional).
 // Filings can be one cell ("GSTR-1; GSTR-3B; TDS") or one column per filing
-// with a tick (Y / Yes / 1 / ✓ / x). Pure; the API loads the account's
-// clients, filings and team and calls planComplianceImport.
+// with a tick (Y / Yes / 1 / ✓ / x). Optional GSTIN and business name
+// (migration 109): one mobile can own several businesses, so the same client
+// can be on several rows, one per GSTIN, each with its own filings. Pure; the
+// API loads the account's clients, filings and team and calls planComplianceImport.
 
 import { matchStaff, phoneKey, type Member } from "@/lib/contacts/handler-import";
 import { describeConflict, earliestStart, findConflict } from "./conflicts";
+import { cleanBusinessName, cleanGstin, linkKey } from "./gstin";
 
 export const MAX_COMPLIANCE_IMPORT_ROWS = 5000;
 
@@ -18,6 +21,9 @@ export interface ImportInput {
   filings: string;
   person: string;
   starts_on: string;
+  /** Migration 109: which registration these filings are for (blank = the main one). */
+  gstin?: string;
+  business?: string;
 }
 
 export interface ImportType {
@@ -51,6 +57,9 @@ export interface PlannedRow {
   person_text: string;
   person_id: string | null;
   starts_on: string;
+  /** "" = the client's main registration. */
+  gstin: string;
+  business_name: string | null;
 }
 
 export interface PlannedLink {
@@ -58,6 +67,9 @@ export interface PlannedLink {
   type_id: string;
   assignee_id: string | null;
   starts_on: string;
+  /** Only when the row had a GSTIN. */
+  gstin?: string;
+  business_name?: string | null;
 }
 
 const key = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "");
@@ -121,8 +133,10 @@ export function planComplianceImport(
     contacts: readonly ImportContact[];
     members: readonly Member[];
     today: string;
-    /** contact id -> codes of the filings the client already has on (for the monthly/QRMP check). */
+    /** `${contactId}|${gstin}` -> codes of the filings already on for that GSTIN (for the monthly/QRMP check). */
     existing?: ReadonlyMap<string, readonly string[]>;
+    /** linkKey(contact, type, gstin) of every filing the clients already have (on or paused). */
+    existingLinks?: ReadonlySet<string>;
   },
 ): { rows: PlannedRow[]; links: PlannedLink[] } {
   const codeOf = new Map(ctx.types.map((t) => [t.id, t.code]));
@@ -167,16 +181,28 @@ export function planComplianceImport(
       if (!personId && !problem) problem = `"${r.person.trim()}" isn't on the team`;
     }
 
+    const gstin = cleanGstin(r.gstin ?? "");
+    const business = gstin ? cleanBusinessName(r.business ?? "") : null;
+    if (gstin === null && !problem) problem = `GSTIN "${(r.gstin ?? "").trim()}" doesn't look right`;
+    // The client already has this filing with no GSTIN: adding it again for a
+    // GSTIN would make two tasks a month for one business.
+    if (gstin && contact && !problem) {
+      const dup = known.find((f) => ctx.existingLinks?.has(linkKey(contact!.id, f.type_id!, "")));
+      if (dup) problem = `Already has ${dup.type_name} with no GSTIN: remove that one on the client's Compliance tab, then import again`;
+    }
+
     const start = parseStart(r.starts_on, ctx.today);
     if (!start && !problem) problem = `Start date "${r.starts_on.trim()}" isn't a date`;
     else if (start && start < floor && !problem) problem = "Start date can be at most a year back";
 
     // Monthly and quarterly (QRMP) versions of one return can't go together.
+    // Per GSTIN: one business can be monthly while another is quarterly.
     if (!problem && contact) {
-      const set = new Set([...(willHave.get(contact.id) ?? ctx.existing?.get(contact.id) ?? []), ...known.map((f) => codeOf.get(f.type_id!) ?? "")]);
+      const reg = `${contact.id}|${gstin ?? ""}`;
+      const set = new Set([...(willHave.get(reg) ?? ctx.existing?.get(reg) ?? []), ...known.map((f) => codeOf.get(f.type_id!) ?? "")]);
       const pair = findConflict(set);
       if (pair) problem = `Would have both ${describeConflict(pair, nameOf)}: pick one`;
-      else willHave.set(contact.id, set);
+      else willHave.set(reg, set);
     }
 
     planned.push({
@@ -188,10 +214,18 @@ export function planComplianceImport(
       person_text: r.person.trim(),
       person_id: personId,
       starts_on: start ?? ctx.today,
+      gstin: gstin ?? "",
+      business_name: business,
     });
     if (!problem && contact) {
       for (const f of known) {
-        links.set(`${contact.id}|${f.type_id}`, { contact_id: contact.id, type_id: f.type_id!, assignee_id: personId, starts_on: start ?? ctx.today });
+        links.set(linkKey(contact.id, f.type_id!, gstin), {
+          contact_id: contact.id,
+          type_id: f.type_id!,
+          assignee_id: personId,
+          starts_on: start ?? ctx.today,
+          ...(gstin ? { gstin, business_name: business } : {}),
+        });
       }
     }
   }

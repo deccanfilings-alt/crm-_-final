@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { useAuth } from "@/hooks/use-auth";
 import { todayIST } from "@/lib/dates";
 import { formatDue, nextOccurrences } from "@/lib/compliance/schedule";
+import { registrationLabel } from "@/lib/compliance/gstin";
 import { cn } from "@/lib/utils";
 import { AddFilingsDialog } from "./add-filings-dialog";
 import { api, useComplianceTypes, useMembers, type ClientFiling } from "./shared";
@@ -87,7 +88,7 @@ export function ContactComplianceTab({ contactId, contactName, contactPhone }: {
         </p>
       ) : (
         <div className="space-y-1.5">
-          {rows.map((r) => {
+          {[...rows].sort((a, b) => (a.gstin ?? "").localeCompare(b.gstin ?? "")).map((r) => {
             const t = typeById.get(r.compliance_type_id);
             const from = r.starts_on > today ? r.starts_on : today;
             const next = t ? nextOccurrences(t.rule, from, 1)[0] : undefined;
@@ -98,6 +99,11 @@ export function ContactComplianceTab({ contactId, contactName, contactPhone }: {
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5">
                     <span className="truncate font-semibold">{r.type?.name ?? "Filing"}</span>
+                    {r.gstin && (
+                      <span className="truncate rounded bg-primary/10 px-1 text-[10px] text-primary" title={`GSTIN ${r.gstin}`}>
+                        {registrationLabel(r.gstin, r.business_name)}
+                      </span>
+                    )}
                     {r.type?.team && <span className="rounded border px-1 text-[10px] text-muted-foreground">{r.type.team}</span>}
                     {!r.active && <span className="text-[10px] text-muted-foreground">paused</span>}
                   </div>
@@ -128,7 +134,7 @@ export function ContactComplianceTab({ contactId, contactName, contactPhone }: {
         types={types}
         members={members}
         client={{ id: contactId, name: contactName, phone: contactPhone }}
-        existingTypeIds={rows.map((r) => r.compliance_type_id)}
+        existingLinks={rows.map((r) => `${r.compliance_type_id}|${r.gstin ?? ""}`)}
       />
     </div>
   );

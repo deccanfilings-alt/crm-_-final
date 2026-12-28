@@ -21,14 +21,18 @@ import type { ActionItem } from "@/components/tasks/types";
 import { todayIST } from "@/lib/dates";
 import { formatDue } from "@/lib/compliance/schedule";
 import { cn } from "@/lib/utils";
+import { registrationLabel } from "@/lib/compliance/gstin";
 import { api } from "./shared";
 import { useAuth } from "@/hooks/use-auth";
 
 type BoardTask = ActionItem & { docs_received_on?: string | null; filed_on?: string | null; arn?: string | null };
 interface BoardRow {
+  key?: string;
   contact_id: string;
+  /** Migration 109: '' / missing = the client's main registration. */
+  gstin?: string;
   contact: { id: string; name: string | null; phone?: string | null } | null;
-  link: { id: string; active: boolean; starts_on: string; assignee?: { full_name: string | null } | null } | null;
+  link: { id: string; active: boolean; starts_on: string; business_name?: string | null; assignee?: { full_name: string | null } | null } | null;
   task: BoardTask | null;
 }
 interface Board {
@@ -44,6 +48,12 @@ const COLS: { key: Exclude<Col, "none">; label: string }[] = [
   { key: "doing", label: "In progress" },
   { key: "filed", label: "Filed" },
 ];
+
+/** "Ravi Kumar · Sri Sai Traders" for a client's other business. */
+function rowName(r: BoardRow): string {
+  const reg = registrationLabel(r.gstin, r.link?.business_name);
+  return `${r.contact?.name || "Client"}${reg ? ` · ${reg}` : ""}`;
+}
 
 function colOf(r: BoardRow): Col {
   const t = r.task;
@@ -106,7 +116,7 @@ export function PeriodBoard({
       if (!m.has(c)) m.set(c, []);
       m.get(c)!.push(r);
     }
-    for (const list of m.values()) list.sort((a, b) => (a.contact?.name ?? "").localeCompare(b.contact?.name ?? ""));
+    for (const list of m.values()) list.sort((a, b) => rowName(a).localeCompare(rowName(b)));
     return m;
   }, [board]);
 
@@ -159,7 +169,7 @@ export function PeriodBoard({
 
           {(byCol.get("none")?.length ?? 0) > 0 && (
             <div className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs">
-              <strong>No task yet for:</strong> {byCol.get("none")!.map((r) => r.contact?.name || "a client").join(", ")}. Press <em>Make tasks now</em>, or check the client&apos;s start date and person.
+              <strong>No task yet for:</strong> {byCol.get("none")!.map(rowName).join(", ")}. Press <em>Make tasks now</em>, or check the client&apos;s start date and person.
             </div>
           )}
 
@@ -178,7 +188,9 @@ export function PeriodBoard({
                     return (
                       <div key={t.id} className="space-y-1.5 rounded-md border bg-card p-2 text-xs shadow-xs">
                         <button type="button" onClick={() => setOpenTask(t)} className="block w-full text-left">
-                          <div className="truncate text-sm font-medium">{r.contact?.name || "Client"}</div>
+                          <div className="truncate text-sm font-medium" title={r.gstin ? `GSTIN ${r.gstin}` : undefined}>
+                            {rowName(r)}
+                          </div>
                           <div className="truncate text-muted-foreground">{t.assignee?.full_name || r.link?.assignee?.full_name || "—"}</div>
                         </button>
                         {c.key === "filed" ? (
