@@ -51,6 +51,7 @@ import { MergeContactModal } from './merge-contact-modal';
 import { ContactRecurrencesTab } from './contact-recurrences-tab';
 import { ContactComplianceTab } from '@/components/compliance/contact-compliance-tab';
 import { ContactEmailsTab } from './contact-emails-tab';
+import { WriteEmailDialog } from '@/components/email/write-email-dialog';
 
 interface ContactDetailViewProps {
   open: boolean;
@@ -100,6 +101,7 @@ export function ContactDetailView({
 
   // Deals tab
   const [deals, setDeals] = useState<Deal[]>([]);
+  const [emailing, setEmailing] = useState(false);
   const [loadingDeals, setLoadingDeals] = useState(false);
 
   const fetchContact = useCallback(async () => {
@@ -436,11 +438,21 @@ export function ContactDetailView({
                       )}
                     </button>
                     {contact.email && (
-                      <span className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => setEmailing(true)}
+                        className="flex items-center gap-1 hover:text-primary transition-colors cursor-pointer"
+                        title="Write an email"
+                      >
                         <Mail className="size-3" />
                         {contact.email}
-                      </span>
+                      </button>
                     )}
+                    <WriteEmailDialog
+                      open={emailing}
+                      onClose={() => setEmailing(false)}
+                      defaults={{ to: contact.email ?? '', contactId: contact.id, contactName: contact.name ?? null }}
+                    />
                     {contact.company && (
                       <span className="flex items-center gap-1">
                         <Building2 className="size-3" />
@@ -734,7 +746,7 @@ export function ContactDetailView({
 
               {/* Client emails (migration 097) */}
               <TabsContent value="emails" className="flex-1 overflow-y-auto px-4 py-3">
-                <ContactEmailsTab key={contact.id} contactId={contact.id} contactEmail={contact.email ?? null} />
+                <ContactEmailsTab key={contact.id} contactId={contact.id} contactEmail={contact.email ?? null} contactName={contact.name ?? null} />
               </TabsContent>
 
               {/* Deals Tab */}

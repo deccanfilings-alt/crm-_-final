@@ -1,12 +1,17 @@
 "use client";
 
-// Client emails on a contact (migration 097, docs/email.md). Read-only:
-// the list comes from the mailbox sync and from emails sent by the CRM.
-// Bodies are plain text, loaded when a row is opened.
+// Client emails on a contact (migration 097, docs/email.md): the list comes
+// from the mailbox sync and from emails sent by the CRM. Bodies are plain
+// text, loaded when a row is opened. Write email / Reply send from the firm
+// mailbox (POST /api/email/send) and the sent email shows here.
 
 import { useCallback, useEffect, useState } from "react";
 import { format } from "date-fns";
-import { ArrowDownLeft, ArrowUpRight, ChevronDown, ChevronRight, Loader2, Mail, Paperclip } from "lucide-react";
+import { ArrowDownLeft, ArrowUpRight, ChevronDown, ChevronRight, Loader2, Mail, Paperclip, PenLine, Reply } from "lucide-react";
+
+import { Button } from "@/components/ui/button";
+import { WriteEmailDialog, type WriteEmailDefaults } from "@/components/email/write-email-dialog";
+import { quoteEmail, replySubject } from "@/lib/email/compose";
 
 import { createClient } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
@@ -33,7 +38,8 @@ function size(n: number | null): string {
   return n > 1_000_000 ? ` · ${(n / 1_000_000).toFixed(1)} MB` : ` · ${Math.max(1, Math.round(n / 1000))} KB`;
 }
 
-export function ContactEmailsTab({ contactId, contactEmail }: { contactId: string; contactEmail: string | null }) {
+export function ContactEmailsTab({ contactId, contactEmail, contactName }: { contactId: string; contactEmail: string | null; contactName?: string | null }) {
+  const [writing, setWriting] = useState<WriteEmailDefaults | null>(null);
   const [rows, setRows] = useState<EmailRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [notReady, setNotReady] = useState(false);
@@ -87,6 +93,11 @@ export function ContactEmailsTab({ contactId, contactEmail }: { contactId: strin
 
   return (
     <div className="space-y-2">
+      <div className="flex justify-end">
+        <Button size="sm" className="h-8 gap-1.5" onClick={() => setWriting({ to: contactEmail ?? "", contactId, contactName })}>
+          <PenLine className="h-3.5 w-3.5" /> Write email
+        </Button>
+      </div>
       <p className="text-xs text-muted-foreground">
         {contactEmail
           ? `Emails to and from ${contactEmail}, from the team's connected mailboxes and the CRM. New mail shows within about 5 minutes.`
@@ -152,6 +163,18 @@ export function ContactEmailsTab({ contactId, contactEmail }: { contactId: strin
                       {bodies[r.id] || "(no text: open the mailbox to see this email)"}
                     </pre>
                   )}
+                  {r.direction === "in" && r.from_address && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-7 gap-1.5 text-xs"
+                      onClick={() =>
+                        setWriting({ to: r.from_address ?? "", subject: replySubject(r.subject), quote: quoteEmail(r, bodies[r.id]), contactId, contactName })
+                      }
+                    >
+                      <Reply className="h-3.5 w-3.5" /> Reply
+                    </Button>
+                  )}
                   {r.attachments?.length > 0 && (
                     <ul className="text-xs text-muted-foreground">
                       {r.attachments.map((a, i) => (
@@ -161,7 +184,9 @@ export function ContactEmailsTab({ contactId, contactEmail }: { contactId: strin
                           {size(a.size)}
                         </li>
                       ))}
-                      <li className="pt-0.5">Attachments stay in the mailbox: open it there to download them.</li>
+                      <li className="pt-0.5">
+                        {r.source === "crm" ? "Sent from the CRM: the files aren't kept here." : "Attachments stay in the mailbox: open it there to download them."}
+                      </li>
                     </ul>
                   )}
                 </div>
@@ -180,6 +205,16 @@ export function ContactEmailsTab({ contactId, contactEmail }: { contactId: strin
           Show older emails
         </button>
       )}
+
+      <WriteEmailDialog
+        open={writing !== null}
+        defaults={writing ?? undefined}
+        onClose={() => setWriting(null)}
+        onSent={() => {
+          setLoading(true);
+          void load(0);
+        }}
+      />
     </div>
   );
 }

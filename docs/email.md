@@ -14,6 +14,22 @@
 
 Every email the CRM sends is also logged on the Emails tab of each contact it went to (`recordSentEmail`).
 
+## Write email (28 Dec 2026)
+
+Anyone but a viewer can write an ordinary email from the CRM:
+
+- **A client's page:** click their email address under the name, or **Write email** on the Emails tab (To is filled in).
+- **Reply:** open a received email (client's Emails tab, or the Emails page) and press **Reply**: To, "Re: subject" and
+  the quoted email are filled in.
+- **Emails page:** **Write email** at the top (To empty).
+
+To and CC (up to 5 each, separated by commas), Subject, Message (the signature "Regards, <your name>, Deccan Filings"
+is filled in and can be changed), and up to 5 files, 8 MB in all (program files such as .exe are refused). It goes
+out from the firm mailbox (`SMTP_USER`, sender name `SMTP_FROM_NAME` or "Deccan Filings"); replies come back to that
+mailbox. The email is logged on the Emails tab of every client it went to and of the client it was written from;
+the files themselves aren't kept, only their names and sizes. `POST /api/email/send` (multipart), 20 emails per
+person per 10 minutes. No migration.
+
 ## Client emails on contacts (migration 097)
 
 **Mailboxes.** Each person connects their own mailbox in **Settings → My email** (several are fine):

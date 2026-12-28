@@ -98,6 +98,10 @@ export interface SentEmailLog {
   subject: string;
   text: string;
   messageId: string;
+  /** Names and sizes only (the files themselves aren't kept). */
+  attachments?: { name: string; size: number | null }[];
+  /** Log it on these contacts too (the client it was written from), whatever their saved address. */
+  contactIds?: string[];
 }
 
 /**
@@ -109,7 +113,7 @@ export async function recordSentEmail(getAdmin: () => SupabaseClient, mail: Sent
     const admin = getAdmin();
     const recipients = [...mail.to, ...(mail.cc ?? [])];
     const index = await loadContactIndex(admin, mail.accountId, [mail.from]);
-    const ids = matchContacts(index, recipients);
+    const ids = [...new Set([...matchContacts(index, recipients), ...(mail.contactIds ?? [])])];
     if (!ids.length) return 0;
     const key = (mail.messageId || `crm:${Date.now()}:${Math.random().toString(36).slice(2)}`).slice(0, 500);
     const body = toStoredBody(mail.text);
@@ -127,6 +131,7 @@ export async function recordSentEmail(getAdmin: () => SupabaseClient, mail: Sent
       subject: mail.subject.slice(0, 500),
       snippet: snippetOf(body),
       body_text: body,
+      ...(mail.attachments?.length ? { attachments: mail.attachments.slice(0, 50) } : {}),
       sent_at: new Date().toISOString(),
       created_by: mail.userId,
     }));
