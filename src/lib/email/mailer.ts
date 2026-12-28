@@ -57,6 +57,8 @@ export interface OutgoingEmail {
   /** Shown as the sender name, e.g. "Deccan Filings". */
   fromName?: string;
   replyTo?: string;
+  /** Files sent with the email (Write email: up to 8 MB in all). */
+  attachments?: { filename: string; content: Buffer; contentType?: string }[];
 }
 
 export async function sendEmail(mail: OutgoingEmail): Promise<{ messageId: string }> {
@@ -71,6 +73,7 @@ export async function sendEmail(mail: OutgoingEmail): Promise<{ messageId: strin
     subject: mail.subject.replace(/[\r\n]+/g, " ").slice(0, 200),
     html: mail.html,
     text: mail.text,
+    attachments: mail.attachments?.length ? mail.attachments : undefined,
   });
   return { messageId: String(info.messageId ?? "") };
 }

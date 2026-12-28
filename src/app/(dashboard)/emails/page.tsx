@@ -15,7 +15,9 @@ import {
   Loader2,
   Mail,
   Paperclip,
+  PenLine,
   RefreshCw,
+  Reply,
   Search,
   Settings2,
 } from "lucide-react";
@@ -23,6 +25,8 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ContactDetailView } from "@/components/contacts/contact-detail-view";
+import { WriteEmailDialog, type WriteEmailDefaults } from "@/components/email/write-email-dialog";
+import { quoteEmail, replySubject } from "@/lib/email/compose";
 import { createClient } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
 
@@ -73,6 +77,7 @@ export default function EmailsPage() {
   const [names, setNames] = useState<Record<string, string>>({});
   const [boxes, setBoxes] = useState<Mailbox[]>([]);
   const [contactId, setContactId] = useState<string | null>(null);
+  const [writing, setWriting] = useState<WriteEmailDefaults | null>(null);
 
   const load = useCallback(
     async (offset: number) => {
@@ -142,6 +147,9 @@ export default function EmailsPage() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <Button size="sm" className="gap-1.5" onClick={() => setWriting({})}>
+            <PenLine className="h-4 w-4" /> Write email
+          </Button>
           <Button size="sm" variant="outline" onClick={refresh} disabled={loading} aria-label="Refresh">
             <RefreshCw className={cn("h-4 w-4", loading && "animate-spin")} />
           </Button>
@@ -258,10 +266,28 @@ export default function EmailsPage() {
                         {bodies[r.id] || "(no text: open the mailbox to see this email)"}
                       </pre>
                     )}
+                    {r.direction === "in" && r.from_address && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-7 gap-1.5 text-xs"
+                        onClick={() =>
+                          setWriting({
+                            to: r.from_address ?? "",
+                            subject: replySubject(r.subject),
+                            quote: quoteEmail(r, bodies[r.id]),
+                            contactId: r.contact_id,
+                            contactName: r.contact?.name ?? null,
+                          })
+                        }
+                      >
+                        <Reply className="h-3.5 w-3.5" /> Reply
+                      </Button>
+                    )}
                     {r.attachments?.length > 0 && (
                       <p className="text-xs text-muted-foreground">
                         <Paperclip className="mr-1 inline size-3" />
-                        {r.attachments.map((a) => a.name).join(", ")} · attachments stay in the mailbox.
+                        {r.attachments.map((a) => a.name).join(", ")} · {r.source === "crm" ? "sent from the CRM (files aren't kept)" : "attachments stay in the mailbox"}.
                       </p>
                     )}
                   </div>
@@ -301,6 +327,15 @@ export default function EmailsPage() {
       )}
 
       <ContactDetailView open={!!contactId} onOpenChange={(o) => !o && setContactId(null)} contactId={contactId} onUpdated={() => {}} />
+      <WriteEmailDialog
+        open={writing !== null}
+        defaults={writing ?? undefined}
+        onClose={() => setWriting(null)}
+        onSent={() => {
+          setLoading(true);
+          void load(0);
+        }}
+      />
     </div>
   );
 }
