@@ -734,6 +734,10 @@ export interface TeamChatAttachment {
   size?: number;
   type?: string;
   mime_type?: string;
+  /** Photos: a small preview copy in the same bucket, and the photo's size. */
+  thumb_path?: string;
+  width?: number;
+  height?: number;
 }
 
 export interface TeamMessageReaction {

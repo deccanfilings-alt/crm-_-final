@@ -8,8 +8,6 @@ import {
   Shield,
   UserCog,
   UserCheck,
-  FileText,
-  Download,
   Megaphone,
   Users,
   CircleDot,
@@ -19,15 +17,17 @@ import {
   Check,
   X,
   CornerUpLeft,
-  ZoomIn,
   CheckSquare,
   MoreHorizontal,
   RotateCw,
   AlertCircle,
   Clock,
 } from "lucide-react"
-import { Dialog, DialogContent } from "@/components/ui/dialog"
-import { createClient } from "@/lib/supabase/client"
+import { PhotoGrid, type GridTile } from "@/components/media/photo-grid"
+import { FileCard } from "@/components/media/file-card"
+import { VoiceNote } from "@/components/media/voice-note"
+import { useMediaGallery } from "@/components/media/gallery-context"
+import { attachmentKey, attachmentLinks } from "@/lib/team-chat/media"
 import { cn } from "@/lib/utils"
 import { splitLinks } from "@/lib/team-chat/linkify"
 import { buildMentionRegex } from "@/lib/team-chat/mentions"
@@ -54,46 +54,6 @@ interface TeamMessageBubbleProps {
 }
 
 
-// Module-level signed URL cache
-const signedUrlCache = new Map<string, { url: string; expiresAt: number }>()
-
-async function getSignedUrls(paths: string[]): Promise<Record<string, string>> {
-  const now = Date.now()
-  const result: Record<string, string> = {}
-  const missingPaths: string[] = []
-
-  for (const path of paths) {
-    const cached = signedUrlCache.get(path)
-    if (cached && cached.expiresAt > now + 300_000) {
-      result[path] = cached.url
-    } else {
-      missingPaths.push(path)
-    }
-  }
-
-  if (missingPaths.length > 0) {
-    try {
-      const supabase = createClient()
-      const { data, error } = await supabase.storage
-        .from("team-chat-files")
-        .createSignedUrls(missingPaths, 3600)
-
-      if (!error && data) {
-        const expiresAt = now + 3600 * 1000
-        data.forEach((item) => {
-          if (item.signedUrl && item.path) {
-            signedUrlCache.set(item.path, { url: item.signedUrl, expiresAt })
-            result[item.path] = item.signedUrl
-          }
-        })
-      }
-    } catch (err) {
-      console.error("[team-chat] Failed to fetch signed URLs:", err)
-    }
-  }
-
-  return result
-}
 
 export function TeamMessageBubble({
   message,
@@ -116,8 +76,7 @@ export function TeamMessageBubble({
   const [isEditing, setIsEditing] = useState(false)
   const [editContent, setEditContent] = useState(message.content || "")
   const [isSavingEdit, setIsSavingEdit] = useState(false)
-  const [lightboxImage, setLightboxImage] = useState<string | null>(null)
-  const [signedUrls, setSignedUrls] = useState<Record<string, string>>({})
+  const gallery = useMediaGallery()
   // Phones / tablets have no hover: the ⋯ button shows the actions.
   const [actionsOpen, setActionsOpen] = useState(false)
   const localStatus = message.local_status
@@ -132,22 +91,6 @@ export function TeamMessageBubble({
     // Only when a new request comes in, not when the text changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editRequest])
-
-  React.useEffect(() => {
-    const paths = (message.attachments || [])
-      .map((a: TeamChatAttachment) => a.path)
-      .filter((p): p is string => Boolean(p))
-
-    if (paths.length > 0) {
-      let active = true
-      getSignedUrls(paths).then((urls) => {
-        if (active) setSignedUrls(urls)
-      })
-      return () => {
-        active = false
-      }
-    }
-  }, [message.attachments])
 
   const isAuthor = currentUserId === message.sender_id
   const canEdit = isAuthor && !isPending
@@ -294,7 +237,7 @@ export function TeamMessageBubble({
                   src={token.value}
                   alt="GIF"
                   className="max-h-64 max-w-sm rounded-xl object-contain border border-border shadow-xs cursor-pointer hover:opacity-95"
-                  onClick={() => setLightboxImage(token.value)}
+                  onClick={() => window.open(token.value, "_blank", "noopener")}
                   loading="lazy"
                 />
               </div>
@@ -317,111 +260,36 @@ export function TeamMessageBubble({
     })
   }
 
-  // Render multimedia attachments using signed links or legacy public URLs
+  // Photos and videos as a WhatsApp-style grid (tap opens the full-screen
+  // viewer); voice notes with speed; files as cards with Download.
   const renderAttachments = () => {
-    if (!message.attachments || message.attachments.length === 0) return null
-
+    const atts = message.attachments || []
+    if (atts.length === 0) return null
+    const tiles: GridTile[] = []
+    const others: React.ReactNode[] = []
+    atts.forEach((att: TeamChatAttachment, i: number) => {
+      const l = attachmentLinks(att)
+      if (!l.view) return
+      const key = attachmentKey(message.id, i)
+      if (l.kind === "image" || l.kind === "video") {
+        tiles.push({ key, kind: l.kind, src: l.kind === "image" ? l.thumb : l.view, name: att.name, width: att.width, height: att.height })
+      } else if (l.kind === "audio") {
+        others.push(<VoiceNote key={key} src={l.view} downloadUrl={l.download} label={att.name?.includes("voice_note") ? "Voice message" : att.name} />)
+      } else {
+        others.push(<FileCard key={key} name={att.name} size={att.size} mime={att.mime_type || att.type} openUrl={l.view} downloadUrl={l.download} />)
+      }
+    })
+    const openTile = (key: string) => {
+      if (gallery && !isPending) gallery.open(key)
+      else {
+        const t = tiles.find((x) => x.key === key)
+        if (t) window.open(t.src, "_blank", "noopener")
+      }
+    }
     return (
-      <div className={cn("flex flex-wrap gap-2 mt-2", isAuthor ? "justify-end" : "justify-start")}>
-        {message.attachments.map((att: TeamChatAttachment, i: number) => {
-          const fileUrl = (att.path && signedUrls[att.path]) || att.url || ""
-          const fileType = (att.mime_type || att.type || "").toLowerCase()
-          const fileName = (att.name || "").toLowerCase()
-
-          const isImageOrGif =
-            fileType.startsWith("image/") ||
-            fileName.endsWith(".gif") ||
-            fileName.endsWith(".png") ||
-            fileName.endsWith(".jpg") ||
-            fileName.endsWith(".jpeg") ||
-            fileName.endsWith(".webp") ||
-            fileUrl.toLowerCase().includes(".gif") ||
-            fileUrl.toLowerCase().includes(".png") ||
-            fileUrl.toLowerCase().includes(".jpg") ||
-            fileUrl.toLowerCase().includes(".webp")
-
-          const isVideo =
-            fileType.startsWith("video/") ||
-            fileName.endsWith(".mp4") ||
-            fileName.endsWith(".webm") ||
-            fileUrl.toLowerCase().includes(".mp4") ||
-            fileUrl.toLowerCase().includes(".webm")
-
-          const isAudio =
-            fileType.startsWith("audio/") ||
-            fileName.endsWith(".mp3") ||
-            fileName.endsWith(".ogg") ||
-            fileName.endsWith(".wav") ||
-            fileName.includes("voice_note")
-
-          if (isImageOrGif) {
-            return (
-              <div
-                key={i}
-                className="relative group/att rounded-xl overflow-hidden border border-border shadow-xs max-w-sm cursor-pointer"
-                onClick={() => setLightboxImage(fileUrl)}
-              >
-                <img
-                  src={fileUrl}
-                  alt={att.name}
-                  className="max-h-72 w-auto object-contain transition-transform group-hover/att:scale-[1.02]"
-                  loading="lazy"
-                />
-                <div className="absolute inset-0 bg-black/30 opacity-0 group-hover/att:opacity-100 transition-opacity flex items-center justify-center text-white">
-                  <ZoomIn className="h-6 w-6" />
-                </div>
-              </div>
-            )
-          }
-
-          if (isVideo) {
-            return (
-              <div key={i} className="rounded-xl overflow-hidden border border-border shadow-xs max-w-sm">
-                <video src={fileUrl} controls className="max-h-72 w-full rounded-xl" />
-              </div>
-            )
-          }
-
-          if (isAudio) {
-            return (
-              <div key={i} className="w-full max-w-sm rounded-xl border border-border bg-card p-2.5 shadow-xs">
-                <div className="flex items-center gap-2 mb-1.5">
-                  <span className="text-[11px] font-medium text-foreground">
-                    🎤 Voice Message
-                  </span>
-                  <span className="text-[10px] text-muted-foreground ml-auto">
-                    {att.size ? `${(att.size / 1024).toFixed(1)} KB` : ""}
-                  </span>
-                </div>
-                <audio src={fileUrl} controls className="w-full h-8" />
-              </div>
-            )
-          }
-
-          // Document / other file
-          return (
-            <a
-              key={i}
-              href={fileUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex items-center gap-2.5 rounded-xl border border-border bg-card px-3 py-2 text-xs hover:bg-muted/80 transition-colors shadow-xs"
-            >
-              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                <FileText className="h-4 w-4" />
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="truncate font-medium max-w-[180px]">{att.name}</div>
-                {att.size && (
-                  <div className="text-[10px] text-muted-foreground">
-                    {(att.size / 1024).toFixed(1)} KB
-                  </div>
-                )}
-              </div>
-              <Download className="h-4 w-4 text-muted-foreground shrink-0" />
-            </a>
-          )
-        })}
+      <div className={cn("mt-2 flex flex-col gap-2", isAuthor ? "items-end" : "items-start")}>
+        {tiles.length > 0 && <PhotoGrid tiles={tiles} onOpen={openTile} />}
+        {others}
       </div>
     )
   }
@@ -761,18 +629,6 @@ export function TeamMessageBubble({
         )}
       </div>
 
-      {/* Lightbox Dialog */}
-      {lightboxImage && (
-        <Dialog open={Boolean(lightboxImage)} onOpenChange={() => setLightboxImage(null)}>
-          <DialogContent className="max-w-4xl p-2 bg-black/90 border-none shadow-2xl flex items-center justify-center">
-            <img
-              src={lightboxImage}
-              alt="Enlarged preview"
-              className="max-h-[85vh] max-w-full rounded-lg object-contain"
-            />
-          </DialogContent>
-        </Dialog>
-      )}
     </>
   )
 }

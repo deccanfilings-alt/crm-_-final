@@ -40,3 +40,31 @@ Below tablet width the chat list fills the screen; opening a chat shows it full
 screen with a back arrow. On touch screens the **⋯** button next to a message
 shows its actions (react, reply, make a task, edit, delete). With a keyboard,
 Tab reaches the same actions.
+
+## Photos, videos and files (also in Inbox)
+
+Team Chat and Inbox share the same pieces (`src/components/media/`):
+
+- **In the chat:** one photo keeps its shape (grey placeholder while it
+  loads); several photos in one message become a 2×2 grid with "+N". Videos
+  show a play button. Voice notes have play/pause, a seek bar, 1× / 1.5× / 2×
+  speed and Download. Files show as cards with a PDF / XLS / DOC tile, size,
+  Open and Download.
+- **Full-screen viewer** (tap a photo or video): sender and time, Download,
+  Open in a new tab, Reply, Show in chat; ← / → or swipe through every photo
+  and video in the chat; zoom with scroll, double-click, pinch or + / −, drag
+  to move; Esc closes.
+- **Media, files and links** (picture icon in the chat header): every photo,
+  file and link in the chat, newest first, each with Show in chat. Team Chat
+  asks the server for the whole chat (latest 500 messages with files or
+  links); Inbox already has the whole conversation loaded.
+- **Download** always saves: links go to routes that answer "save as"
+  (`?download=<name>` on `/api/whatsapp/media/<id>` and
+  `/api/media/chat-media/<path>`, and `/api/team-chat/files?path=…&download=…`).
+  The old Inbox button opened a `blob:` pop-up, which the Workspace app
+  blocks, so it did nothing there.
+- Team Chat photos sent from now on also get a small preview copy
+  (`thumb_<name>.jpg`, longest side 480px) so chats load fast on phones.
+  Older photos use the full file. You can now attach up to 10 files at once.
+- `/api/team-chat/files` checks that the file belongs to your account and a
+  chat you can see; otherwise 404.

@@ -6,6 +6,7 @@ import {
   isSafeChatMediaPath,
 } from "@/lib/storage/chat-media";
 import { signChatMediaPath } from "@/lib/storage/chat-media-server";
+import { saveAsName } from "@/lib/media/gallery";
 
 // GET /api/media/chat-media/<account-uuid>/<file>
 //
@@ -14,7 +15,7 @@ import { signChatMediaPath } from "@/lib/storage/chat-media-server";
 // about an hour. Anyone else gets 404, so the route doesn't reveal
 // whether a file exists in another account.
 export async function GET(
-  _request: Request,
+  request: Request,
   { params }: { params: Promise<{ path: string[] }> },
 ) {
   try {
@@ -31,7 +32,13 @@ export async function GET(
 
     let signedUrl: string;
     try {
-      signedUrl = await signChatMediaPath(path);
+      // ?download=<name>: the signed link saves the file instead of showing it.
+      const download = new URL(request.url).searchParams.get("download");
+      signedUrl = await signChatMediaPath(
+        path,
+        undefined,
+        download !== null ? saveAsName(download || path.split("/").pop()) : undefined,
+      );
     } catch {
       return NextResponse.json({ error: "Not found" }, { status: 404 });
     }

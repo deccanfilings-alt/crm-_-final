@@ -24,12 +24,18 @@ import {
   X,
   Eye,
   ArrowLeft,
+  Images,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { toast } from "sonner"
 import type { TeamRoom, TeamMessage, TaggedContactInfo, TeamChatAttachment } from "@/types"
 import { TEAM_CHAT_READ_EVENT } from "@/hooks/use-team-chat-unread"
 import { mergeRead, seenForMyLatest, seenLabel, type SeenRead } from "@/lib/team-chat/seen"
+import { MediaViewer } from "@/components/media/media-viewer"
+import { MediaGalleryContext } from "@/components/media/gallery-context"
+import { MediaPanel } from "@/components/media/media-panel"
+import { teamChatGallery, teamChatPanel } from "@/lib/team-chat/media"
+import type { ChatMedia } from "@/lib/media/panel"
 import { TEMP_PREFIX, isEchoOfPending, lastEditable, setLocalStatus, settleSent, withPending } from "@/lib/team-chat/outbox"
 
 function playNotificationChime() {
@@ -158,6 +164,54 @@ export default function TeamChatPage() {
   }, [teammates])
 
   const seen = useMemo(() => seenForMyLatest(messages, reads, user?.id), [messages, reads, user?.id])
+
+  // Full-screen viewer: every photo and video loaded in this chat.
+  const galleryItems = useMemo(() => teamChatGallery(messages, memberNames), [messages, memberNames])
+  const [viewerIndex, setViewerIndex] = useState<number | null>(null)
+  // The viewer shows either the loaded messages' media or the whole chat's (from the panel).
+  const [viewerFromPanel, setViewerFromPanel] = useState(false)
+  const galleryApi = useMemo(
+    () => ({
+      open: (key: string) => {
+        const k = galleryItems.findIndex((g) => g.key === key)
+        if (k >= 0) {
+          setViewerFromPanel(false)
+          setViewerIndex(k)
+        }
+      },
+    }),
+    [galleryItems],
+  )
+
+  // "Media, files and links" panel: the whole chat, from the server.
+  const [panelOpen, setPanelOpen] = useState(false)
+  const [panelRows, setPanelRows] = useState<TeamMessage[]>([])
+  const [panelLoading, setPanelLoading] = useState(false)
+  const [panelPartial, setPanelPartial] = useState(false)
+  const panelData: ChatMedia = useMemo(() => teamChatPanel(panelRows, memberNames), [panelRows, memberNames])
+  useEffect(() => {
+    setViewerIndex(null)
+    setPanelOpen(false)
+    setPanelRows([])
+  }, [activeRoomId])
+  useEffect(() => {
+    if (!panelOpen || !activeRoomId) return
+    const roomId = activeRoomId
+    let live = true
+    setPanelLoading(true)
+    fetch(`/api/team-chat/rooms/${roomId}/media`)
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+      .then((d) => {
+        if (!live) return
+        setPanelRows(d.messages || [])
+        setPanelPartial(Boolean(d.partial))
+      })
+      .catch(() => live && toast.error("Couldn't load this chat's files"))
+      .finally(() => live && setPanelLoading(false))
+    return () => {
+      live = false
+    }
+  }, [panelOpen, activeRoomId])
 
   // Filter messages based on in-chat search
   const visibleMessages = useMemo(() => {
@@ -979,6 +1033,7 @@ export default function TeamChatPage() {
   const isPartnerBusy = partner?.agent_status === "busy"
 
   return (
+    <MediaGalleryContext.Provider value={galleryApi}>
     <div className="flex h-full w-full overflow-hidden bg-background">
       {/* Left Sidebar: Team Channels & Direct Messages */}
       <TeamChannelList
@@ -1089,6 +1144,15 @@ export default function TeamChatPage() {
 
               {/* Header Right Actions: In-Chat Search & Badges */}
               <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setPanelOpen(true)}
+                  className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors"
+                  title="Media, files and links"
+                  aria-label="Media, files and links"
+                >
+                  <Images className="h-4 w-4" />
+                </button>
                 {searchOpen ? (
                   <div className="relative flex items-center">
                     <Search className="absolute left-2.5 h-3.5 w-3.5 text-muted-foreground" />
@@ -1370,6 +1434,31 @@ export default function TeamChatPage() {
         teammates={teammates}
         currentUserId={user?.id}
       />
+
+      <MediaPanel
+        open={panelOpen}
+        onOpenChange={setPanelOpen}
+        data={panelData}
+        loading={panelLoading}
+        partial={panelPartial}
+        onOpenMedia={(k) => {
+          setViewerFromPanel(true)
+          setViewerIndex(k)
+        }}
+        onShowInChat={(id) => handleJumpToMessage(id)}
+      />
+
+      <MediaViewer
+        items={viewerFromPanel ? panelData.media : galleryItems}
+        index={viewerIndex}
+        onIndexChange={setViewerIndex}
+        onReply={(it) => {
+          const m = messagesRef.current.find((x) => x.id === it.messageId)
+          if (m) setReplyToMessage(m)
+        }}
+        onShowInChat={(it) => handleJumpToMessage(it.messageId)}
+      />
 </div>
+    </MediaGalleryContext.Provider>
   )
 }

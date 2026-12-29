@@ -25,6 +25,7 @@ import {
   Clock,
   ArrowLeft,
   RefreshCw,
+  Images,
   PanelRightOpen,
   PanelRightClose,
   AlertTriangle,
@@ -52,6 +53,10 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { MessageBubble } from "./message-bubble";
+import { MediaViewer } from "@/components/media/media-viewer";
+import { MediaGalleryContext } from "@/components/media/gallery-context";
+import { inboxPanel } from "@/lib/inbox/media";
+import { MediaPanel } from "@/components/media/media-panel";
 import { MessageActions } from "./message-actions";
 import {
   MessageComposer,
@@ -822,6 +827,42 @@ export function MessageThread({
     return map;
   }, [profiles]);
 
+  // Full-screen viewer: every photo and video in this conversation.
+  // Whole conversation is loaded here, so the panel needs no extra request.
+  const chatMedia = useMemo(
+    () =>
+      inboxPanel(isAdmin ? messages : messages.filter((m) => !m.hidden_at), (m) =>
+        m.sender_type === "agent" || m.sender_type === "bot"
+          ? (m.sender_id && profileNameById.get(m.sender_id)) || "Team"
+          : contactDisplayName,
+      ),
+    [messages, isAdmin, profileNameById, contactDisplayName],
+  );
+  const galleryItems = chatMedia.media;
+  const [mediaPanelOpen, setMediaPanelOpen] = useState(false);
+  const [viewerIndex, setViewerIndex] = useState<number | null>(null);
+  const galleryApi = useMemo(
+    () => ({
+      open: (key: string) => {
+        const k = galleryItems.findIndex((g) => g.key === key);
+        if (k >= 0) setViewerIndex(k);
+      },
+    }),
+    [galleryItems],
+  );
+  const conversationIdForViewer = conversation?.id;
+  useEffect(() => {
+    setViewerIndex(null);
+    setMediaPanelOpen(false);
+  }, [conversationIdForViewer]);
+  const showInThread = useCallback((messageId: string) => {
+    const el = document.getElementById(`inbox-msg-${messageId}`);
+    if (!el) return;
+    el.scrollIntoView({ behavior: "smooth", block: "center" });
+    el.classList.add("bg-primary/15");
+    setTimeout(() => el.classList.remove("bg-primary/15"), 1800);
+  }, []);
+
   // Single reaction-set primitive. emoji === "" removes; otherwise adds/swaps.
   // The "toggle" semantic (pill click) is computed at the call site where the
   // current reactions for the bubble are already in scope — keeps this
@@ -970,6 +1011,7 @@ export function MessageThread({
     // clipped and the hover toolbar overlaps the Tags panel. Letting the
     // root shrink lets the bubbles' break-words / max-w caps apply.
     // Issue #257.
+    <MediaGalleryContext.Provider value={galleryApi}>
     <div className={cn("flex min-w-0 flex-1 flex-col", DOODLE_BG_CLASSES)}>
       {viewingAgents.length > 0 && (
         <div className="flex items-center gap-2 bg-amber-500/10 border-b border-amber-500/20 px-4 py-2 text-xs text-amber-600 dark:text-amber-500 font-medium animate-in fade-in">
@@ -1243,6 +1285,15 @@ export function MessageThread({
               when realtime missed an event or the agent just wants to be
               sure nothing's stale. Only rendered when the parent wires
               up `onRefresh`. */}
+          <button
+            type="button"
+            onClick={() => setMediaPanelOpen(true)}
+            aria-label="Media, files and links"
+            title="Media, files and links"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+          >
+            <Images className="h-3.5 w-3.5" />
+          </button>
           {onRefresh && (
             <button
               type="button"
@@ -1465,6 +1516,26 @@ export function MessageThread({
         onSelect={handleSendTemplate}
         contactName={contact?.name}
       />
+
+      <MediaPanel
+        open={mediaPanelOpen}
+        onOpenChange={setMediaPanelOpen}
+        data={chatMedia}
+        onOpenMedia={(k) => setViewerIndex(k)}
+        onShowInChat={showInThread}
+      />
+
+      <MediaViewer
+        items={galleryItems}
+        index={viewerIndex}
+        onIndexChange={setViewerIndex}
+        onReply={(it) => {
+          const m = messagesById.get(it.messageId);
+          if (m) handleStartReply(m);
+        }}
+        onShowInChat={(it) => showInThread(it.messageId)}
+      />
     </div>
+    </MediaGalleryContext.Provider>
   );
 }

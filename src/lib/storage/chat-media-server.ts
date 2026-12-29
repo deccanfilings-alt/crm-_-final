@@ -23,10 +23,12 @@ export class ChatMediaAccessError extends Error {
 export async function signChatMediaPath(
   path: string,
   ttlSeconds: number = CHAT_MEDIA_SIGNED_URL_TTL_SECONDS,
+  /** Save as this name (the link downloads instead of showing). */
+  downloadAs?: string,
 ): Promise<string> {
   const { data, error } = await supabaseAdmin()
     .storage.from(CHAT_MEDIA_BUCKET)
-    .createSignedUrl(path, ttlSeconds);
+    .createSignedUrl(path, ttlSeconds, downloadAs ? { download: downloadAs } : undefined);
   if (error || !data?.signedUrl) {
     throw new Error(error?.message || "Could not sign media URL");
   }

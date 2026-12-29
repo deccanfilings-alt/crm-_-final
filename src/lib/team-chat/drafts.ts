@@ -66,7 +66,7 @@ export function saveDraft(roomId: string, draft: Omit<ChatDraft, "savedAt">, now
     const clean: ChatDraft = {
       text: draft.text.slice(0, 20_000),
       mentions: draft.mentions.slice(0, 50),
-      attachments: draft.attachments.slice(0, 10).map(({ path, name, size, type, mime_type }) => ({ path, name, size, type, mime_type })),
+      attachments: draft.attachments.slice(0, 10).map(({ path, name, size, type, mime_type, thumb_path, width, height }) => ({ path, name, size, type, mime_type, thumb_path, width, height })),
       savedAt: now,
     };
     s.setItem(PREFIX + roomId, JSON.stringify(clean));
