@@ -43,6 +43,8 @@ interface TeamChannelListProps {
   loading?: boolean
   unreadCounts?: Record<string, number>
   onlineUserIds?: Set<string>
+  /** Width / visibility from the page (full screen on phones). */
+  className?: string
 }
 
 export function TeamChannelList({
@@ -57,6 +59,7 @@ export function TeamChannelList({
   loading = false,
   unreadCounts = {},
   onlineUserIds,
+  className = "w-72",
 }: TeamChannelListProps) {
   const [searchQuery, setSearchQuery] = useState("")
   const [createChannelOpen, setCreateChannelOpen] = useState(false)
@@ -153,7 +156,7 @@ export function TeamChannelList({
   }
 
   return (
-    <div className="flex h-full w-72 flex-col border-r border-border/60 bg-card/60 backdrop-blur-sm select-none">
+    <div className={cn("flex h-full flex-col shrink-0 border-r border-border/60 bg-card/60 backdrop-blur-sm select-none", className)}>
       {/* Header */}
       <div className="flex items-center justify-between border-b border-border/60 p-4">
         <div>
@@ -171,9 +174,24 @@ export function TeamChannelList({
         <div className="relative">
           <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
           <Input
-            placeholder="Search channels & DMs..."
+            id="team-chat-find"
+            placeholder="Search channels & DMs... (Alt+K)"
+            aria-label="Find a chat"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
+            onKeyDown={(e) => {
+              // Enter opens the first match; Esc clears.
+              if (e.key === "Enter") {
+                const first = filteredChannels[0] ?? filteredDms[0]
+                if (first) {
+                  e.preventDefault()
+                  onSelectRoom(first.id)
+                  setSearchQuery("")
+                }
+              } else if (e.key === "Escape") {
+                setSearchQuery("")
+              }
+            }}
             className="h-8 pl-8 text-xs bg-muted/40 border-border/60 focus-visible:ring-1"
           />
         </div>
@@ -193,6 +211,7 @@ export function TeamChannelList({
                 onClick={() => setCreateChannelOpen(true)}
                 className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
                 title="Create Channel"
+                aria-label="Create channel"
               >
                 <Plus className="h-3.5 w-3.5" />
               </button>
@@ -216,7 +235,7 @@ export function TeamChannelList({
                     key={room.id}
                     onClick={() => onSelectRoom(room.id)}
                     className={cn(
-                      "group flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors",
+                      "group flex w-full items-center justify-between rounded-lg px-2.5 py-2.5 md:py-1.5 text-left text-sm md:text-xs transition-colors",
                       isActive
                         ? "bg-primary text-primary-foreground font-medium shadow-xs"
                         : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
@@ -259,6 +278,7 @@ export function TeamChannelList({
               }}
               className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
               title="New Direct Message"
+              aria-label="New direct message"
             >
               <MessageSquarePlus className="h-3.5 w-3.5 text-primary" />
             </button>
@@ -298,7 +318,7 @@ export function TeamChannelList({
                     key={dm.id}
                     onClick={() => onSelectRoom(dm.id)}
                     className={cn(
-                      "group flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors",
+                      "group flex w-full items-center justify-between rounded-lg px-2.5 py-2.5 md:py-1.5 text-left text-sm md:text-xs transition-colors",
                       isActive
                         ? "bg-primary text-primary-foreground font-medium shadow-xs"
                         : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"

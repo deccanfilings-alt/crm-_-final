@@ -1,6 +1,6 @@
 "use client"
 
-import React, { useState, useRef, useCallback } from "react"
+import React, { useState, useRef, useCallback, useEffect } from "react"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
 import { Send, AtSign, Paperclip, X, Image as ImageIcon, Users, UserCheck, Loader2, Megaphone, CircleDot, CornerUpLeft, Mic, Square } from "lucide-react"
@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils"
 import { uploadTeamChatFile } from "@/lib/storage/upload-media"
 import { toast } from "sonner"
 import type { TeamChatAttachment } from "@/types"
+import { loadDraft, saveDraft } from "@/lib/team-chat/drafts"
 
 interface MentionMember {
   user_id: string
@@ -80,6 +81,8 @@ interface TeamMessageComposerProps {
     sender_name?: string
   } | null
   onCancelReply?: () => void
+  /** ↑ in an empty box: edit my last message. */
+  onEditLast?: () => void
 }
 
 export function TeamMessageComposer({
@@ -91,9 +94,9 @@ export function TeamMessageComposer({
   onTyping,
   replyTo,
   onCancelReply,
+  onEditLast,
 }: TeamMessageComposerProps) {
   const [content, setContent] = useState("")
-  const [sending, setSending] = useState(false)
   const [uploading, setUploading] = useState(false)
   const [attachments, setAttachments] = useState<TeamChatAttachment[]>([])
 
@@ -114,6 +117,36 @@ export function TeamMessageComposer({
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const mentionMenuRef = useRef<HTMLDivElement>(null)
+  const roomIdRef = useRef(roomId)
+  roomIdRef.current = roomId
+
+  // Drafts, per chat (src/lib/team-chat/drafts.ts). Saving comes first: on the
+  // render where the chat changes it still holds the old chat's text, and
+  // loadedRoomRef keeps it from being written under the new chat.
+  const loadedRoomRef = useRef<string | null>(null)
+  useEffect(() => {
+    if (!roomId || loadedRoomRef.current !== roomId) return
+    saveDraft(roomId, {
+      text: content,
+      mentions: Array.from(mentionedUsers.values()).map((m) => ({ user_id: m.user_id, full_name: m.full_name })),
+      attachments,
+    })
+  }, [roomId, content, mentionedUsers, attachments])
+  useEffect(() => {
+    loadedRoomRef.current = roomId
+    const d = roomId ? loadDraft(roomId) : null
+    setContent(d?.text ?? "")
+    setMentionedUsers(new Map((d?.mentions ?? []).map((m) => [m.user_id, m])))
+    setAttachments(d?.attachments ?? [])
+    setTaggedContacts(new Map())
+    setShowMentionMenu(false)
+    requestAnimationFrame(() => {
+      const el = textareaRef.current
+      if (!el) return
+      el.style.height = "auto"
+      if (d?.text) el.style.height = `${Math.min(el.scrollHeight, 160)}px`
+    })
+  }, [roomId])
 
   // Fetch mentions based on query
   const fetchMentions = useCallback(async (q: string) => {
@@ -155,9 +188,10 @@ export function TeamMessageComposer({
 
   // Handle file uploads (Images, GIFs, Videos, Documents)
   const handleFileUpload = async (file: File) => {
+    const startedIn = roomId
     setUploading(true)
     try {
-      const { path } = await uploadTeamChatFile(accountId, roomId, file)
+      const { path } = await uploadTeamChatFile(accountId, startedIn, file)
       const localPreviewUrl = file.type.startsWith("image/") ? URL.createObjectURL(file) : undefined
       const newAttachment: TeamChatAttachment = {
         path,
@@ -166,6 +200,13 @@ export function TeamMessageComposer({
         size: file.size,
         type: file.type || "application/octet-stream",
         mime_type: file.type || "application/octet-stream",
+      }
+      if (roomIdRef.current !== startedIn) {
+        // They moved to another chat meanwhile: the file stays with the chat it was meant for.
+        const d = loadDraft(startedIn)
+        saveDraft(startedIn, { text: d?.text ?? "", mentions: d?.mentions ?? [], attachments: [...(d?.attachments ?? []), newAttachment] })
+        toast.success(`${file.name} is attached to your draft in the other chat`)
+        return
       }
       setAttachments((prev) => [...prev, newAttachment])
       toast.success(`Attached ${file.name}`)
@@ -366,13 +407,24 @@ export function TeamMessageComposer({
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault()
       handleSend()
+      return
+    }
+    // ↑ in an empty box edits my last message; Esc drops the reply.
+    if (e.key === "ArrowUp" && !content && attachments.length === 0 && onEditLast && !e.shiftKey && !e.altKey) {
+      e.preventDefault()
+      onEditLast()
+      return
+    }
+    if (e.key === "Escape" && replyTo) {
+      e.preventDefault()
+      onCancelReply?.()
     }
   }
 
   const handleSend = async () => {
     const hasContent = content.trim().length > 0
     const hasAttachments = attachments.length > 0
-    if ((!hasContent && !hasAttachments) || sending || disabled || uploading) return
+    if ((!hasContent && !hasAttachments) || disabled || uploading) return
 
     // Extract all tagged contact IDs from content tokens `@{contact:<id>:<name>}`
     const contactIdMatches = Array.from(content.matchAll(/@\{contact:([a-f0-9-]+):[^}]+\}/g)).map(
@@ -386,37 +438,32 @@ export function TeamMessageComposer({
       })
       .map(([id]) => id)
 
-    setSending(true)
-    try {
-      await onSendMessage(
-        content.trim() || (hasAttachments ? "[Attachment]" : ""),
-        taggedIds,
-        mentionedIds,
-        attachments.map((att) => ({
-          path: att.path,
-          name: att.name,
-          size: att.size,
-          type: att.type || att.mime_type,
-          mime_type: att.mime_type || att.type,
-        })),
-        replyTo?.id || null
-      )
-      onCancelReply?.()
-      setContent("")
-      if (textareaRef.current) {
-        textareaRef.current.style.height = "auto"
-      }
-      setAttachments([])
-      setTaggedContacts(new Map())
-      setMentionedUsers(new Map())
-      setShowMentionMenu(false)
-    } finally {
-      setSending(false)
+    // The message shows at once in the chat ("Sending…") and the box is free
+    // for the next one; if it fails it stays there with Retry (page + outbox.ts).
+    const text = content.trim() || (hasAttachments ? "[Attachment]" : "")
+    const files = attachments.map((att) => ({
+      path: att.path,
+      name: att.name,
+      size: att.size,
+      type: att.type || att.mime_type,
+      mime_type: att.mime_type || att.type,
+    }))
+    const replyId = replyTo?.id || null
+    onCancelReply?.()
+    setContent("")
+    if (textareaRef.current) {
+      textareaRef.current.style.height = "auto"
     }
+    setAttachments([])
+    setTaggedContacts(new Map())
+    setMentionedUsers(new Map())
+    setShowMentionMenu(false)
+    Promise.resolve(onSendMessage(text, taggedIds, mentionedIds, files, replyId)).catch(() => {})
+    requestAnimationFrame(() => textareaRef.current?.focus())
   }
 
   return (
-    <div className="relative border-t border-border/60 bg-card p-3">
+    <div className="relative border-t border-border/60 bg-card p-2 sm:p-3">
       {/* Hidden File Input */}
       <input
         type="file"
@@ -440,7 +487,8 @@ export function TeamMessageComposer({
             type="button"
             onClick={onCancelReply}
             className="text-muted-foreground hover:text-foreground rounded p-0.5 ml-2 transition-colors cursor-pointer"
-            title="Cancel reply"
+            title="Cancel reply (Esc)"
+            aria-label="Cancel reply"
           >
             <X className="h-3.5 w-3.5" />
           </button>
@@ -483,6 +531,7 @@ export function TeamMessageComposer({
                   onClick={() => setAttachments((prev) => prev.filter((_, idx) => idx !== i))}
                   className="rounded-full p-0.5 text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors"
                   title="Remove attachment"
+                  aria-label={`Remove ${att.name}`}
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>
@@ -496,7 +545,7 @@ export function TeamMessageComposer({
       {showMentionMenu && (
         <div
           ref={mentionMenuRef}
-          className="absolute bottom-full left-4 mb-2 w-80 rounded-xl border border-border bg-popover text-popover-foreground shadow-xl z-50 overflow-hidden animate-in fade-in zoom-in-95 duration-100"
+          className="absolute bottom-full left-2 sm:left-4 mb-2 w-[calc(100%-1rem)] sm:w-80 rounded-xl border border-border bg-popover text-popover-foreground shadow-xl z-50 overflow-hidden animate-in fade-in zoom-in-95 duration-100"
         >
           {/* Tabs header */}
           <div className="flex border-b border-border/60 bg-muted/30 p-1 text-xs">
@@ -710,6 +759,7 @@ export function TeamMessageComposer({
             textareaRef.current?.focus()
           }}
           title="Mention teammate or tag customer contact (@)"
+          aria-label="Mention a teammate or tag a client"
         >
           <AtSign className="h-4 w-4" />
         </Button>
@@ -723,6 +773,7 @@ export function TeamMessageComposer({
           className="h-8 w-8 text-muted-foreground hover:text-foreground shrink-0 rounded-lg"
           onClick={() => fileInputRef.current?.click()}
           title="Attach GIFs, images, videos or documents"
+          aria-label="Attach a file"
         >
           {uploading ? (
             <Loader2 className="h-4 w-4 animate-spin text-primary" />
@@ -744,6 +795,7 @@ export function TeamMessageComposer({
           )}
           onClick={isRecording ? stopRecording : startRecording}
           title={isRecording ? "Stop and attach voice note" : "Record voice message"}
+          aria-label={isRecording ? `Stop recording (${recordSeconds} seconds) and attach` : "Record a voice note"}
         >
           {isRecording ? <Square className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
         </Button>
@@ -755,19 +807,21 @@ export function TeamMessageComposer({
           onKeyDown={handleKeyDown}
           onPaste={handlePaste}
           placeholder={placeholder}
-          disabled={disabled || sending || uploading}
+          disabled={disabled}
           className="min-h-[38px] max-h-[160px] flex-1 resize-none border-0 bg-transparent p-1 text-sm shadow-none focus-visible:ring-0 placeholder:text-muted-foreground"
           rows={1}
+          aria-label="Message"
         />
 
         <Button
           type="button"
           size="sm"
           onClick={handleSend}
-          disabled={(!content.trim() && attachments.length === 0) || sending || disabled || uploading}
-          className="h-8 px-3 shrink-0 rounded-lg gap-1.5 shadow-sm"
+          disabled={(!content.trim() && attachments.length === 0) || disabled || uploading}
+          className="h-8 px-2.5 sm:px-3 shrink-0 rounded-lg gap-1.5 shadow-sm"
+          aria-label="Send message"
         >
-          <span>Send</span>
+          <span className="hidden sm:inline">Send</span>
           <Send className="h-3.5 w-3.5" />
         </Button>
       </div>

@@ -781,6 +781,9 @@ export interface TeamMessage {
     sender_name?: string;
   } | null;
   tagged_contacts?: TaggedContactInfo[];
+  /** Only on this screen, never stored: a message still being sent, or one that failed (src/lib/team-chat/outbox.ts). */
+  local_status?: "sending" | "failed";
+  local_error?: string;
 }
 
 
