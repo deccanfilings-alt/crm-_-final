@@ -1,4 +1,5 @@
 import { createClient } from "@/lib/supabase/client";
+import { buildTeamChatPath } from "@/lib/team-chat/files";
 
 /**
  * Shared media-upload helper for Supabase Storage buckets that use the
@@ -142,25 +143,8 @@ export async function deleteAccountMedia(
   if (error) throw new Error(error.message);
 }
 
-/**
- * Build the team chat object path under account-<accountId>/room-<roomId>/...
- */
-export function buildTeamChatPath(
-  accountId: string,
-  roomId: string,
-  fileName: string,
-  now: number = Date.now(),
-): string {
-  const hasExt = /\.[^.]+$/.test(fileName);
-  const ext = hasExt ? fileName.split(".").pop()!.toLowerCase() : "bin";
-  const safeBase =
-    fileName
-      .replace(/\.[^.]+$/, "")
-      .replace(/[^a-zA-Z0-9_-]+/g, "_")
-      .slice(0, 40) || "file";
-
-  return `account-${accountId}/room-${roomId}/${now}-${safeBase}.${ext}`;
-}
+// Path format lives with the other Team Chat file helpers (also used by forwarding on the server).
+export { buildTeamChatPath };
 
 /**
  * Upload a private team chat file to the 'team-chat-files' private bucket.

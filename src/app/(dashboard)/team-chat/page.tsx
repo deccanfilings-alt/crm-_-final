@@ -25,6 +25,7 @@ import {
   Eye,
   ArrowLeft,
   Images,
+  BellOff,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { toast } from "sonner"
@@ -35,6 +36,10 @@ import { MediaViewer } from "@/components/media/media-viewer"
 import { MediaGalleryContext } from "@/components/media/gallery-context"
 import { MediaPanel } from "@/components/media/media-panel"
 import { MessageSearchResults } from "@/components/team-chat/message-search-results"
+import { PinnedBar, type PinnedMessage } from "@/components/team-chat/pinned-bar"
+import { ForwardDialog } from "@/components/team-chat/forward-dialog"
+import { RoomMenu } from "@/components/team-chat/room-menu"
+import { NEEDS_110, isMuted, muteLabel, type MuteChoice, type RoomPref } from "@/lib/team-chat/prefs"
 import type { SearchHit } from "@/lib/team-chat/search"
 import { teamChatGallery, teamChatPanel } from "@/lib/team-chat/media"
 import type { ChatMedia } from "@/lib/media/panel"
@@ -186,6 +191,91 @@ export default function TeamChatPage() {
     }),
     [galleryItems],
   )
+
+  // Mute / archive (my own settings, migration 110) and pins (shared per chat).
+  const [prefs, setPrefs] = useState<Record<string, RoomPref>>({})
+  const [prefsReady, setPrefsReady] = useState(false)
+  const [pins, setPins] = useState<PinnedMessage[]>([])
+  const [forwardMsg, setForwardMsg] = useState<TeamMessage | null>(null)
+
+  useEffect(() => {
+    if (!user) return
+    fetch("/api/team-chat/prefs")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!d) return
+        setPrefsReady(Boolean(d.ready))
+        setPrefs(Object.fromEntries((d.prefs as RoomPref[]).map((x) => [x.room_id, x])))
+      })
+      .catch(() => {})
+  }, [user])
+
+  const savePref = useCallback(async (roomId: string, change: { mute?: MuteChoice | null; archived?: boolean }, done: string) => {
+    try {
+      const res = await fetch("/api/team-chat/prefs", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ room_id: roomId, ...change }),
+      })
+      const d = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(res.status === 409 ? NEEDS_110 : d.error || "Could not save")
+      setPrefs((prev) => ({ ...prev, [roomId]: d.pref }))
+      // The menu badge leaves out muted and archived chats.
+      window.dispatchEvent(new Event(TEAM_CHAT_READ_EVENT))
+      toast.success(done)
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not save")
+    }
+  }, [])
+  const handleMute = useCallback(
+    (roomId: string, choice: MuteChoice | null) =>
+      savePref(roomId, { mute: choice }, choice === null ? "Alerts back on" : choice === "always" ? "Muted" : `Muted for ${choice === "8h" ? "8 hours" : "a week"}`),
+    [savePref],
+  )
+  const handleArchive = useCallback(
+    (roomId: string, archived: boolean) => savePref(roomId, { archived }, archived ? "Chat archived" : "Chat moved back"),
+    [savePref],
+  )
+
+  const loadPins = useCallback(async (roomId: string) => {
+    try {
+      const r = await fetch(`/api/team-chat/rooms/${roomId}/pins`)
+      const d = r.ok ? await r.json() : null
+      if (d && activeRoomIdRef.current === roomId) setPins(d.pins || [])
+    } catch {
+      /* pins are optional */
+    }
+  }, [])
+  useEffect(() => {
+    setPins([])
+    if (activeRoomId && prefsReady) void loadPins(activeRoomId)
+  }, [activeRoomId, prefsReady, loadPins])
+
+  const handleTogglePin = useCallback(async (m: TeamMessage) => {
+    const roomId = activeRoomIdRef.current
+    if (!roomId) return
+    const pinned = !m.pinned_at
+    try {
+      const res = await fetch(`/api/team-chat/rooms/${roomId}/pins`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message_id: m.id, pinned }),
+      })
+      const d = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(res.status === 409 ? NEEDS_110 : d.error || "Could not change the pin")
+      const list: PinnedMessage[] = d.pins || []
+      setPins(list)
+      const ids = new Set(list.map((x) => x.id))
+      setMessages((prev) =>
+        prev.map((x) =>
+          ids.has(x.id) ? { ...x, pinned_at: x.pinned_at || new Date().toISOString() } : x.pinned_at ? { ...x, pinned_at: null } : x,
+        ),
+      )
+      toast.success(pinned ? "Pinned" : "Unpinned")
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not change the pin")
+    }
+  }, [])
 
   // "Media, files and links" panel: the whole chat, from the server.
   const [panelOpen, setPanelOpen] = useState(false)
@@ -577,6 +667,8 @@ export default function TeamChatPage() {
               if (fetched) {
                 setMessages((prev) => prev.map((m) => (m.id === fetched.id ? fetched : m)))
               }
+              // Someone may have pinned or unpinned it.
+              if (activeRoomId) void loadPins(activeRoomId)
             }
           } catch (e) {
             console.error("[team-chat] Failed to fetch updated message:", e)
@@ -1069,6 +1161,10 @@ export default function TeamChatPage() {
         className={cn("w-full md:w-72 md:flex", mobileShowList ? "flex" : "hidden")}
         onSelectRoom={openRoom}
         onOpenMessage={openAtMessage}
+        prefs={prefs}
+        prefsReady={prefsReady}
+        onMute={handleMute}
+        onArchive={handleArchive}
         onRoomCreated={(newRoom) => {
           if (newRoom.is_direct) {
             setDirectMessages((prev) => [newRoom, ...prev])
@@ -1170,6 +1266,11 @@ export default function TeamChatPage() {
 
               {/* Header Right Actions: In-Chat Search & Badges */}
               <div className="flex items-center gap-2 shrink-0">
+                {isMuted(prefs[activeRoom.id]) && (
+                  <span title={muteLabel(prefs[activeRoom.id]) || "Muted"} className="text-muted-foreground">
+                    <BellOff className="h-4 w-4" aria-label={muteLabel(prefs[activeRoom.id]) || "Muted"} />
+                  </span>
+                )}
                 <button
                   type="button"
                   onClick={() => setPanelOpen(true)}
@@ -1232,6 +1333,16 @@ export default function TeamChatPage() {
                   </button>
                 )}
 
+                {prefsReady && (
+                  <RoomMenu
+                    roomLabel={isDm ? partnerName : activeRoom.name}
+                    pref={prefs[activeRoom.id]}
+                    onMute={(c) => handleMute(activeRoom.id, c)}
+                    onArchive={(a) => handleArchive(activeRoom.id, a)}
+                    size="md"
+                  />
+                )}
+
                 {isDm ? (
                   <span className="hidden sm:inline-flex items-center gap-1 rounded-md bg-primary/10 border border-primary/20 px-2 py-1 text-[11px] text-primary font-medium">
                     <MessageSquarePlus className="h-3.5 w-3.5" />
@@ -1245,6 +1356,15 @@ export default function TeamChatPage() {
                 )}
               </div>
             </div>
+
+            <PinnedBar
+              pins={pins}
+              onJump={(id) => void handleJumpToMessage(id)}
+              onUnpin={(id) => {
+                const m = messagesRef.current.find((x) => x.id === id)
+                void handleTogglePin(m ?? ({ id, pinned_at: "x" } as TeamMessage))
+              }}
+            />
 
             {/* In-chat search results: the whole chat, newest first */}
             {searchOpen && searchQuery.trim() && activeRoomId && (
@@ -1367,6 +1487,8 @@ export default function TeamChatPage() {
                         }}
                         onRetry={handleRetryMessage}
                         onDiscard={handleDiscardMessage}
+                        onTogglePin={prefsReady && !msg.local_status ? handleTogglePin : undefined}
+                        onForward={!msg.local_status ? setForwardMsg : undefined}
                         editRequest={editRequest?.id === msg.id ? editRequest.n : undefined}
                       />
                     );
@@ -1476,6 +1598,8 @@ export default function TeamChatPage() {
         teammates={teammates}
         currentUserId={user?.id}
       />
+
+      <ForwardDialog message={forwardMsg} rooms={allRooms} onClose={() => setForwardMsg(null)} />
 
       <MediaPanel
         open={panelOpen}

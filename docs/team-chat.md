@@ -82,3 +82,26 @@ Team Chat and Inbox share the same pieces (`src/components/media/`):
   Older photos use the full file. You can now attach up to 10 files at once.
 - `/api/team-chat/files` checks that the file belongs to your account and a
   chat you can see; otherwise 404.
+
+## Pin, mute, archive, forward (migration 110)
+
+- **Pin:** hover a message (⋯ on phones) → pin icon. Anyone in the chat can
+  pin; up to 3 per chat, a 4th replaces the oldest. The pinned bar under the
+  chat header shows them ("1 of 3"); click goes to the message and moves to
+  the next pin; × unpins.
+- **Mute** (chat ⋯ menu in the list or the header): 8 hours, 1 week or
+  Always. No alert or phone push for that chat; its unread count turns grey
+  and leaves the Team Chat menu badge. @mentions still alert you.
+- **Archive:** moves the chat into "Archived" at the bottom of the list, just
+  for you. It stays there when new messages come (count shown on the
+  Archived row). Search still finds archived chats.
+- **Forward** (arrow icon on a message): up to 5 chats at once. Files are
+  copied into each chat's folder so people there can open them; @mentions are
+  not repeated; the copy says "Forwarded".
+- Data: `team_messages.pinned_at / pinned_by / forwarded`, `team_room_prefs`
+  (each person's own `muted_until`, `archived_at`; 9999-12-31 = muted
+  always). Before migration 110 runs, pin / mute / archive are hidden and
+  Forward works without the label.
+- Code: `/api/team-chat/prefs`, `/api/team-chat/rooms/<id>/pins`,
+  `/api/team-chat/forward`, `src/lib/team-chat/prefs.ts`; muted people are
+  skipped in `src/lib/team-chat/notify.ts`.

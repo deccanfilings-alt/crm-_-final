@@ -10,6 +10,9 @@ import {
   Crown,
   UserCog,
   MessageSquarePlus,
+  BellOff,
+  Archive,
+  ChevronRight,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -27,6 +30,8 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { toast } from "sonner"
 import type { TeamRoom, TeamMessageSender } from "@/types"
 import { MessageSearchResults } from "./message-search-results"
+import { RoomMenu } from "./room-menu"
+import { isMuted, type MuteChoice, type RoomPref } from "@/lib/team-chat/prefs"
 import type { SearchHit } from "@/lib/team-chat/search"
 
 export interface TeammateMember extends TeamMessageSender {
@@ -49,6 +54,11 @@ interface TeamChannelListProps {
   className?: string
   /** A message found by the search was clicked. */
   onOpenMessage?: (hit: SearchHit) => void
+  /** My mute / archive settings per chat (migration 110; menus hidden without it). */
+  prefs?: Record<string, RoomPref>
+  prefsReady?: boolean
+  onMute?: (roomId: string, choice: MuteChoice | null) => void
+  onArchive?: (roomId: string, archived: boolean) => void
 }
 
 export function TeamChannelList({
@@ -65,7 +75,13 @@ export function TeamChannelList({
   onlineUserIds,
   className = "w-72",
   onOpenMessage,
+  prefs = {},
+  prefsReady = false,
+  onMute,
+  onArchive,
 }: TeamChannelListProps) {
+  const [showArchived, setShowArchived] = useState(false)
+  const archivedIds = new Set(Object.values(prefs).filter((p) => p.archived_at).map((p) => p.room_id))
   const [searchQuery, setSearchQuery] = useState("")
   const [createChannelOpen, setCreateChannelOpen] = useState(false)
   const [startDmOpen, setStartDmOpen] = useState(false)
@@ -82,10 +98,14 @@ export function TeamChannelList({
   const dmList = directMessages.length > 0 ? directMessages : rooms.filter((r) => r.is_direct)
 
   const query = searchQuery.toLowerCase().trim()
+  const visible = (id: string) => Boolean(query) || !archivedIds.has(id)
+  const archivedRooms = [...channelList, ...dmList].filter((r) => archivedIds.has(r.id))
+  const archivedUnread = archivedRooms.reduce((n, r) => n + (unreadCounts[r.id] || 0), 0)
   const filteredChannels = channelList.filter((r) =>
-    r.name.toLowerCase().includes(query)
+    visible(r.id) && r.name.toLowerCase().includes(query)
   )
   const filteredDms = dmList.filter((dm) => {
+    if (!visible(dm.id)) return false
     const partnerName = dm.dm_partner?.full_name?.toLowerCase() || ""
     const partnerEmail = dm.dm_partner?.email?.toLowerCase() || ""
     return partnerName.includes(query) || partnerEmail.includes(query)
@@ -235,9 +255,10 @@ export function TeamChannelList({
             ) : (
               filteredChannels.map((room) => {
                 const isActive = room.id === activeRoomId
+                const muted = isMuted(prefs[room.id])
                 return (
+                  <div key={room.id} className="group/row relative">
                   <button
-                    key={room.id}
                     onClick={() => onSelectRoom(room.id)}
                     className={cn(
                       "group flex w-full items-center justify-between rounded-lg px-2.5 py-2.5 md:py-1.5 text-left text-sm md:text-xs transition-colors",
@@ -256,13 +277,24 @@ export function TeamChannelList({
                         )}
                       />
                       <span className="truncate">{room.name}</span>
+                      {muted && <BellOff className="h-3 w-3 shrink-0 opacity-60" aria-label="Muted" />}
                     </div>
                     {!isActive && unreadCounts[room.id] ? (
-                      <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-primary text-[10px] font-bold text-primary-foreground px-1 shrink-0">
+                      <span className={cn("flex h-4 min-w-4 items-center justify-center rounded-full text-[10px] font-bold px-1 shrink-0", muted ? "bg-muted-foreground/30 text-foreground" : "bg-primary text-primary-foreground")}>
                         {unreadCounts[room.id] > 99 ? "99+" : unreadCounts[room.id]}
                       </span>
                     ) : null}
                   </button>
+                    {prefsReady && onMute && onArchive && (
+                      <RoomMenu
+                        roomLabel={room.name}
+                        pref={prefs[room.id]}
+                        onMute={(c) => onMute(room.id, c)}
+                        onArchive={(a) => onArchive(room.id, a)}
+                        className="absolute right-1 top-1/2 -translate-y-1/2 bg-card opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100 data-[popup-open]:opacity-100 pointer-coarse:opacity-100"
+                      />
+                    )}
+                  </div>
                 )
               })
             )}
@@ -318,9 +350,10 @@ export function TeamChannelList({
                 const isOnline = Boolean((partner?.user_id && onlineUserIds?.has(partner.user_id)) || partner?.agent_status === "online")
                 const isBusy = partner?.agent_status === "busy"
 
+                const muted = isMuted(prefs[dm.id])
                 return (
+                  <div key={dm.id} className="group/row relative">
                   <button
-                    key={dm.id}
                     onClick={() => onSelectRoom(dm.id)}
                     className={cn(
                       "group flex w-full items-center justify-between rounded-lg px-2.5 py-2.5 md:py-1.5 text-left text-sm md:text-xs transition-colors",
@@ -358,10 +391,11 @@ export function TeamChannelList({
                         />
                       </div>
                       <span className="truncate">{partnerName}</span>
+                      {muted && <BellOff className="h-3 w-3 shrink-0 opacity-60" aria-label="Muted" />}
                     </div>
 
                     {!isActive && unreadCounts[dm.id] ? (
-                      <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-primary text-[10px] font-bold text-primary-foreground px-1 shrink-0">
+                      <span className={cn("flex h-4 min-w-4 items-center justify-center rounded-full text-[10px] font-bold px-1 shrink-0", muted ? "bg-muted-foreground/30 text-foreground" : "bg-primary text-primary-foreground")}>
                         {unreadCounts[dm.id] > 99 ? "99+" : unreadCounts[dm.id]}
                       </span>
                     ) : partner?.account_role && !isActive ? (
@@ -370,11 +404,79 @@ export function TeamChannelList({
                       </span>
                     ) : null}
                   </button>
+                    {prefsReady && onMute && onArchive && (
+                      <RoomMenu
+                        roomLabel={partnerName}
+                        pref={prefs[dm.id]}
+                        onMute={(c) => onMute(dm.id, c)}
+                        onArchive={(a) => onArchive(dm.id, a)}
+                        className="absolute right-1 top-1/2 -translate-y-1/2 bg-card opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100 data-[popup-open]:opacity-100 pointer-coarse:opacity-100"
+                      />
+                    )}
+                  </div>
                 )
               })
             )}
           </div>
         </div>
+
+        {/* ARCHIVED (collapsed; hidden while searching, since search includes them) */}
+        {!query && archivedRooms.length > 0 && (
+          <div>
+            <button
+              type="button"
+              onClick={() => setShowArchived((v) => !v)}
+              className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[11px] font-bold uppercase tracking-wider text-muted-foreground/80 hover:bg-muted/50"
+              aria-expanded={showArchived}
+            >
+              <Archive className="h-3.5 w-3.5" />
+              Archived ({archivedRooms.length})
+              {archivedUnread > 0 && (
+                <span className="ml-1 rounded-full bg-muted-foreground/30 px-1.5 text-[10px] normal-case tracking-normal text-foreground">{archivedUnread}</span>
+              )}
+              <ChevronRight className={cn("ml-auto h-3.5 w-3.5 transition-transform", showArchived && "rotate-90")} />
+            </button>
+            {showArchived && (
+              <div className="mt-1 space-y-0.5">
+                {archivedRooms.map((r) => {
+                  const label = r.is_direct ? r.dm_partner?.full_name || "Teammate" : r.name
+                  const isActive = r.id === activeRoomId
+                  return (
+                    <div key={r.id} className="group/row relative">
+                      <button
+                        type="button"
+                        onClick={() => onSelectRoom(r.id)}
+                        className={cn(
+                          "flex w-full items-center justify-between rounded-lg px-2.5 py-2.5 md:py-1.5 text-left text-sm md:text-xs transition-colors",
+                          isActive ? "bg-primary text-primary-foreground font-medium" : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
+                        )}
+                      >
+                        <span className="flex min-w-0 items-center gap-2">
+                          {r.is_direct ? <MessageSquarePlus className="h-3.5 w-3.5 shrink-0" /> : <Hash className="h-3.5 w-3.5 shrink-0" />}
+                          <span className="truncate">{label}</span>
+                        </span>
+                        {!isActive && unreadCounts[r.id] ? (
+                          <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-muted-foreground/30 px-1 text-[10px] font-bold text-foreground shrink-0">
+                            {unreadCounts[r.id] > 99 ? "99+" : unreadCounts[r.id]}
+                          </span>
+                        ) : null}
+                      </button>
+                      {prefsReady && onMute && onArchive && (
+                        <RoomMenu
+                          roomLabel={label}
+                          pref={prefs[r.id]}
+                          onMute={(c) => onMute(r.id, c)}
+                          onArchive={(a) => onArchive(r.id, a)}
+                          className="absolute right-1 top-1/2 -translate-y-1/2 bg-card opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100 data-[popup-open]:opacity-100 pointer-coarse:opacity-100"
+                        />
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* SECTION 3: MESSAGES IN ALL CHATS (while searching) */}
         {onOpenMessage && searchQuery.trim() && (

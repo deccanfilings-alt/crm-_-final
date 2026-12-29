@@ -19,6 +19,9 @@ import {
   CornerUpLeft,
   CheckSquare,
   MoreHorizontal,
+  Pin,
+  PinOff,
+  Forward,
   RotateCw,
   AlertCircle,
   Clock,
@@ -51,6 +54,9 @@ interface TeamMessageBubbleProps {
   onDiscard?: (tempId: string) => void
   /** Changes when ↑ in the empty box asks to edit this message. */
   editRequest?: number
+  /** Pin / unpin in this chat (only after migration 110). */
+  onTogglePin?: (message: TeamMessage) => void
+  onForward?: (message: TeamMessage) => void
 }
 
 
@@ -71,6 +77,8 @@ export function TeamMessageBubble({
   onRetry,
   onDiscard,
   editRequest,
+  onTogglePin,
+  onForward,
 }: TeamMessageBubbleProps) {
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [isEditing, setIsEditing] = useState(false)
@@ -361,6 +369,7 @@ export function TeamMessageBubble({
                 title={format(new Date(message.created_at), "EEE d MMM yyyy, HH:mm")}
                 className="text-[10px] text-muted-foreground opacity-70 flex items-center gap-1 cursor-default"
               >
+                {message.pinned_at && <Pin className="h-2.5 w-2.5 text-primary" aria-label="Pinned" />}
                 {isEdited && <span className="italic text-[9px] text-muted-foreground/80">(edited)</span>}
                 {time}
               </span>
@@ -427,6 +436,11 @@ export function TeamMessageBubble({
                 localStatus === "failed" && "ring-2 ring-destructive/70 opacity-80"
               )}
             >
+              {message.forwarded && (
+                <span className={cn("mb-0.5 flex items-center gap-1 text-[11px] italic", isAuthor ? "text-primary-foreground/75" : "text-muted-foreground")}>
+                  <Forward className="h-3 w-3" /> Forwarded
+                </span>
+              )}
               {/* Quoted Reply Preview inside the bubble */}
               {message.reply_to && (
                 <button
@@ -562,6 +576,28 @@ export function TeamMessageBubble({
           >
             <Reply className="h-3.5 w-3.5" />
           </button>
+          {onForward && (
+            <button
+              type="button"
+              onClick={() => onForward(message)}
+              className="rounded p-1 text-muted-foreground hover:text-foreground hover:bg-muted text-xs transition-colors"
+              title="Forward"
+              aria-label="Forward"
+            >
+              <Forward className="h-3.5 w-3.5" />
+            </button>
+          )}
+          {onTogglePin && (
+            <button
+              type="button"
+              onClick={() => onTogglePin(message)}
+              className="rounded p-1 text-muted-foreground hover:text-foreground hover:bg-muted text-xs transition-colors"
+              title={message.pinned_at ? "Unpin" : "Pin in this chat"}
+              aria-label={message.pinned_at ? "Unpin" : "Pin in this chat"}
+            >
+              {message.pinned_at ? <PinOff className="h-3.5 w-3.5" /> : <Pin className="h-3.5 w-3.5" />}
+            </button>
+          )}
           {/* Convert to CRM Task Button */}
           <button
             type="button"

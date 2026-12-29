@@ -785,6 +785,10 @@ export interface TeamMessage {
     sender_name?: string;
   } | null;
   tagged_contacts?: TaggedContactInfo[];
+  /** Migration 110: pinned in its chat, and copies made with Forward. */
+  pinned_at?: string | null;
+  pinned_by?: string | null;
+  forwarded?: boolean;
   /** Only on this screen, never stored: a message still being sent, or one that failed (src/lib/team-chat/outbox.ts). */
   local_status?: "sending" | "failed";
   local_error?: string;
