@@ -87,7 +87,7 @@ export function indiaHHMM(now = new Date()): string {
 /** Should a pop-up / sound be shown for this kind of alert? (The bell always gets it.) */
 export function shouldPopUp(p: AlertPreferences, type: string, now = new Date()): boolean {
   if (inQuietHours(p, indiaHHMM(now))) return false;
-  if (type === "team_message" || type === "team_mention") return p.team_chat;
+  if (type === "team_message" || type === "team_mention" || type === "team_thread") return p.team_chat;
   if (type.startsWith("task") || type === "job_assigned") return p.tasks;
   return true;
 }

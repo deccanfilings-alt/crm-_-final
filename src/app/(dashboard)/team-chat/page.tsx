@@ -39,6 +39,8 @@ import { MessageSearchResults } from "@/components/team-chat/message-search-resu
 import { PinnedBar, type PinnedMessage } from "@/components/team-chat/pinned-bar"
 import { ForwardDialog } from "@/components/team-chat/forward-dialog"
 import { RoomMenu } from "@/components/team-chat/room-menu"
+import { ThreadPanel } from "@/components/team-chat/thread-panel"
+import { RemindDialog } from "@/components/team-chat/remind-dialog"
 import { NEEDS_110, isMuted, muteLabel, type MuteChoice, type RoomPref } from "@/lib/team-chat/prefs"
 import type { SearchHit } from "@/lib/team-chat/search"
 import { teamChatGallery, teamChatPanel } from "@/lib/team-chat/media"
@@ -197,6 +199,67 @@ export default function TeamChatPage() {
   const [prefsReady, setPrefsReady] = useState(false)
   const [pins, setPins] = useState<PinnedMessage[]>([])
   const [forwardMsg, setForwardMsg] = useState<TeamMessage | null>(null)
+
+  // Threads, "remind me" and tasks on messages (migration 111; hidden before it).
+  const [phase4, setPhase4] = useState(false)
+  const [thread, setThread] = useState<{ roomId: string; rootId: string } | null>(null)
+  const [threadRefresh, setThreadRefresh] = useState(0)
+  const threadRootRef = useRef<string | null>(null)
+  threadRootRef.current = thread?.rootId ?? null
+  const [remindMsg, setRemindMsg] = useState<TeamMessage | null>(null)
+  useEffect(() => {
+    if (!user) return
+    fetch("/api/team-chat/reminders")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d) setPhase4(Boolean(d.ready))
+      })
+      .catch(() => {})
+  }, [user])
+  const bumpThread = useCallback(() => setThreadRefresh((n) => n + 1), [])
+  /** Reload one message in the main list (task status, reminder, reply count). */
+  const refreshMessage = useCallback(async (id: string) => {
+    const roomId = activeRoomIdRef.current
+    if (!roomId) return
+    try {
+      const res = await fetch(`/api/team-chat/rooms/${roomId}/messages?ids=${id}`)
+      const fetched = res.ok ? ((await res.json()).messages || [])[0] : null
+      if (fetched) setMessages((prev) => prev.map((m) => (m.id === fetched.id ? fetched : m)))
+    } catch {
+      /* the next load shows it */
+    }
+  }, [])
+  const openThread = useCallback((m: TeamMessage) => {
+    setSearchOpen(false)
+    setThread({ roomId: m.room_id, rootId: m.thread_id || m.id })
+  }, [])
+  const handleReminderChanged = useCallback(
+    (messageId: string, at: string | null) => {
+      setMessages((prev) => prev.map((m) => (m.id === messageId ? { ...m, my_reminder_at: at } : m)))
+      bumpThread()
+    },
+    [bumpThread],
+  )
+  const handleTaskDone = useCallback(
+    async (m: TeamMessage) => {
+      if (!m.task) return
+      try {
+        const res = await fetch(`/api/action-items/${m.task.id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ status: "completed" }),
+        })
+        const d = await res.json().catch(() => ({}))
+        if (!res.ok) throw new Error(d.error || "Could not update the task")
+        toast.success("Task updated")
+        void refreshMessage(m.id)
+        bumpThread()
+      } catch (e) {
+        toast.error(e instanceof Error ? e.message : "Could not update the task")
+      }
+    },
+    [refreshMessage, bumpThread],
+  )
 
   useEffect(() => {
     if (!user) return
@@ -596,6 +659,11 @@ export default function TeamChatPage() {
         async (payload) => {
           const newMsg = payload.new as any
           if (!newMsg) return
+          // A thread reply stays in its thread (the first message's count updates itself).
+          if (newMsg.thread_id) {
+            if (newMsg.thread_id === threadRootRef.current) setThreadRefresh((n) => n + 1)
+            return
+          }
           // My own message still showing "Sending…": the send's answer puts it in place.
           if (user && newMsg.sender_id === user.id && isEchoOfPending(messagesRef.current, newMsg)) return
 
@@ -669,6 +737,8 @@ export default function TeamChatPage() {
               }
               // Someone may have pinned or unpinned it.
               if (activeRoomId) void loadPins(activeRoomId)
+              const t = threadRootRef.current
+              if (t && (updatedMsg.id === t || updatedMsg.thread_id === t)) setThreadRefresh((n) => n + 1)
             }
           } catch (e) {
             console.error("[team-chat] Failed to fetch updated message:", e)
@@ -685,6 +755,7 @@ export default function TeamChatPage() {
         },
         (payload) => {
           const deletedId = (payload.old as any)?.id
+          if (threadRootRef.current) setThreadRefresh((n) => n + 1)
           if (deletedId) {
             setMessages((prev) => prev.filter((m) => m.id !== deletedId))
           }
@@ -700,6 +771,7 @@ export default function TeamChatPage() {
         async (payload) => {
           const msgId = (payload.new as any)?.message_id ?? (payload.old as any)?.message_id
           if (!msgId) return
+          if (threadRootRef.current) setThreadRefresh((n) => n + 1)
 
           // Only refetch if this message is currently loaded
           const isLoaded = messagesRef.current.some((m) => m.id === msgId)
@@ -747,7 +819,8 @@ export default function TeamChatPage() {
         { event: "INSERT", schema: "public", table: "team_messages" },
         (payload) => {
           const msg = payload.new as any
-          if (!msg.room_id) return
+          // Thread replies: alerts go to the people in the thread; the list doesn't count them.
+          if (!msg.room_id || msg.thread_id) return
           // Count and chime only for others' messages in chats not open now.
           if (msg.room_id !== activeRoomId && msg.sender_id !== user.id) {
             playNotificationChime()
@@ -1044,13 +1117,19 @@ export default function TeamChatPage() {
   const pendingJumpRef = useRef<{ roomId: string; messageId: string } | null>(null)
   const openAtMessage = useCallback(
     (hit: SearchHit) => {
+      // A reply inside a thread: open its chat at the first message, with the thread.
+      const target = hit.thread_id || hit.id
       if (hit.room_id === activeRoomIdRef.current && !loadingMessages) {
         setMobileShowList(false)
-        void handleJumpToMessage(hit.id)
-        return
+        void handleJumpToMessage(target)
+      } else {
+        pendingJumpRef.current = { roomId: hit.room_id, messageId: target }
+        openRoom(hit.room_id)
       }
-      pendingJumpRef.current = { roomId: hit.room_id, messageId: hit.id }
-      openRoom(hit.room_id)
+      if (hit.thread_id) {
+        setSearchOpen(false)
+        setThread({ roomId: hit.room_id, rootId: hit.thread_id })
+      }
     },
     // openRoom is declared below; it is stable (useCallback with no deps).
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1072,8 +1151,15 @@ export default function TeamChatPage() {
     const params = new URLSearchParams(window.location.search)
     const targetRoom = params.get("room")
     const targetMessage = params.get("m")
+    const targetThread = params.get("thread")
 
     if (targetRoom) setMobileShowList(false)
+    if (targetRoom && targetThread && /^[0-9a-f-]{36}$/i.test(targetThread)) {
+      setThread({ roomId: targetRoom, rootId: targetThread })
+      const cleanUrl = new URL(window.location.href)
+      cleanUrl.searchParams.delete("thread")
+      window.history.replaceState({}, "", cleanUrl.toString())
+    }
     if (targetRoom && targetRoom !== activeRoomId) {
       setActiveRoomId(targetRoom)
     }
@@ -1091,6 +1177,7 @@ export default function TeamChatPage() {
 
   const openRoom = useCallback((roomId: string) => {
     setActiveRoomId(roomId)
+    setThread(null)
     setMobileShowList(false)
     if (typeof window !== "undefined") {
       const newUrl = new URL(window.location.href)
@@ -1386,10 +1473,33 @@ export default function TeamChatPage() {
                 <MessageSearchResults
                   query={searchQuery}
                   roomId={activeRoomId}
-                  onOpen={(hit) => void handleJumpToMessage(hit.id)}
+                  onOpen={openAtMessage}
                   className="min-h-0 flex-1 overflow-y-auto p-1.5"
                 />
               </div>
+            )}
+
+            {/* A message's thread (migration 111) */}
+            {thread && thread.roomId === activeRoomId && profile?.account_id && (
+              <ThreadPanel
+                roomId={thread.roomId}
+                rootId={thread.rootId}
+                accountId={profile.account_id}
+                currentUserId={user?.id}
+                userRole={accountRole || undefined}
+                memberNames={memberNames}
+                refreshKey={threadRefresh}
+                onClose={() => setThread(null)}
+                onSelectContact={handleSelectContact}
+                onConvertToTask={(m) => {
+                  setTaskMessage(m)
+                  setTaskModalOpen(true)
+                }}
+                onRemind={setRemindMsg}
+                onTaskDone={handleTaskDone}
+                onForward={setForwardMsg}
+                onRootGone={() => setThread(null)}
+              />
             )}
 
             {/* Message History */}
@@ -1489,6 +1599,9 @@ export default function TeamChatPage() {
                         onDiscard={handleDiscardMessage}
                         onTogglePin={prefsReady && !msg.local_status ? handleTogglePin : undefined}
                         onForward={!msg.local_status ? setForwardMsg : undefined}
+                        onOpenThread={phase4 && !msg.local_status ? openThread : undefined}
+                        onRemind={phase4 && !msg.local_status ? setRemindMsg : undefined}
+                        onTaskDone={handleTaskDone}
                         editRequest={editRequest?.id === msg.id ? editRequest.n : undefined}
                       />
                     );
@@ -1597,7 +1710,13 @@ export default function TeamChatPage() {
         onOpenChange={setTaskModalOpen}
         teammates={teammates}
         currentUserId={user?.id}
+        onCreated={(messageId) => {
+          void refreshMessage(messageId)
+          bumpThread()
+        }}
       />
+
+      <RemindDialog message={remindMsg} onClose={() => setRemindMsg(null)} onChanged={handleReminderChanged} />
 
       <ForwardDialog message={forwardMsg} rooms={allRooms} onClose={() => setForwardMsg(null)} />
 

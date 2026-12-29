@@ -107,4 +107,22 @@ describe("team chat alerts", () => {
     await notifyRoomMessage(db, base);
     expect(tables.notifications.map((n) => n.user_id).sort()).toEqual(["lead", "owner"]);
   });
+
+  it("thread reply: only the people in the thread, one alert per thread", async () => {
+    const f = fakeDb({ profiles: people, notifications: [] });
+    const reply = { ...base, threadId: "root1", audience: ["ravi", "owner"], content: "*Done*", messageId: "r1" };
+    expect(await notifyRoomMessage(f.db, reply)).toBe(2);
+    await notifyRoomMessage(f.db, { ...reply, messageId: "r2", content: "Filed" });
+    const forOwner = f.tables.notifications.filter((n) => n.user_id === "owner");
+    expect(forOwner).toHaveLength(1);
+    expect(forOwner[0]).toMatchObject({
+      type: "team_thread",
+      title: "🧵 Thread in #general",
+      body: "2 new replies · Asha: Filed",
+      link: "/team-chat?room=general&m=root1&thread=root1",
+      metadata: { thread_id: "root1", count: 2 },
+    });
+    expect(f.tables.notifications.some((n) => n.user_id === "lead")).toBe(false);
+    expect(roomPreview("*Due* _today_")).toBe("Due today");
+  });
 });

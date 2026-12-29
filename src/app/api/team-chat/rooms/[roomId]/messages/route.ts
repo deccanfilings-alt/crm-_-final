@@ -5,6 +5,10 @@ import { canViewRoom } from '@/lib/team-chat/room-access'
 import { buildNotificationRows } from '@/lib/team-chat/mentions'
 import { insertNotifications } from '@/lib/notifications/insert'
 import { notifyRoomMessage } from '@/lib/team-chat/notify'
+import { phase4Ready, refreshThreadCounts } from '@/lib/team-chat/room-guard'
+import { MAX_THREAD_REPLIES, NEEDS_111, threadAudience } from '@/lib/team-chat/threads'
+
+const UUID = /^[0-9a-f-]{36}$/i
 
 export async function GET(
   request: Request,
@@ -56,11 +60,49 @@ export async function GET(
     const limit = Math.min(Math.max(isNaN(limitParam) ? 50 : limitParam, 1), 100)
     const before = url.searchParams.get('before')
     const idsParam = url.searchParams.get('ids')
+    const threadParam = url.searchParams.get('thread')
+    // Migration 111: thread replies live in their thread, not in the main chat.
+    const p4 = await phase4Ready()
 
     let messages: any[] = []
     let has_more = false
+    let threadRoot: any = null
 
-    if (idsParam) {
+    if (threadParam) {
+      if (!p4) return NextResponse.json({ error: NEEDS_111 }, { status: 409 })
+      if (!UUID.test(threadParam)) return NextResponse.json({ error: 'Message not found' }, { status: 404 })
+      const { data: root } = await supabaseAdmin()
+        .from('team_messages')
+        .select('*')
+        .eq('id', threadParam)
+        .eq('room_id', roomId)
+        .is('thread_id', null)
+        .maybeSingle()
+      if (!root) return NextResponse.json({ error: 'Message not found' }, { status: 404 })
+      const { data: replies, error: thErr } = await supabaseAdmin()
+        .from('team_messages')
+        .select('*')
+        .eq('thread_id', root.id)
+        .order('created_at', { ascending: true })
+        .limit(MAX_THREAD_REPLIES)
+      if (thErr) {
+        console.error('[team-chat] Error fetching thread:', thErr)
+        return NextResponse.json({ error: 'Failed to fetch messages' }, { status: 500 })
+      }
+      threadRoot = root
+      messages = [root, ...(replies || [])]
+      // Opening the thread reads its alert.
+      void supabaseAdmin()
+        .from('notifications')
+        .update({ read: true })
+        .eq('user_id', user.id)
+        .eq('type', 'team_thread')
+        .eq('read', false)
+        .eq('metadata->>thread_id', root.id)
+        .then(({ error }) => {
+          if (error) console.error('[team-chat] thread alert not read:', error.message)
+        })
+    } else if (idsParam) {
       const requestedIds = idsParam
         .split(',')
         .map((id) => id.trim())
@@ -90,6 +132,7 @@ export async function GET(
         .order('created_at', { ascending: false })
         .limit(limit + 1)
 
+      if (p4) q = q.is('thread_id', null)
       if (before) {
         q = q.lt('created_at', before)
       }
@@ -194,6 +237,43 @@ export async function GET(
           .in('message_id', messageIds)
       : { data: [] }
 
+    // Migration 111: the task made from each message, and my pending reminders.
+    const taskMap = new Map<string, any>()
+    const reminderMap = new Map<string, string>()
+    if (p4 && messageIds.length > 0) {
+      const [{ data: tasks }, { data: reminders }] = await Promise.all([
+        supabaseAdmin()
+          .from('action_items')
+          .select('id, title, status, assignee_id, target_date, team_message_id, created_at')
+          .eq('account_id', accountId)
+          .in('team_message_id', messageIds)
+          .order('created_at', { ascending: true }),
+        supabaseAdmin()
+          .from('team_message_reminders')
+          .select('message_id, remind_at')
+          .eq('user_id', user.id)
+          .is('sent_at', null)
+          .in('message_id', messageIds),
+      ])
+      const assigneeIds = Array.from(new Set((tasks || []).map((t: any) => t.assignee_id).filter(Boolean)))
+      const { data: assignees } = assigneeIds.length
+        ? await supabaseAdmin().from('profiles').select('user_id, full_name').in('user_id', assigneeIds)
+        : { data: [] }
+      const nameMap = new Map((assignees || []).map((a: any) => [a.user_id, a.full_name]))
+      // The latest task wins when a message was made into more than one.
+      for (const t of tasks || []) {
+        taskMap.set(t.team_message_id, {
+          id: t.id,
+          title: t.title,
+          status: t.status,
+          assignee_id: t.assignee_id,
+          assignee_name: nameMap.get(t.assignee_id) || null,
+          target_date: t.target_date,
+        })
+      }
+      for (const r of reminders || []) reminderMap.set(r.message_id, r.remind_at)
+    }
+
     const reactionsMap = new Map<string, any[]>()
     for (const r of reactions || []) {
       const list = reactionsMap.get(r.message_id) || []
@@ -226,8 +306,19 @@ export async function GET(
         reactions: reactionsMap.get(m.id) || [],
         reply_to,
         tagged_contacts,
+        task: taskMap.get(m.id) || null,
+        my_reminder_at: reminderMap.get(m.id) || null,
       }
     })
+
+    if (threadRoot) {
+      return NextResponse.json({
+        room,
+        root: enrichedMessages[0],
+        messages: enrichedMessages.slice(1),
+        has_more: false,
+      })
+    }
 
     return NextResponse.json({
       room,
@@ -291,6 +382,7 @@ export async function POST(
       mentioned_user_ids,
       tagged_contact_ids,
       reply_to_id,
+      thread_id,
     } = body
 
     if (!content || typeof content !== 'string' || !content.trim()) {
@@ -298,6 +390,34 @@ export async function POST(
     }
 
     const trimmedContent = content.trim()
+
+    // A reply inside a thread (migration 111). Replying to a reply goes to the same thread.
+    let threadRootId: string | null = null
+    let threadRootSender: string | null = null
+    if (thread_id) {
+      if (typeof thread_id !== 'string' || !UUID.test(thread_id)) {
+        return NextResponse.json({ error: 'Message not found' }, { status: 404 })
+      }
+      if (!(await phase4Ready())) return NextResponse.json({ error: NEEDS_111 }, { status: 409 })
+      const { data: root } = await supabaseAdmin()
+        .from('team_messages')
+        .select('id, thread_id, sender_id')
+        .eq('id', thread_id)
+        .eq('room_id', roomId)
+        .maybeSingle()
+      if (!root) return NextResponse.json({ error: 'Message not found' }, { status: 404 })
+      threadRootId = root.thread_id || root.id
+      if (root.thread_id) {
+        const { data: top } = await supabaseAdmin()
+          .from('team_messages')
+          .select('sender_id')
+          .eq('id', root.thread_id)
+          .maybeSingle()
+        threadRootSender = top?.sender_id || null
+      } else {
+        threadRootSender = root.sender_id
+      }
+    }
 
     // Resolve broadcast mentions (@channel, @everyone, @here)
     const hasChannelMention = /@channel\b/i.test(trimmedContent)
@@ -340,6 +460,7 @@ export async function POST(
         mentioned_user_ids: finalMentionedIds,
         tagged_contact_ids: Array.isArray(tagged_contact_ids) ? tagged_contact_ids : [],
         reply_to_id: reply_to_id || null,
+        ...(threadRootId ? { thread_id: threadRootId } : {}),
       })
       .select()
       .single()
@@ -349,9 +470,24 @@ export async function POST(
       return NextResponse.json({ error: 'Failed to send message' }, { status: 500 })
     }
 
+    // Thread reply: the first message shows the new count; only the people in
+    // the thread hear about it.
+    let audience: string[] | undefined
+    if (threadRootId) {
+      await refreshThreadCounts(threadRootId)
+      const { data: repliers } = await supabaseAdmin()
+        .from('team_messages')
+        .select('sender_id')
+        .eq('thread_id', threadRootId)
+        .limit(500)
+      audience = threadAudience(threadRootSender, (repliers || []).map((r: any) => r.sender_id), user.id)
+    }
+
     // Everyone in the chat gets one grouped alert per chat (direct and channels),
     // in the background; the @mentioned get the mention alert below instead.
     void notifyRoomMessage(supabaseAdmin(), {
+      threadId: threadRootId,
+      audience,
       accountId,
       roomId,
       roomName: room.name,
@@ -490,9 +626,10 @@ export async function DELETE(
     }
 
     // Verify message exists in this room and account
+    const p4 = await phase4Ready()
     const { data: message, error: fetchErr } = await supabaseAdmin()
       .from('team_messages')
-      .select('id, sender_id, account_id, room_id')
+      .select((p4 ? 'id, sender_id, account_id, room_id, thread_id' : 'id, sender_id, account_id, room_id') as 'id, sender_id, account_id, room_id')
       .eq('id', messageId)
       .eq('room_id', roomId)
       .eq('account_id', accountId)
@@ -528,7 +665,10 @@ export async function DELETE(
       return NextResponse.json({ error: 'Failed to delete message' }, { status: 500 })
     }
 
-    return NextResponse.json({ success: true, messageId })
+    const threadOf = (message as { thread_id?: string | null }).thread_id
+    if (threadOf) await refreshThreadCounts(threadOf)
+
+    return NextResponse.json({ success: true, messageId, thread_id: threadOf || null })
   } catch (error) {
     console.error('[team-chat] DELETE room message unexpected error:', error)
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 })

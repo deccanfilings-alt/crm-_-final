@@ -2,6 +2,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/flows/admin-client';
 import { insertNotifications } from '@/lib/notifications/insert';
+import { sendDueTeamReminders } from '@/lib/team-chat/reminders';
 
 function verifyCronAuth(request: Request): NextResponse | null {
   const cronSecret = process.env.CRON_SECRET;
@@ -53,6 +54,8 @@ async function handleTaskReminders(request: Request) {
 
   try {
     const now = new Date();
+    // Team Chat "remind me" (migration 111; does nothing before it). Never throws.
+    const chatReminders = await sendDueTeamReminders(supabaseAdmin(), now);
     const in60Minutes = new Date(now.getTime() + 60 * 60 * 1000);
 
     const { data: dueTasks, error: fetchErr } = await supabaseAdmin()
@@ -66,7 +69,7 @@ async function handleTaskReminders(request: Request) {
     if (fetchErr) throw fetchErr;
 
     if (!dueTasks || dueTasks.length === 0) {
-      return NextResponse.json({ success: true, remindersSent: 0 });
+      return NextResponse.json({ success: true, remindersSent: 0, chatReminders });
     }
 
     let remindersSent = 0;
@@ -107,6 +110,7 @@ async function handleTaskReminders(request: Request) {
     return NextResponse.json({
       success: true,
       remindersSent,
+      chatReminders,
     });
   } catch (err: any) {
     console.error('[cron/task-reminders] Error:', err);

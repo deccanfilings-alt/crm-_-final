@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils"
 import { uploadTeamChatFile } from "@/lib/storage/upload-media"
 import { toast } from "sonner"
 import type { TeamChatAttachment } from "@/types"
+import { wrapSelection } from "@/lib/team-chat/format"
 import { loadDraft, saveDraft } from "@/lib/team-chat/drafts"
 import { makeThumbnail } from "@/lib/media/thumbnail"
 
@@ -84,6 +85,10 @@ interface TeamMessageComposerProps {
   onCancelReply?: () => void
   /** ↑ in an empty box: edit my last message. */
   onEditLast?: () => void
+  /** Where the draft is kept (default: the chat). A thread box uses its own. */
+  draftKey?: string
+  /** Shrinks the box for side panels. */
+  compact?: boolean
 }
 
 export function TeamMessageComposer({
@@ -96,7 +101,10 @@ export function TeamMessageComposer({
   replyTo,
   onCancelReply,
   onEditLast,
+  draftKey,
+  compact = false,
 }: TeamMessageComposerProps) {
+  const draftId = draftKey ?? roomId
   const [content, setContent] = useState("")
   const [uploading, setUploading] = useState(false)
   const [attachments, setAttachments] = useState<TeamChatAttachment[]>([])
@@ -118,24 +126,24 @@ export function TeamMessageComposer({
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const mentionMenuRef = useRef<HTMLDivElement>(null)
-  const roomIdRef = useRef(roomId)
-  roomIdRef.current = roomId
+  const roomIdRef = useRef(draftId)
+  roomIdRef.current = draftId
 
   // Drafts, per chat (src/lib/team-chat/drafts.ts). Saving comes first: on the
   // render where the chat changes it still holds the old chat's text, and
   // loadedRoomRef keeps it from being written under the new chat.
   const loadedRoomRef = useRef<string | null>(null)
   useEffect(() => {
-    if (!roomId || loadedRoomRef.current !== roomId) return
-    saveDraft(roomId, {
+    if (!draftId || loadedRoomRef.current !== draftId) return
+    saveDraft(draftId, {
       text: content,
       mentions: Array.from(mentionedUsers.values()).map((m) => ({ user_id: m.user_id, full_name: m.full_name })),
       attachments,
     })
-  }, [roomId, content, mentionedUsers, attachments])
+  }, [draftId, content, mentionedUsers, attachments])
   useEffect(() => {
-    loadedRoomRef.current = roomId
-    const d = roomId ? loadDraft(roomId) : null
+    loadedRoomRef.current = draftId
+    const d = draftId ? loadDraft(draftId) : null
     setContent(d?.text ?? "")
     setMentionedUsers(new Map((d?.mentions ?? []).map((m) => [m.user_id, m])))
     setAttachments(d?.attachments ?? [])
@@ -147,7 +155,7 @@ export function TeamMessageComposer({
       el.style.height = "auto"
       if (d?.text) el.style.height = `${Math.min(el.scrollHeight, 160)}px`
     })
-  }, [roomId])
+  }, [draftId])
 
   // Fetch mentions based on query
   const fetchMentions = useCallback(async (q: string) => {
@@ -189,10 +197,10 @@ export function TeamMessageComposer({
 
   // Handle file uploads (Images, GIFs, Videos, Documents)
   const handleFileUpload = async (file: File) => {
-    const startedIn = roomId
+    const startedIn = draftId
     setUploading(true)
     try {
-      const { path } = await uploadTeamChatFile(accountId, startedIn, file)
+      const { path } = await uploadTeamChatFile(accountId, roomId, file)
       const localPreviewUrl = file.type.startsWith("image/") ? URL.createObjectURL(file) : undefined
       const newAttachment: TeamChatAttachment = {
         path,
@@ -209,7 +217,7 @@ export function TeamMessageComposer({
         newAttachment.height = thumb.height
         try {
           const base = file.name.replace(/\.[^.]+$/, "") || "photo"
-          const up = await uploadTeamChatFile(accountId, startedIn, new File([thumb.blob], `thumb_${base}.jpg`, { type: "image/jpeg" }))
+          const up = await uploadTeamChatFile(accountId, roomId, new File([thumb.blob], `thumb_${base}.jpg`, { type: "image/jpeg" }))
           newAttachment.thumb_path = up.path
         } catch {
           // The full photo is still there.
@@ -423,6 +431,27 @@ export function TeamMessageComposer({
       handleSend()
       return
     }
+    // Ctrl+B bold, Ctrl+I italic, Ctrl+Shift+X strike, Ctrl+E code (format.ts).
+    const mod = e.ctrlKey || e.metaKey
+    const k = e.key.toLowerCase()
+    const mark = !mod || e.altKey ? null
+      : k === "b" && !e.shiftKey ? "*"
+      : k === "i" && !e.shiftKey ? "_"
+      : k === "x" && e.shiftKey ? "~"
+      : k === "e" && !e.shiftKey ? "`"
+      : null
+    if (mark) {
+      const el = e.currentTarget
+      if (el.selectionStart !== el.selectionEnd) {
+        e.preventDefault()
+        const w = wrapSelection(content, el.selectionStart, el.selectionEnd, mark)
+        setContent(w.value)
+        requestAnimationFrame(() => {
+          textareaRef.current?.setSelectionRange(w.start, w.end)
+        })
+        return
+      }
+    }
     // ↑ in an empty box edits my last message; Esc drops the reply.
     if (e.key === "ArrowUp" && !content && attachments.length === 0 && onEditLast && !e.shiftKey && !e.altKey) {
       e.preventDefault()
@@ -480,7 +509,7 @@ export function TeamMessageComposer({
   }
 
   return (
-    <div className="relative border-t border-border/60 bg-card p-2 sm:p-3">
+    <div className={cn("relative border-t border-border/60 bg-card p-2", !compact && "sm:p-3")}>
       {/* Hidden File Input */}
       <input
         type="file"

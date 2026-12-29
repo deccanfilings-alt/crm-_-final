@@ -52,4 +52,6 @@ export interface SearchHit {
   sender_name: string
   content: string
   created_at: string
+  /** Set when the hit is a reply inside a thread (migration 111). */
+  thread_id?: string | null
 }

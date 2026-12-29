@@ -4,6 +4,7 @@ import { supabaseAdmin } from '@/lib/flows/admin-client'
 import { canViewRoom } from '@/lib/team-chat/room-access'
 import { todayIST } from '@/lib/dates'
 import { insertNotifications } from '@/lib/notifications/insert'
+import { phase4Ready } from '@/lib/team-chat/room-guard'
 
 export async function POST(request: Request) {
   try {
@@ -52,6 +53,8 @@ export async function POST(request: Request) {
     }
 
     const assignedAgentId = agent_id || user.id
+    // Migration 111: remember the message, so it shows the task's status.
+    const linkMessage = Boolean(message_id) && (await phase4Ready())
 
     const { data: actionItem, error } = await supabaseAdmin()
       .from('action_items')
@@ -63,6 +66,7 @@ export async function POST(request: Request) {
         status: 'todo',
         target_date: target_date || todayIST(),
         source: 'team_chat',
+        ...(linkMessage ? { team_message_id: message_id } : {}),
       })
       .select()
       .single()

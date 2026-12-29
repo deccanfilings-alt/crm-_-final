@@ -13,6 +13,8 @@ import {
   Volume2,
   Settings,
   MessageCircle,
+  AlarmClock,
+  MessagesSquare,
 } from "lucide-react";
 import { AlertSettingsDialog } from "@/components/layout/alert-settings-dialog";
 import {
@@ -63,6 +65,10 @@ export function NotificationBell() {
         return <ClipboardList className="h-4 w-4 text-blue-500" />;
       case "team_mention":
         return <Megaphone className="h-4 w-4 text-amber-500" />;
+      case "team_reminder":
+        return <AlarmClock className="h-4 w-4 text-orange-500" />;
+      case "team_thread":
+        return <MessagesSquare className="h-4 w-4 text-primary" />;
       case "client_message":
         return <MessageCircle className="h-4 w-4 text-green-600" />;
       case "conversation_assigned":

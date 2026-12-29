@@ -25,6 +25,9 @@ import {
   RotateCw,
   AlertCircle,
   Clock,
+  AlarmClock,
+  MessagesSquare,
+  CalendarDays,
 } from "lucide-react"
 import { PhotoGrid, type GridTile } from "@/components/media/photo-grid"
 import { FileCard } from "@/components/media/file-card"
@@ -34,6 +37,8 @@ import { attachmentKey, attachmentLinks } from "@/lib/team-chat/media"
 import { cn } from "@/lib/utils"
 import { splitLinks } from "@/lib/team-chat/linkify"
 import { buildMentionRegex } from "@/lib/team-chat/mentions"
+import { parseInline, splitBlocks, type FmtNode } from "@/lib/team-chat/format"
+import { TASK_STATUS_LABEL, isTaskOpen, reminderLabel, replyCountLabel } from "@/lib/team-chat/threads"
 import type { TeamMessage, TaggedContactInfo, TeamChatAttachment } from "@/types"
 
 interface TeamMessageBubbleProps {
@@ -57,9 +62,36 @@ interface TeamMessageBubbleProps {
   /** Pin / unpin in this chat (only after migration 110). */
   onTogglePin?: (message: TeamMessage) => void
   onForward?: (message: TeamMessage) => void
+  /** Migration 111: open / reply in this message's thread (not shown for replies). */
+  onOpenThread?: (message: TeamMessage) => void
+  /** Migration 111: set, move or cancel my reminder for this message. */
+  onRemind?: (message: TeamMessage) => void
+  /** Migration 111: mark the task made from this message done. */
+  onTaskDone?: (message: TeamMessage) => void
 }
 
 
+
+/** *bold* _italic_ ~strike~ `code` (src/lib/team-chat/format.ts). "- " at a line start shows as a bullet. */
+function Inline({ text, onPrimary }: { text: string; onPrimary: boolean }) {
+  const render = (nodes: FmtNode[]): React.ReactNode[] =>
+    nodes.map((n, k) =>
+      n.t === "text" ? (
+        <React.Fragment key={k}>{n.v}</React.Fragment>
+      ) : n.t === "code" ? (
+        <code key={k} className={cn("rounded px-1 py-px font-mono text-[0.85em]", onPrimary ? "bg-primary-foreground/15" : "bg-foreground/10")}>
+          {n.v}
+        </code>
+      ) : n.t === "b" ? (
+        <strong key={k} className="font-semibold">{render(n.c)}</strong>
+      ) : n.t === "i" ? (
+        <em key={k}>{render(n.c)}</em>
+      ) : (
+        <s key={k}>{render(n.c)}</s>
+      ),
+    )
+  return <>{render(parseInline(text.replace(/(^|\n)[-*] (?=\S)/g, "$1• ")))}</>
+}
 
 export function TeamMessageBubble({
   message,
@@ -79,6 +111,9 @@ export function TeamMessageBubble({
   editRequest,
   onTogglePin,
   onForward,
+  onOpenThread,
+  onRemind,
+  onTaskDone,
 }: TeamMessageBubbleProps) {
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [isEditing, setIsEditing] = useState(false)
@@ -142,12 +177,30 @@ export function TeamMessageBubble({
   }
 
   // Render message content with parsed @teammate mentions, @{contact:id:name} tokens, and inline GIF URLs
+  // ```code blocks``` as boxes; everything else with mentions, links and inline formatting.
   const renderFormattedContent = () => {
     const text = message.content || ""
     if (text === "[Attachment]" && message.attachments && message.attachments.length > 0) {
       return null
     }
+    return splitBlocks(text).map((b, k) =>
+      b.t === "pre" ? (
+        <pre
+          key={`pre-${k}`}
+          className={cn(
+            "my-1 overflow-x-auto whitespace-pre rounded-md px-2.5 py-1.5 font-mono text-xs",
+            isAuthor ? "bg-primary-foreground/15" : "bg-foreground/10",
+          )}
+        >
+          {b.v}
+        </pre>
+      ) : (
+        <React.Fragment key={`t-${k}`}>{renderRich(b.v)}</React.Fragment>
+      ),
+    )
+  }
 
+  const renderRich = (text: string) => {
     const regex = buildMentionRegex(memberNames, message.mentioned_user_ids || [])
     const parts = text.split(regex)
 
@@ -263,7 +316,11 @@ export function TeamMessageBubble({
             </a>
           )
         }
-        return <span key={`${index}-${tIndex}`}>{token.value}</span>
+        return (
+          <span key={`${index}-${tIndex}`}>
+            <Inline text={token.value} onPrimary={isAuthor} />
+          </span>
+        )
       })
     })
   }
@@ -523,6 +580,82 @@ export function TeamMessageBubble({
               ))}
             </div>
           )}
+
+          {/* The task made from this message (migration 111) */}
+          {message.task && (
+            <div
+              className={cn(
+                "mt-1.5 flex max-w-full flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border px-2.5 py-1.5 text-[11px]",
+                isTaskOpen(message.task.status)
+                  ? "border-emerald-500/30 bg-emerald-500/5"
+                  : "border-border bg-muted/40 text-muted-foreground"
+              )}
+            >
+              <CheckSquare className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+              <a
+                href={`/tasks?task=${message.task.id}`}
+                className={cn("max-w-[220px] truncate font-medium hover:underline", !isTaskOpen(message.task.status) && "line-through")}
+                title={message.task.title}
+              >
+                {message.task.title}
+              </a>
+              <span
+                className={cn(
+                  "rounded-full px-1.5 py-px text-[10px] font-semibold",
+                  message.task.status === "completed"
+                    ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                    : message.task.status === "cancelled"
+                      ? "bg-muted text-muted-foreground"
+                      : "bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                )}
+              >
+                {TASK_STATUS_LABEL[message.task.status] || message.task.status}
+              </span>
+              {message.task.assignee_name && <span className="text-muted-foreground">{message.task.assignee_name}</span>}
+              {message.task.target_date && (
+                <span className="flex items-center gap-0.5 text-muted-foreground">
+                  <CalendarDays className="h-3 w-3" />
+                  {format(new Date(`${message.task.target_date.slice(0, 10)}T00:00:00`), "d MMM")}
+                </span>
+              )}
+              {onTaskDone && isTaskOpen(message.task.status) && message.task.status !== "review" && (
+                <button
+                  type="button"
+                  onClick={() => onTaskDone(message)}
+                  className="ml-auto inline-flex items-center gap-1 rounded-md border border-emerald-500/40 px-1.5 py-px font-medium text-emerald-700 hover:bg-emerald-500/10 dark:text-emerald-300"
+                >
+                  <Check className="h-3 w-3" /> Mark done
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* My reminder (migration 111) */}
+          {message.my_reminder_at && (
+            <button
+              type="button"
+              onClick={() => onRemind?.(message)}
+              className="mt-1 inline-flex items-center gap-1 rounded-full bg-orange-500/10 px-2 py-0.5 text-[10px] font-medium text-orange-700 hover:bg-orange-500/20 dark:text-orange-300"
+              title="Change or cancel the reminder"
+            >
+              <AlarmClock className="h-3 w-3" /> Reminder · {reminderLabel(message.my_reminder_at)}
+            </button>
+          )}
+
+          {/* Thread under this message (migration 111) */}
+          {onOpenThread && (message.reply_count ?? 0) > 0 && (
+            <button
+              type="button"
+              onClick={() => onOpenThread(message)}
+              className="mt-1 inline-flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-[11px] font-semibold text-primary hover:bg-primary/10"
+            >
+              <MessagesSquare className="h-3.5 w-3.5" />
+              {replyCountLabel(message.reply_count ?? 0)}
+              {message.last_reply_at && (
+                <span className="font-normal text-muted-foreground">· {format(new Date(message.last_reply_at), "d MMM, HH:mm")}</span>
+              )}
+            </button>
+          )}
         </div>
 
         {/* Touch screens: ⋯ shows the actions (no hover there) */}
@@ -576,6 +709,28 @@ export function TeamMessageBubble({
           >
             <Reply className="h-3.5 w-3.5" />
           </button>
+          {onOpenThread && (
+            <button
+              type="button"
+              onClick={() => onOpenThread(message)}
+              className="rounded p-1 text-muted-foreground hover:text-foreground hover:bg-muted text-xs transition-colors"
+              title="Reply in thread"
+              aria-label="Reply in thread"
+            >
+              <MessagesSquare className="h-3.5 w-3.5" />
+            </button>
+          )}
+          {onRemind && (
+            <button
+              type="button"
+              onClick={() => onRemind(message)}
+              className="rounded p-1 text-muted-foreground hover:text-foreground hover:bg-muted text-xs transition-colors"
+              title={message.my_reminder_at ? "Change reminder" : "Remind me about this"}
+              aria-label={message.my_reminder_at ? "Change reminder" : "Remind me about this"}
+            >
+              <AlarmClock className="h-3.5 w-3.5" />
+            </button>
+          )}
           {onForward && (
             <button
               type="button"
@@ -636,6 +791,7 @@ export function TeamMessageBubble({
                     className="rounded px-1.5 py-0.5 text-[10px] font-semibold bg-destructive text-destructive-foreground hover:bg-destructive/90 transition-colors shadow-2xs whitespace-nowrap"
                   >
                     {!isAuthor ? `Delete ${senderName}'s message?` : "Delete"}
+                    {(message.reply_count ?? 0) > 0 && ` and its ${replyCountLabel(message.reply_count ?? 0)}`}
                   </button>
                   <button
                     type="button"

@@ -7,6 +7,7 @@ import { createClient } from "@/lib/supabase/server"
 import { supabaseAdmin } from "@/lib/flows/admin-client"
 import { canViewRoom } from "./room-access"
 import { isMissing110 } from "./prefs"
+import { isMissing111 } from "./threads"
 
 export interface ChatCaller {
   supabase: SupabaseClient
@@ -75,4 +76,43 @@ export async function phase3Ready(): Promise<boolean> {
   }
   ready110 = true
   return true
+}
+
+let ready111 = false
+/** Has migration 111 run? (Remembered once true.) */
+export async function phase4Ready(): Promise<boolean> {
+  if (ready111) return true
+  const db = supabaseAdmin()
+  const [a, b, c] = await Promise.all([
+    db.from("team_messages").select("thread_id, reply_count, last_reply_at").limit(0),
+    db.from("team_message_reminders").select("id").limit(0),
+    db.from("action_items").select("team_message_id").limit(0),
+  ])
+  const err = a.error || b.error || c.error
+  if (err) {
+    if (!isMissing111(err)) console.error("[team-chat] 111 check:", err)
+    return false
+  }
+  ready111 = true
+  return true
+}
+
+/** Keep the thread's first message showing the right "N replies · time". */
+export async function refreshThreadCounts(rootId: string): Promise<void> {
+  const db = supabaseAdmin()
+  const { data, count, error } = await db
+    .from("team_messages")
+    .select("created_at", { count: "exact" })
+    .eq("thread_id", rootId)
+    .order("created_at", { ascending: false })
+    .limit(1)
+  if (error) {
+    console.error("[team-chat] thread count:", error.message)
+    return
+  }
+  const { error: upErr } = await db
+    .from("team_messages")
+    .update({ reply_count: count ?? 0, last_reply_at: data?.[0]?.created_at ?? null })
+    .eq("id", rootId)
+  if (upErr) console.error("[team-chat] thread count update:", upErr.message)
 }

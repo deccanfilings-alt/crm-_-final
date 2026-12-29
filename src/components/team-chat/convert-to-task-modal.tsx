@@ -14,6 +14,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { CheckSquare, Calendar, User, Loader2 } from "lucide-react"
 import { toast } from "sonner"
+import { stripFormatting } from "@/lib/team-chat/format"
 import type { TeamMessage } from "@/types"
 import type { TeammateMember } from "./team-channel-list"
 
@@ -23,6 +24,8 @@ interface ConvertToTaskModalProps {
   onOpenChange: (open: boolean) => void
   teammates?: TeammateMember[]
   currentUserId?: string
+  /** The task was made (it then shows on the message, migration 111). */
+  onCreated?: (messageId: string, task: { id: string; title: string; status: string; assignee_id: string | null; target_date: string | null }) => void
 }
 
 export function ConvertToTaskModal({
@@ -31,6 +34,7 @@ export function ConvertToTaskModal({
   onOpenChange,
   teammates = [],
   currentUserId,
+  onCreated,
 }: ConvertToTaskModalProps) {
   const [title, setTitle] = useState("")
   const [targetDate, setTargetDate] = useState("")
@@ -39,7 +43,7 @@ export function ConvertToTaskModal({
 
   useEffect(() => {
     if (message) {
-      const snippet = message.content ? message.content.slice(0, 100) : "Follow up on chat message"
+      const snippet = message.content ? stripFormatting(message.content).slice(0, 100) : "Follow up on chat message"
       const senderName = message.sender?.full_name || "Teammate"
       setTitle(`[Chat Follow-up from ${senderName}]: ${snippet}`)
       setTargetDate(new Date().toISOString().split("T")[0])
@@ -63,6 +67,7 @@ export function ConvertToTaskModal({
           title: title.trim(),
           target_date: targetDate,
           agent_id: assignedAgentId || currentUserId,
+          message_id: message && !message.local_status ? message.id : undefined,
         }),
       })
 
@@ -72,6 +77,7 @@ export function ConvertToTaskModal({
       }
 
       toast.success("Converted message to CRM Action Item task!")
+      if (message && data.task) onCreated?.(message.id, data.task)
       onOpenChange(false)
     } catch (err: any) {
       toast.error(err.message || "Failed to create task")
