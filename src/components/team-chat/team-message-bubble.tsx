@@ -21,6 +21,10 @@ import {
   CornerUpLeft,
   ZoomIn,
   CheckSquare,
+  MoreHorizontal,
+  RotateCw,
+  AlertCircle,
+  Clock,
 } from "lucide-react"
 import { Dialog, DialogContent } from "@/components/ui/dialog"
 import { createClient } from "@/lib/supabase/client"
@@ -42,6 +46,11 @@ interface TeamMessageBubbleProps {
   onEditMessage?: (messageId: string, newContent: string) => Promise<void>
   onJumpToMessage?: (messageId: string) => void
   onConvertToTask?: (message: TeamMessage) => void
+  /** A message that didn't send: try again / throw it away. */
+  onRetry?: (tempId: string) => void
+  onDiscard?: (tempId: string) => void
+  /** Changes when ↑ in the empty box asks to edit this message. */
+  editRequest?: number
 }
 
 
@@ -99,6 +108,9 @@ export function TeamMessageBubble({
   onEditMessage,
   onJumpToMessage,
   onConvertToTask,
+  onRetry,
+  onDiscard,
+  editRequest,
 }: TeamMessageBubbleProps) {
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [isEditing, setIsEditing] = useState(false)
@@ -106,6 +118,20 @@ export function TeamMessageBubble({
   const [isSavingEdit, setIsSavingEdit] = useState(false)
   const [lightboxImage, setLightboxImage] = useState<string | null>(null)
   const [signedUrls, setSignedUrls] = useState<Record<string, string>>({})
+  // Phones / tablets have no hover: the ⋯ button shows the actions.
+  const [actionsOpen, setActionsOpen] = useState(false)
+  const localStatus = message.local_status
+  const isPending = Boolean(localStatus)
+
+  // ↑ in the empty box asked to edit this message.
+  React.useEffect(() => {
+    if (editRequest) {
+      setEditContent(message.content || "")
+      setIsEditing(true)
+    }
+    // Only when a new request comes in, not when the text changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editRequest])
 
   React.useEffect(() => {
     const paths = (message.attachments || [])
@@ -124,8 +150,8 @@ export function TeamMessageBubble({
   }, [message.attachments])
 
   const isAuthor = currentUserId === message.sender_id
-  const canEdit = isAuthor
-  const canDelete = isAuthor || userRole === "owner" || userRole === "admin"
+  const canEdit = isAuthor && !isPending
+  const canDelete = (isAuthor || userRole === "owner" || userRole === "admin") && !isPending
 
   const hasBroadcastMention =
     /@channel/i.test(message.content || "") ||
@@ -482,7 +508,24 @@ export function TeamMessageBubble({
                 rows={2}
                 className="w-full rounded-lg border border-primary/50 bg-background p-2 text-xs focus:outline-hidden focus:ring-1 focus:ring-primary"
                 autoFocus
+                aria-label="Edit message"
+                onFocus={(e) => {
+                  const end = e.currentTarget.value.length
+                  e.currentTarget.setSelectionRange(end, end)
+                }}
+                onKeyDown={(e) => {
+                  // Enter saves, Shift+Enter is a new line, Esc cancels.
+                  if (e.key === "Enter" && !e.shiftKey) {
+                    e.preventDefault()
+                    handleSaveEdit()
+                  } else if (e.key === "Escape") {
+                    e.preventDefault()
+                    setIsEditing(false)
+                    setEditContent(message.content || "")
+                  }
+                }}
               />
+              <p className="text-[10px] text-muted-foreground">Enter to save · Esc to cancel</p>
               <div className="flex items-center gap-2">
                 <button
                   type="button"
@@ -511,20 +554,24 @@ export function TeamMessageBubble({
                 isAuthor
                   ? "bg-primary text-primary-foreground rounded-br-md"
                   : "bg-muted text-foreground rounded-bl-md",
-                isMentioned && !isAuthor && "ring-2 ring-amber-400"
+                isMentioned && !isAuthor && "ring-2 ring-amber-400",
+                localStatus === "sending" && "opacity-70",
+                localStatus === "failed" && "ring-2 ring-destructive/70 opacity-80"
               )}
             >
               {/* Quoted Reply Preview inside the bubble */}
               {message.reply_to && (
-                <div
+                <button
+                  type="button"
                   onClick={() => onJumpToMessage?.(message.reply_to!.id)}
                   className={cn(
-                    "flex items-center gap-2 mb-1.5 px-2.5 py-1 rounded-md text-xs cursor-pointer transition-colors max-w-lg",
+                    "flex w-full items-center gap-2 mb-1.5 px-2.5 py-1 rounded-md text-left text-xs cursor-pointer transition-colors max-w-lg",
                     isAuthor
                       ? "bg-primary-foreground/15 border-l-2 border-primary-foreground text-primary-foreground hover:bg-primary-foreground/20"
                       : "bg-background/60 border-l-2 border-primary text-foreground hover:bg-background/80"
                   )}
                   title="Click to view original message"
+                  aria-label={`Go to the message from ${message.reply_to.sender_name || "Teammate"} this replies to`}
                 >
                   <CornerUpLeft className={cn("h-3 w-3 shrink-0", isAuthor ? "text-primary-foreground" : "text-primary")} />
                   <span className={cn("font-semibold text-[11px] truncate max-w-[120px]", isAuthor ? "text-primary-foreground" : "text-primary")}>
@@ -533,7 +580,7 @@ export function TeamMessageBubble({
                   <span className={cn("truncate text-[11px]", isAuthor ? "text-primary-foreground/80" : "text-muted-foreground")}>
                     {message.reply_to.content}
                   </span>
-                </div>
+                </button>
               )}
 
               {renderFormattedContent()}
@@ -543,6 +590,35 @@ export function TeamMessageBubble({
           {/* Multimedia Attachments */}
           {renderAttachments()}
 
+          {/* Still sending / not sent (src/lib/team-chat/outbox.ts) */}
+          {localStatus === "sending" && (
+            <span className="mt-1 flex items-center gap-1 text-[10px] text-muted-foreground" role="status">
+              <Clock className="h-3 w-3" /> Sending…
+            </span>
+          )}
+          {localStatus === "failed" && (
+            <div className="mt-1 flex flex-wrap items-center justify-end gap-2 text-[11px]" role="alert">
+              <span className="flex items-center gap-1 font-medium text-destructive">
+                <AlertCircle className="h-3.5 w-3.5" />
+                Not sent{message.local_error ? ` · ${message.local_error}` : ""}
+              </span>
+              <button
+                type="button"
+                onClick={() => onRetry?.(message.id)}
+                className="inline-flex items-center gap-1 rounded-md border border-border bg-card px-2 py-0.5 font-medium text-foreground hover:bg-muted"
+              >
+                <RotateCw className="h-3 w-3" /> Retry
+              </button>
+              <button
+                type="button"
+                onClick={() => onDiscard?.(message.id)}
+                className="rounded-md px-2 py-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+              >
+                Discard
+              </button>
+            </div>
+          )}
+
           {/* Reactions row */}
           {reactionMap.size > 0 && (
             <div className={cn("flex flex-wrap gap-1.5 mt-1.5", isAuthor ? "justify-end" : "justify-start")}>
@@ -551,6 +627,7 @@ export function TeamMessageBubble({
                   key={emoji}
                   type="button"
                   onClick={() => onToggleReaction(message.id, emoji)}
+                  aria-label={`${emoji} ${count}${reactedByMe ? ", including you" : ""}. Click to ${reactedByMe ? "remove yours" : "add yours"}`}
                   className={cn(
                     "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs border transition-colors",
                     reactedByMe
@@ -566,10 +643,28 @@ export function TeamMessageBubble({
           )}
         </div>
 
-        {/* Hover Action Bar on opposite side */}
+        {/* Touch screens: ⋯ shows the actions (no hover there) */}
+        {!isPending && (
+          <button
+            type="button"
+            onClick={() => setActionsOpen((v) => !v)}
+            className="hidden pointer-coarse:flex self-center shrink-0 rounded-full p-1.5 text-muted-foreground hover:bg-muted"
+            aria-label="Message actions"
+            aria-expanded={actionsOpen}
+          >
+            <MoreHorizontal className="h-4 w-4" />
+          </button>
+        )}
+
+        {/* Action bar: on hover, on keyboard focus, or after ⋯ */}
+        {!isPending && (
         <div
+          role="toolbar"
+          aria-label="Message actions"
+          onClick={() => setActionsOpen(false)}
           className={cn(
-            "absolute top-2 hidden group-hover:flex items-center gap-1 rounded-lg border border-border bg-popover/90 backdrop-blur-sm p-1 shadow-sm z-10",
+            "absolute top-2 items-center gap-1 rounded-lg border border-border bg-popover/90 backdrop-blur-sm p-1 shadow-sm z-10",
+            actionsOpen ? "flex" : "hidden group-hover:flex group-focus-within:flex",
             isAuthor ? "left-4" : "right-4"
           )}
         >
@@ -581,6 +676,7 @@ export function TeamMessageBubble({
               onClick={() => onToggleReaction(message.id, emoji)}
               className="rounded p-1 hover:bg-muted text-xs transition-colors"
               title={`React with ${emoji}`}
+              aria-label={`React with ${emoji}`}
             >
               {emoji}
             </button>
@@ -594,6 +690,7 @@ export function TeamMessageBubble({
             onClick={() => onReplyMessage?.(message)}
             className="rounded p-1 text-muted-foreground hover:text-foreground hover:bg-muted text-xs transition-colors"
             title="Quote Reply"
+            aria-label="Reply"
           >
             <Reply className="h-3.5 w-3.5" />
           </button>
@@ -603,6 +700,7 @@ export function TeamMessageBubble({
             onClick={() => onConvertToTask?.(message)}
             className="rounded p-1 text-muted-foreground hover:text-emerald-600 dark:hover:text-emerald-400 hover:bg-emerald-500/10 text-xs transition-colors"
             title="Convert to Task"
+            aria-label="Make a task from this message"
           >
             <CheckSquare className="h-3.5 w-3.5" />
           </button>
@@ -613,7 +711,8 @@ export function TeamMessageBubble({
               type="button"
               onClick={() => setIsEditing(true)}
               className="rounded p-1 text-muted-foreground hover:text-foreground hover:bg-muted text-xs transition-colors"
-              title="Edit message"
+              title="Edit message (↑ in an empty box)"
+              aria-label="Edit message"
             >
               <Pencil className="h-3.5 w-3.5" />
             </button>
@@ -645,9 +744,13 @@ export function TeamMessageBubble({
               ) : (
                 <button
                   type="button"
-                  onClick={() => setConfirmDelete(true)}
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    setConfirmDelete(true)
+                  }}
                   className="rounded p-1 text-muted-foreground hover:text-destructive hover:bg-destructive/10 text-xs transition-colors"
                   title="Delete message"
+                  aria-label="Delete message"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                 </button>
@@ -655,6 +758,7 @@ export function TeamMessageBubble({
             </>
           )}
         </div>
+        )}
       </div>
 
       {/* Lightbox Dialog */}

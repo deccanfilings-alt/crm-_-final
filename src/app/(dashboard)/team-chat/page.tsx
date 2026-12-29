@@ -23,12 +23,14 @@ import {
   Search,
   X,
   Eye,
+  ArrowLeft,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { toast } from "sonner"
 import type { TeamRoom, TeamMessage, TaggedContactInfo, TeamChatAttachment } from "@/types"
 import { TEAM_CHAT_READ_EVENT } from "@/hooks/use-team-chat-unread"
 import { mergeRead, seenForMyLatest, seenLabel, type SeenRead } from "@/lib/team-chat/seen"
+import { TEMP_PREFIX, isEchoOfPending, lastEditable, setLocalStatus, settleSent, withPending } from "@/lib/team-chat/outbox"
 
 function playNotificationChime() {
   try {
@@ -117,6 +119,15 @@ export default function TeamChatPage() {
 
   // Per-room unread badge counts
   const [unreadCounts, setUnreadCounts] = useState<Record<string, number>>({})
+
+  // Phones: the chat list fills the screen until a chat is opened (back arrow returns).
+  const [mobileShowList, setMobileShowList] = useState(true)
+
+  // Messages still sending or not sent, per temp id (src/lib/team-chat/outbox.ts).
+  const pendingRef = useRef<Map<string, { msg: TeamMessage; body: Record<string, unknown> }>>(new Map())
+
+  // ↑ in an empty box: which message to open for editing (n changes each time).
+  const [editRequest, setEditRequest] = useState<{ id: string; n: number } | null>(null)
 
   const messagesEndRef = useRef<HTMLDivElement>(null)
 
@@ -323,7 +334,11 @@ export default function TeamChatPage() {
       if (res.ok) {
         const data = await res.json()
         const msgs = data.messages || []
-        setMessages(msgs)
+        if (activeRoomIdRef.current !== roomId) return
+        const pending = Array.from(pendingRef.current.values())
+          .filter((p) => p.msg.room_id === roomId)
+          .map((p) => p.msg)
+        setMessages(withPending(msgs, pending))
         const more = Boolean(data.has_more)
         setHasMore(more)
         hasMoreRef.current = more
@@ -439,6 +454,8 @@ export default function TeamChatPage() {
         async (payload) => {
           const newMsg = payload.new as any
           if (!newMsg) return
+          // My own message still showing "Sending…": the send's answer puts it in place.
+          if (user && newMsg.sender_id === user.id && isEchoOfPending(messagesRef.current, newMsg)) return
 
           // Sound chime & notification for messages from other users
           if (user && newMsg.sender_id !== user.id) {
@@ -663,7 +680,50 @@ export default function TeamChatPage() {
     }
   }
 
-  // Handle sending a message
+  // Send one pending message (first try or Retry). It shows at once as
+  // "Sending…"; if refused it stays as "Not sent" with Retry / Discard.
+  const deliverPending = useCallback(async (tempId: string) => {
+    const p = pendingRef.current.get(tempId)
+    if (!p) return
+    const roomId = p.msg.room_id
+    const update = (fn: (prev: TeamMessage[]) => TeamMessage[]) => {
+      if (activeRoomIdRef.current === roomId) setMessages(fn)
+    }
+    p.msg = { ...p.msg, local_status: "sending", local_error: undefined }
+    update((prev) => setLocalStatus(prev, tempId, "sending"))
+    try {
+      const res = await fetch(`/api/team-chat/rooms/${roomId}/messages`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(p.body),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.error || `The server said no (error ${res.status})`)
+      pendingRef.current.delete(tempId)
+      if (data.message) update((prev) => settleSent(prev, tempId, data.message))
+      else update((prev) => prev.filter((m) => m.id !== tempId))
+    } catch (err) {
+      const why =
+        err instanceof Error && !/failed to fetch|network|load failed/i.test(err.message)
+          ? err.message
+          : "No connection"
+      if (!pendingRef.current.has(tempId)) return
+      p.msg = { ...p.msg, local_status: "failed", local_error: why }
+      update((prev) => setLocalStatus(prev, tempId, "failed", why))
+      toast.error(`Message not sent: ${why}. Tap Retry on the message.`)
+    }
+  }, [])
+
+  const handleRetryMessage = useCallback((tempId: string) => {
+    deliverPending(tempId)
+  }, [deliverPending])
+
+  const handleDiscardMessage = useCallback((tempId: string) => {
+    pendingRef.current.delete(tempId)
+    setMessages((prev) => prev.filter((m) => m.id !== tempId))
+  }, [])
+
+  // Handle sending a message (returns at once; the message shows as "Sending…")
   const handleSendMessage = async (
     content: string,
     taggedContactIds: string[],
@@ -671,36 +731,56 @@ export default function TeamChatPage() {
     attachments?: TeamChatAttachment[],
     replyToId?: string | null
   ) => {
-    if (!activeRoomId) return
-
-    try {
-      const res = await fetch(`/api/team-chat/rooms/${activeRoomId}/messages`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          content,
-          tagged_contact_ids: taggedContactIds,
-          mentioned_user_ids: mentionedUserIds,
-          attachments: attachments || [],
-          reply_to_id: replyToId || null,
-        }),
-      })
-
-      if (!res.ok) {
-        const data = await res.json()
-        throw new Error(data.error || "Failed to send message")
-      }
-
-      const data = await res.json()
-      if (data.message) {
-        setMessages((prev) => [...prev, data.message])
-      }
-      setReplyToMessage(null)
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to send message")
-      throw err
+    if (!activeRoomId || !user) return
+    const now = new Date().toISOString()
+    const tempId = `${TEMP_PREFIX}${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+    const quoted = replyToId ? messagesRef.current.find((m) => m.id === replyToId) : undefined
+    const msg: TeamMessage = {
+      id: tempId,
+      room_id: activeRoomId,
+      account_id: profile?.account_id || "",
+      sender_id: user.id,
+      content,
+      attachments: attachments || [],
+      mentioned_user_ids: mentionedUserIds,
+      tagged_contact_ids: taggedContactIds,
+      reply_to_id: replyToId || null,
+      reply_to: quoted
+        ? { id: quoted.id, content: quoted.content, sender_name: quoted.sender?.full_name || "Teammate" }
+        : null,
+      created_at: now,
+      updated_at: now,
+      sender: {
+        user_id: user.id,
+        full_name: profile?.full_name || "You",
+        avatar_url: profile?.avatar_url || null,
+      },
+      reactions: [],
+      local_status: "sending",
     }
+    pendingRef.current.set(tempId, {
+      msg,
+      body: {
+        content,
+        tagged_contact_ids: taggedContactIds,
+        mentioned_user_ids: mentionedUserIds,
+        attachments: attachments || [],
+        reply_to_id: replyToId || null,
+      },
+    })
+    setMessages((prev) => [...prev, msg])
+    setReplyToMessage(null)
+    requestAnimationFrame(() => scrollToBottom("smooth"))
+    void deliverPending(tempId)
   }
+
+  // ↑ in an empty box: edit my last message.
+  const handleEditLast = useCallback(() => {
+    const m = lastEditable(messagesRef.current, userIdRef.current ?? undefined)
+    if (!m) return
+    setEditRequest((prev) => ({ id: m.id, n: (prev?.n ?? 0) + 1 }))
+    document.getElementById(`message-${m.id}`)?.scrollIntoView({ behavior: "smooth", block: "center" })
+  }, [])
 
   // Handle editing a message
   const handleEditMessage = async (messageId: string, newContent: string) => {
@@ -822,6 +902,7 @@ export default function TeamChatPage() {
     const targetRoom = params.get("room")
     const targetMessage = params.get("m")
 
+    if (targetRoom) setMobileShowList(false)
     if (targetRoom && targetRoom !== activeRoomId) {
       setActiveRoomId(targetRoom)
     }
@@ -836,6 +917,50 @@ export default function TeamChatPage() {
       return () => clearTimeout(timer)
     }
   }, [activeRoomId, handleJumpToMessage])
+
+  const openRoom = useCallback((roomId: string) => {
+    setActiveRoomId(roomId)
+    setMobileShowList(false)
+    if (typeof window !== "undefined") {
+      const newUrl = new URL(window.location.href)
+      newUrl.searchParams.set("room", roomId)
+      newUrl.searchParams.delete("m")
+      window.history.replaceState({}, "", newUrl.toString())
+    }
+    setUnreadCounts((prev) => {
+      const n = { ...prev }
+      delete n[roomId]
+      return n
+    })
+  }, [])
+
+  // Keyboard: Alt+K finds a chat; Alt+↑ / Alt+↓ go to the chat above / below.
+  // (Ctrl+K is the CRM-wide search.)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.altKey || e.ctrlKey || e.metaKey) return
+      if (e.key === "k" || e.key === "K") {
+        e.preventDefault()
+        setMobileShowList(true)
+        requestAnimationFrame(() => {
+          const el = document.getElementById("team-chat-find") as HTMLInputElement | null
+          el?.focus()
+          el?.select()
+        })
+        return
+      }
+      if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+        const order = [...rooms.filter((r) => !r.is_direct), ...directMessages]
+        if (order.length === 0) return
+        e.preventDefault()
+        const i = order.findIndex((r) => r.id === activeRoomIdRef.current)
+        const next = e.key === "ArrowUp" ? (i <= 0 ? order.length - 1 : i - 1) : (i + 1) % order.length
+        openRoom(order[next].id)
+      }
+    }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [rooms, directMessages, openRoom])
 
   const isDm = Boolean(activeRoom?.is_direct)
   const partner = activeRoom?.dm_partner
@@ -861,20 +986,8 @@ export default function TeamChatPage() {
         directMessages={directMessages}
         teammates={teammates}
         activeRoomId={activeRoomId}
-        onSelectRoom={(roomId) => {
-          setActiveRoomId(roomId)
-          if (typeof window !== "undefined") {
-            const newUrl = new URL(window.location.href)
-            newUrl.searchParams.set("room", roomId)
-            newUrl.searchParams.delete("m")
-            window.history.replaceState({}, "", newUrl.toString())
-          }
-          setUnreadCounts((prev) => {
-            const n = { ...prev }
-            delete n[roomId]
-            return n
-          })
-        }}
+        className={cn("w-full md:w-72 md:flex", mobileShowList ? "flex" : "hidden")}
+        onSelectRoom={openRoom}
         onRoomCreated={(newRoom) => {
           if (newRoom.is_direct) {
             setDirectMessages((prev) => [newRoom, ...prev])
@@ -890,12 +1003,21 @@ export default function TeamChatPage() {
       />
 
       {/* Main Chat Area */}
-      <div className="flex flex-1 flex-col h-full overflow-hidden bg-background">
+      <div className={cn("flex-1 flex-col h-full min-w-0 overflow-hidden bg-background md:flex", mobileShowList ? "hidden" : "flex")}>
         {activeRoom ? (
           <>
             {/* Room Header */}
-            <div className="flex h-14 shrink-0 items-center justify-between border-b border-border/60 px-6 bg-card/40 backdrop-blur-sm">
-              <div className="flex items-center gap-3 min-w-0">
+            <div className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-border/60 px-2 sm:px-6 bg-card/40 backdrop-blur-sm">
+              <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => setMobileShowList(true)}
+                  className="md:hidden -ml-0.5 rounded-lg p-1.5 text-muted-foreground hover:bg-muted/60 hover:text-foreground"
+                  aria-label="Back to chats"
+                  title="Back to chats"
+                >
+                  <ArrowLeft className="h-5 w-5" />
+                </button>
                 {isDm ? (
                   <>
                     <div className="relative shrink-0">
@@ -974,14 +1096,22 @@ export default function TeamChatPage() {
                       placeholder="Search this chat..."
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
-                      className="h-8 w-48 pl-8 pr-7 text-xs bg-muted/40 rounded-lg"
+                      className="h-8 w-36 sm:w-48 pl-8 pr-7 text-xs bg-muted/40 rounded-lg"
                       autoFocus
+                      aria-label="Search this chat"
+                      onKeyDown={(e) => {
+                        if (e.key === "Escape") {
+                          setSearchOpen(false)
+                          setSearchQuery("")
+                        }
+                      }}
                     />
                     {searchQuery && (
                       <button
                         type="button"
                         onClick={() => setSearchQuery("")}
                         className="absolute right-2 text-muted-foreground hover:text-foreground"
+                        aria-label="Clear search"
                       >
                         <X className="h-3.5 w-3.5" />
                       </button>
@@ -992,7 +1122,8 @@ export default function TeamChatPage() {
                     type="button"
                     onClick={() => setSearchOpen(true)}
                     className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors"
-                    title="Search messages in this channel"
+                    title="Search messages in this chat"
+                    aria-label="Search messages in this chat"
                   >
                     <Search className="h-4 w-4" />
                   </button>
@@ -1012,12 +1143,12 @@ export default function TeamChatPage() {
                 )}
 
                 {isDm ? (
-                  <span className="inline-flex items-center gap-1 rounded-md bg-primary/10 border border-primary/20 px-2 py-1 text-[11px] text-primary font-medium">
+                  <span className="hidden sm:inline-flex items-center gap-1 rounded-md bg-primary/10 border border-primary/20 px-2 py-1 text-[11px] text-primary font-medium">
                     <MessageSquarePlus className="h-3.5 w-3.5" />
                     Direct Message
                   </span>
                 ) : (
-                  <span className="inline-flex items-center gap-1 rounded-md bg-muted px-2 py-1 text-[11px]">
+                  <span className="hidden sm:inline-flex items-center gap-1 rounded-md bg-muted px-2 py-1 text-[11px]">
                     <Users className="h-3.5 w-3.5 text-muted-foreground" />
                     Team Channel
                   </span>
@@ -1128,6 +1259,9 @@ export default function TeamChatPage() {
                           setTaskMessage(m)
                           setTaskModalOpen(true)
                         }}
+                        onRetry={handleRetryMessage}
+                        onDiscard={handleDiscardMessage}
+                        editRequest={editRequest?.id === msg.id ? editRequest.n : undefined}
                       />
                     );
                     if (seen && msg.id === seen.messageId) {
@@ -1159,7 +1293,7 @@ export default function TeamChatPage() {
               <button
                 type="button"
                 onClick={() => scrollToBottom("smooth")}
-                className="absolute bottom-20 right-6 z-20 flex items-center gap-1.5 rounded-full bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground shadow-lg hover:bg-primary/90 transition-all animate-in fade-in"
+                className="absolute bottom-24 right-4 sm:right-6 z-20 flex items-center gap-1.5 rounded-full bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground shadow-lg hover:bg-primary/90 transition-all animate-in fade-in"
               >
                 <span>↓ New messages</span>
               </button>
@@ -1196,6 +1330,7 @@ export default function TeamChatPage() {
                   : null
               }
               onCancelReply={() => setReplyToMessage(null)}
+              onEditLast={handleEditLast}
               placeholder={
                 isDm
                   ? `Message ${partnerName}... (Type @ to tag CRM contacts)`
@@ -1213,7 +1348,8 @@ export default function TeamChatPage() {
             <MessageSquare className="h-12 w-12 text-muted-foreground/40 mb-3" />
             <h3 className="font-semibold text-base text-foreground">No conversation selected</h3>
             <p className="text-xs text-muted-foreground mt-1 max-w-xs">
-              Select a channel or choose a teammate from the left sidebar to start chatting.
+              Select a channel or choose a teammate from the list to start chatting.
+              <span className="mt-2 hidden md:block">Tip: Alt+K finds a chat, Alt+↑ / Alt+↓ moves between chats.</span>
             </p>
           </div>
         )}
