@@ -25,3 +25,15 @@ export function teamChatFileUrl(path: string, downloadAs?: string): string {
     ? `/api/team-chat/files?${q}`
     : `/api/team-chat/files?${q}&download=${encodeURIComponent(downloadAs)}`
 }
+
+/** Object path for a new Team Chat file: account-<id>/room-<id>/<time>-<safe name>.<ext> */
+export function buildTeamChatPath(accountId: string, roomId: string, fileName: string, now: number = Date.now()): string {
+  const hasExt = /\.[^.]+$/.test(fileName)
+  const ext = hasExt ? fileName.split(".").pop()!.toLowerCase() : "bin"
+  const safeBase =
+    fileName
+      .replace(/\.[^.]+$/, "")
+      .replace(/[^a-zA-Z0-9_-]+/g, "_")
+      .slice(0, 40) || "file"
+  return `account-${accountId}/room-${roomId}/${now}-${safeBase}.${ext}`
+}

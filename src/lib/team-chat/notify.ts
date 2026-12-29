@@ -57,10 +57,32 @@ export async function roomRecipients(db: SupabaseClient, m: RoomMessage): Promis
   return [...new Set(ids)].filter((id) => !skip.has(id));
 }
 
+/**
+ * People who muted this chat (migration 110) get no alert or push. @mentions
+ * still reach them through the mention alert. Before 110 nobody is muted.
+ */
+export async function withoutMuted(db: SupabaseClient, roomId: string, userIds: string[], now = new Date()): Promise<string[]> {
+  if (userIds.length === 0) return userIds;
+  try {
+    const { data, error } = await db
+      .from("team_room_prefs")
+      .select("user_id")
+      .eq("room_id", roomId)
+      .in("user_id", userIds)
+      .gt("muted_until", now.toISOString());
+    if (error) return userIds;
+    const muted = new Set((data ?? []).map((r) => String(r.user_id)));
+    return userIds.filter((id) => !muted.has(id));
+  } catch {
+    // Never lose an alert because of the mute check.
+    return userIds;
+  }
+}
+
 /** Create or update each person's alert for this chat. Never throws. */
 export async function notifyRoomMessage(db: SupabaseClient, m: RoomMessage): Promise<number> {
   try {
-    const recipients = await roomRecipients(db, m);
+    const recipients = await withoutMuted(db, m.roomId, await roomRecipients(db, m));
     if (recipients.length === 0) return 0;
     const preview = roomPreview(m.content);
     const link = `/team-chat?room=${m.roomId}&m=${m.messageId}`;

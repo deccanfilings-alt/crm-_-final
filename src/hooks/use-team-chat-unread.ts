@@ -23,9 +23,24 @@ export function useTeamChatUnread(userId: string | null | undefined): number {
     let timer: ReturnType<typeof setTimeout> | null = null;
 
     const recount = async () => {
-      const { data, error } = await supabase.rpc("team_chat_unread_counts");
+      const [{ data, error }, prefs] = await Promise.all([
+        supabase.rpc("team_chat_unread_counts"),
+        // Muted and archived chats don't count (migration 110; none before it).
+        supabase.from("team_room_prefs").select("room_id, muted_until, archived_at"),
+      ]);
       if (!live || error || !data) return;
-      setTotal((data as Array<{ unread: number | string }>).reduce((s, r) => s + Number(r.unread || 0), 0));
+      const now = Date.now();
+      const quiet = new Set(
+        (prefs.error ? [] : (prefs.data as Array<{ room_id: string; muted_until: string | null; archived_at: string | null }>) ?? [])
+          .filter((p) => p.archived_at || (p.muted_until && Date.parse(p.muted_until) > now))
+          .map((p) => p.room_id),
+      );
+      setTotal(
+        (data as Array<{ room_id?: string; unread: number | string }>).reduce(
+          (s, r) => s + (r.room_id && quiet.has(r.room_id) ? 0 : Number(r.unread || 0)),
+          0,
+        ),
+      );
     };
     // Several messages at once: one recount.
     const soon = () => {
@@ -41,6 +56,7 @@ export function useTeamChatUnread(userId: string | null | undefined): number {
       })
       .subscribe();
     const onRead = () => soon();
+    // The Team Chat page fires this after mute / archive changes too.
     const onFocus = () => void recount();
     window.addEventListener(TEAM_CHAT_READ_EVENT, onRead);
     window.addEventListener("focus", onFocus);
