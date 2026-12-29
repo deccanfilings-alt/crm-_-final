@@ -26,6 +26,8 @@ import { Textarea } from "@/components/ui/textarea"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { toast } from "sonner"
 import type { TeamRoom, TeamMessageSender } from "@/types"
+import { MessageSearchResults } from "./message-search-results"
+import type { SearchHit } from "@/lib/team-chat/search"
 
 export interface TeammateMember extends TeamMessageSender {
   agent_status?: string | null
@@ -45,6 +47,8 @@ interface TeamChannelListProps {
   onlineUserIds?: Set<string>
   /** Width / visibility from the page (full screen on phones). */
   className?: string
+  /** A message found by the search was clicked. */
+  onOpenMessage?: (hit: SearchHit) => void
 }
 
 export function TeamChannelList({
@@ -60,6 +64,7 @@ export function TeamChannelList({
   unreadCounts = {},
   onlineUserIds,
   className = "w-72",
+  onOpenMessage,
 }: TeamChannelListProps) {
   const [searchQuery, setSearchQuery] = useState("")
   const [createChannelOpen, setCreateChannelOpen] = useState(false)
@@ -175,8 +180,8 @@ export function TeamChannelList({
           <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
           <Input
             id="team-chat-find"
-            placeholder="Search channels & DMs... (Alt+K)"
-            aria-label="Find a chat"
+            placeholder="Search chats & messages... (Alt+K)"
+            aria-label="Search chats and messages"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             onKeyDown={(e) => {
@@ -370,6 +375,19 @@ export function TeamChannelList({
             )}
           </div>
         </div>
+
+        {/* SECTION 3: MESSAGES IN ALL CHATS (while searching) */}
+        {onOpenMessage && searchQuery.trim() && (
+          <div>
+            <div className="px-2 py-1">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground/80">Messages</span>
+            </div>
+            <MessageSearchResults
+              query={searchQuery}
+              onOpen={onOpenMessage}
+            />
+          </div>
+        )}
       </div>
 
       {/* Role Footer */}

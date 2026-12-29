@@ -34,6 +34,8 @@ import { mergeRead, seenForMyLatest, seenLabel, type SeenRead } from "@/lib/team
 import { MediaViewer } from "@/components/media/media-viewer"
 import { MediaGalleryContext } from "@/components/media/gallery-context"
 import { MediaPanel } from "@/components/media/media-panel"
+import { MessageSearchResults } from "@/components/team-chat/message-search-results"
+import type { SearchHit } from "@/lib/team-chat/search"
 import { teamChatGallery, teamChatPanel } from "@/lib/team-chat/media"
 import type { ChatMedia } from "@/lib/media/panel"
 import { TEMP_PREFIX, isEchoOfPending, lastEditable, setLocalStatus, settleSent, withPending } from "@/lib/team-chat/outbox"
@@ -83,6 +85,8 @@ export default function TeamChatPage() {
   const [teammates, setTeammates] = useState<TeammateMember[]>([])
   const [activeRoomId, setActiveRoomId] = useState<string | null>(null)
   const [messages, setMessages] = useState<TeamMessage[]>([])
+  // Which chat `messages` were loaded for (search jumps wait for the right one).
+  const [messagesRoomId, setMessagesRoomId] = useState<string | null>(null)
   const [hasMore, setHasMore] = useState(false)
   const [loadingOlder, setLoadingOlder] = useState(false)
   const [showScrollDown, setShowScrollDown] = useState(false)
@@ -214,15 +218,8 @@ export default function TeamChatPage() {
   }, [panelOpen, activeRoomId])
 
   // Filter messages based on in-chat search
-  const visibleMessages = useMemo(() => {
-    if (!searchQuery.trim()) return messages
-    const q = searchQuery.toLowerCase()
-    return messages.filter(
-      (m) =>
-        m.content?.toLowerCase().includes(q) ||
-        m.sender?.full_name?.toLowerCase().includes(q)
-    )
-  }, [messages, searchQuery])
+  // In-chat search shows a results list (whole chat, from the server); the chat itself stays as is.
+  const visibleMessages = messages
 
 
 // Mark active room read
@@ -393,6 +390,7 @@ export default function TeamChatPage() {
           .filter((p) => p.msg.room_id === roomId)
           .map((p) => p.msg)
         setMessages(withPending(msgs, pending))
+        setMessagesRoomId(roomId)
         const more = Boolean(data.has_more)
         setHasMore(more)
         hasMoreRef.current = more
@@ -925,8 +923,10 @@ export default function TeamChatPage() {
       return
     }
 
+    // Older message: load earlier pages until it shows (up to ~1,250 messages back).
     let found = false
-    for (let attempt = 0; attempt < 5; attempt++) {
+    const finding = toast.loading("Finding the message…")
+    for (let attempt = 0; attempt < 25; attempt++) {
       if (!hasMoreRef.current) break
       const loaded = await loadOlderMessages()
       if (!loaded) break
@@ -942,10 +942,35 @@ export default function TeamChatPage() {
       }
     }
 
+    toast.dismiss(finding)
     if (!found) {
       toast.info("That message is further back; scroll up to load more")
     }
   }, [loadOlderMessages])
+
+  // Search result clicked: open its chat (if needed) and go to the message.
+  const pendingJumpRef = useRef<{ roomId: string; messageId: string } | null>(null)
+  const openAtMessage = useCallback(
+    (hit: SearchHit) => {
+      if (hit.room_id === activeRoomIdRef.current && !loadingMessages) {
+        setMobileShowList(false)
+        void handleJumpToMessage(hit.id)
+        return
+      }
+      pendingJumpRef.current = { roomId: hit.room_id, messageId: hit.id }
+      openRoom(hit.room_id)
+    },
+    // openRoom is declared below; it is stable (useCallback with no deps).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [handleJumpToMessage, loadingMessages],
+  )
+  useEffect(() => {
+    const p = pendingJumpRef.current
+    if (!p || loadingMessages || activeRoomId !== p.roomId || messagesRoomId !== p.roomId) return
+    pendingJumpRef.current = null
+    const t = setTimeout(() => void handleJumpToMessage(p.messageId), 150)
+    return () => clearTimeout(t)
+  }, [loadingMessages, activeRoomId, messagesRoomId, handleJumpToMessage])
 
 // Handle deep-links ?room=<roomId>&m=<messageId>
   const deepLinkHandledRef = useRef(false)
@@ -1043,6 +1068,7 @@ export default function TeamChatPage() {
         activeRoomId={activeRoomId}
         className={cn("w-full md:w-72 md:flex", mobileShowList ? "flex" : "hidden")}
         onSelectRoom={openRoom}
+        onOpenMessage={openAtMessage}
         onRoomCreated={(newRoom) => {
           if (newRoom.is_direct) {
             setDirectMessages((prev) => [newRoom, ...prev])
@@ -1058,7 +1084,7 @@ export default function TeamChatPage() {
       />
 
       {/* Main Chat Area */}
-      <div className={cn("flex-1 flex-col h-full min-w-0 overflow-hidden bg-background md:flex", mobileShowList ? "hidden" : "flex")}>
+      <div className={cn("relative flex-1 flex-col h-full min-w-0 overflow-hidden bg-background md:flex", mobileShowList ? "hidden" : "flex")}>
         {activeRoom ? (
           <>
             {/* Room Header */}
@@ -1220,6 +1246,32 @@ export default function TeamChatPage() {
               </div>
             </div>
 
+            {/* In-chat search results: the whole chat, newest first */}
+            {searchOpen && searchQuery.trim() && activeRoomId && (
+              <div className="absolute right-0 top-14 bottom-0 z-30 flex w-full flex-col border-l border-border/60 bg-card shadow-lg sm:w-80">
+                <div className="flex items-center justify-between border-b border-border/60 px-3 py-2">
+                  <span className="text-xs font-semibold">Results in this chat</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchOpen(false)
+                      setSearchQuery("")
+                    }}
+                    className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+                    aria-label="Close search"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+                <MessageSearchResults
+                  query={searchQuery}
+                  roomId={activeRoomId}
+                  onOpen={(hit) => void handleJumpToMessage(hit.id)}
+                  className="min-h-0 flex-1 overflow-y-auto p-1.5"
+                />
+              </div>
+            )}
+
             {/* Message History */}
             <div
               ref={scrollContainerRef}
@@ -1237,17 +1289,7 @@ export default function TeamChatPage() {
                 </div>
               ) : visibleMessages.length === 0 ? (
                 <div className="flex h-full flex-col items-center justify-center p-8 text-center text-muted-foreground">
-                  {searchQuery ? (
-                    <>
-                      <Search className="h-10 w-10 text-muted-foreground/40 mb-2" />
-                      <h3 className="font-semibold text-sm text-foreground">
-                        No messages found
-                      </h3>
-                      <p className="text-xs text-muted-foreground max-w-sm mt-1">
-                        No messages in this chat matched &quot;{searchQuery}&quot;.
-                      </p>
-                    </>
-                  ) : isDm ? (
+                  {isDm ? (
                     <>
                       <Avatar className="h-16 w-16 mb-3 border-2 border-primary/20">
                         <AvatarImage src={partner?.avatar_url || undefined} />

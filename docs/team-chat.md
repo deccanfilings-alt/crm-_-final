@@ -21,6 +21,20 @@ Push alerts are described in [notifications.md](notifications.md).
 - Drafts are kept in that browser only, for 14 days.
 - Code: `src/lib/team-chat/drafts.ts`.
 
+## Search
+
+- **All chats:** the search box at the top of the chat list (Alt+K) finds
+  chats by name and, below them, **messages** in every chat you can see,
+  newest 50 first, with the chat, sender, date and the words highlighted.
+  Click one to open that chat at the message (older messages are loaded until
+  it appears, up to about 1,250 back).
+- **One chat:** the magnifier in the chat header lists matching messages from
+  the whole chat (not just what's on screen) in a side panel; click to jump.
+- Search runs as you, so the database's own rule decides what can be found:
+  DMs only for the two people in them, private rooms only for members and
+  admins. Code: `/api/team-chat/search`, `src/lib/team-chat/search.ts`.
+- File names aren't searched; use "Media, files and links" for files.
+
 ## Keyboard
 
 | Key | Does |
@@ -29,7 +43,7 @@ Push alerts are described in [notifications.md](notifications.md).
 | ↑ (in an empty box) | Edit your last message |
 | Enter / Esc (while editing) | Save / cancel the edit |
 | Esc | Cancel the reply you're writing; close in-chat search |
-| Alt+K | Find a chat (type, then Enter opens the first match) |
+| Alt+K | Search chats and messages (Enter opens the first matching chat) |
 | Alt+↑ / Alt+↓ | Previous / next chat |
 
 Ctrl+K stays the CRM-wide search.
