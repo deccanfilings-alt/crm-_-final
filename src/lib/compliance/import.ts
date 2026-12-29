@@ -38,6 +38,9 @@ export interface ImportContact {
   id: string;
   name: string | null;
   phone: string | null;
+  /** The client record's own GSTIN and company, if filled in. */
+  gstin?: string | null;
+  company?: string | null;
 }
 
 export interface FilingMatch {
@@ -53,6 +56,8 @@ export interface PlannedRow {
   client_text: string;
   contact: { id: string; name: string | null } | null;
   problem: string | null;
+  /** Shown in the preview: e.g. which of two clients with one mobile was picked. */
+  note?: string | null;
   filings: FilingMatch[];
   person_text: string;
   person_id: string | null;
@@ -75,6 +80,41 @@ export interface PlannedLink {
 const key = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "");
 const base = (s: string) => key(s.replace(/\(.*?\)/g, ""));
 const nameKey = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+
+const words = (s: string | null | undefined) =>
+  new Set(nameKey(s ?? "").split(" ").filter((w) => w.length > 1));
+
+/**
+ * Several clients share one mobile (one person, several businesses). Pick the
+ * one this row is for: the record's own GSTIN, then a client that already has
+ * filings for this GSTIN, then the closest name or company. Null = no way to tell.
+ */
+export function pickSharedPhone(
+  hits: readonly ImportContact[],
+  row: { client: string; business?: string; gstin: string },
+  gstinsOf: ReadonlyMap<string, ReadonlySet<string>>,
+): { contact: ImportContact; why: string } | null {
+  const exact = hits.filter((c) => c.name && nameKey(c.name) === nameKey(row.client));
+  if (exact.length === 1) return { contact: exact[0], why: "name" };
+  if (row.gstin) {
+    const own = hits.filter((c) => (c.gstin ?? "").trim().toUpperCase() === row.gstin);
+    if (own.length === 1) return { contact: own[0], why: "GSTIN" };
+    const linked = hits.filter((c) => gstinsOf.get(c.id)?.has(row.gstin));
+    if (linked.length === 1) return { contact: linked[0], why: "GSTIN" };
+  }
+  const want = new Set([...words(row.client), ...words(row.business)]);
+  if (want.size === 0) return null;
+  const scored = hits
+    .map((c) => {
+      const have = new Set([...words(c.name), ...words(c.company)]);
+      let n = 0;
+      for (const w of want) if (have.has(w)) n++;
+      return { c, n };
+    })
+    .sort((a, b) => b.n - a.n);
+  if (scored[0].n > 0 && (scored.length < 2 || scored[0].n > scored[1].n)) return { contact: scored[0].c, why: "closest name" };
+  return null;
+}
 
 /** Which filing a piece of text means. */
 export function matchFiling(text: string, types: readonly ImportType[]): FilingMatch {
@@ -144,6 +184,12 @@ export function planComplianceImport(
   // Codes each client will have: already on, plus rows accepted above.
   const willHave = new Map<string, Set<string>>();
   const floor = earliestStart(ctx.today);
+  // GSTINs each client already has filings for.
+  const gstinsOf = new Map<string, Set<string>>();
+  for (const k of ctx.existingLinks ?? []) {
+    const [cid, , g] = k.split("|");
+    if (g) gstinsOf.set(cid, new Set([...(gstinsOf.get(cid) ?? []), g]));
+  }
   const byPhone = new Map<string, ImportContact[]>();
   const byName = new Map<string, ImportContact[]>();
   for (const c of ctx.contacts) {
@@ -158,14 +204,21 @@ export function planComplianceImport(
   for (const r of rows) {
     let contact: ImportContact | null = null;
     let problem: string | null = null;
+    let note: string | null = null;
     const p = phoneKey(r.phone);
     const phoneHits = p ? (byPhone.get(p) ?? []) : [];
     const nameHits = r.client.trim() ? (byName.get(nameKey(r.client)) ?? []) : [];
     if (phoneHits.length === 1) contact = phoneHits[0];
     else if (phoneHits.length > 1) {
-      // Same number twice: the name decides.
-      contact = phoneHits.find((c) => c.name && nameKey(c.name) === nameKey(r.client)) ?? null;
-      if (!contact) problem = "Two clients have this phone; add the exact name";
+      // Same number on several clients (one person, several businesses).
+      const pick = pickSharedPhone(phoneHits, { client: r.client, business: r.business, gstin: cleanGstin(r.gstin ?? "") ?? "" }, gstinsOf);
+      contact = pick?.contact ?? null;
+      if (!contact) {
+        const names = phoneHits.map((c) => c.name || "no name").join(" / ");
+        problem = `${phoneHits.length} clients have this phone (${names}); put one of these names in Client Name`;
+      } else if (pick && pick.why !== "name") {
+        note = `Same mobile as ${phoneHits.filter((c) => c.id !== contact!.id).map((c) => c.name || "another client").join(", ")}; matched by ${pick.why}`;
+      }
     } else if (nameHits.length === 1) contact = nameHits[0];
     else if (nameHits.length > 1) problem = "Two clients have this name; add the phone";
     else problem = r.client.trim() || r.phone.trim() ? "Client not found in Contacts" : "No client name or phone";
@@ -210,6 +263,7 @@ export function planComplianceImport(
       client_text: r.client.trim() || r.phone.trim(),
       contact: contact ? { id: contact.id, name: contact.name } : null,
       problem,
+      note,
       filings,
       person_text: r.person.trim(),
       person_id: personId,
