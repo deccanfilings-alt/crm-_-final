@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { getMediaUrl, downloadMedia } from '@/lib/whatsapp/meta-api'
 import { decrypt } from '@/lib/whatsapp/encryption'
+import { attachmentHeader, saveAsName } from '@/lib/media/gallery'
 
 export async function GET(
   request: Request,
@@ -79,13 +80,17 @@ export async function GET(
       accessToken,
     })
 
-    return new Response(new Uint8Array(buffer), {
-      status: 200,
-      headers: {
-        'Content-Type': contentType || mediaInfo.mimeType || 'application/octet-stream',
-        'Cache-Control': 'public, max-age=86400',
-      },
-    })
+    const type = contentType || mediaInfo.mimeType || 'application/octet-stream'
+    const headers: Record<string, string> = {
+      'Content-Type': type,
+      // A client's files: this browser may keep them a day, shared caches never.
+      'Cache-Control': 'private, max-age=86400',
+      'X-Content-Type-Options': 'nosniff',
+    }
+    // ?download=<name>: save the file instead of showing it.
+    const download = new URL(request.url).searchParams.get('download')
+    if (download !== null) headers['Content-Disposition'] = attachmentHeader(saveAsName(download || `whatsapp_${mediaId}`, type))
+    return new Response(new Uint8Array(buffer), { status: 200, headers })
   } catch (error: any) {
     // Detect expired media or objects not found on Meta CDN (WhatsApp media expires after 30 days)
     const isNotFoundOrExpired =

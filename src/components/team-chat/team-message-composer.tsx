@@ -10,6 +10,7 @@ import { uploadTeamChatFile } from "@/lib/storage/upload-media"
 import { toast } from "sonner"
 import type { TeamChatAttachment } from "@/types"
 import { loadDraft, saveDraft } from "@/lib/team-chat/drafts"
+import { makeThumbnail } from "@/lib/media/thumbnail"
 
 interface MentionMember {
   user_id: string
@@ -201,6 +202,19 @@ export function TeamMessageComposer({
         type: file.type || "application/octet-stream",
         mime_type: file.type || "application/octet-stream",
       }
+      // Photos: a small preview copy, so chats load fast on phones. Optional.
+      const thumb = await makeThumbnail(file)
+      if (thumb) {
+        newAttachment.width = thumb.width
+        newAttachment.height = thumb.height
+        try {
+          const base = file.name.replace(/\.[^.]+$/, "") || "photo"
+          const up = await uploadTeamChatFile(accountId, startedIn, new File([thumb.blob], `thumb_${base}.jpg`, { type: "image/jpeg" }))
+          newAttachment.thumb_path = up.path
+        } catch {
+          // The full photo is still there.
+        }
+      }
       if (roomIdRef.current !== startedIn) {
         // They moved to another chat meanwhile: the file stays with the chat it was meant for.
         const d = loadDraft(startedIn)
@@ -219,11 +233,11 @@ export function TeamMessageComposer({
     }
   }
 
-  const handleFileInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files
-    if (files && files.length > 0) {
-      handleFileUpload(files[0])
-    }
+  // Several files at once (like WhatsApp), up to 10, one after another.
+  const handleFileInputChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const picked = Array.from(e.target.files ?? [])
+    if (picked.length > 10) toast.info("Up to 10 files at a time: the first 10 are being attached")
+    for (const f of picked.slice(0, 10)) await handleFileUpload(f)
   }
 
   // Handle paste for GIFs / images from clipboard
@@ -447,6 +461,9 @@ export function TeamMessageComposer({
       size: att.size,
       type: att.type || att.mime_type,
       mime_type: att.mime_type || att.type,
+      thumb_path: att.thumb_path,
+      width: att.width,
+      height: att.height,
     }))
     const replyId = replyTo?.id || null
     onCancelReply?.()
@@ -469,7 +486,8 @@ export function TeamMessageComposer({
         type="file"
         ref={fileInputRef}
         onChange={handleFileInputChange}
-        accept="image/*,video/*,audio/*,.gif,.pdf,.doc,.docx,.xls,.xlsx,.zip"
+        multiple
+        accept="image/*,video/*,audio/*,.gif,.pdf,.doc,.docx,.xls,.xlsx,.csv,.ppt,.pptx,.txt,.zip"
         className="hidden"
       />
 
