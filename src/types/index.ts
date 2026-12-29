@@ -789,6 +789,20 @@ export interface TeamMessage {
   pinned_at?: string | null;
   pinned_by?: string | null;
   forwarded?: boolean;
+  /** Migration 111: a reply inside a thread (the first message's id), and the thread's size. */
+  thread_id?: string | null;
+  reply_count?: number;
+  last_reply_at?: string | null;
+  /** Migration 111: the task made from this message, and my pending reminder. */
+  task?: {
+    id: string;
+    title: string;
+    status: string;
+    assignee_id: string | null;
+    assignee_name?: string | null;
+    target_date: string | null;
+  } | null;
+  my_reminder_at?: string | null;
   /** Only on this screen, never stored: a message still being sent, or one that failed (src/lib/team-chat/outbox.ts). */
   local_status?: "sending" | "failed";
   local_error?: string;

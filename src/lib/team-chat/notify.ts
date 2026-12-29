@@ -6,6 +6,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { sendPush, type PushMessage } from "@/lib/notifications/push";
+import { stripFormatting } from "./format";
+import { messageLink } from "./threads";
 
 export interface RoomMessage {
   accountId: string;
@@ -20,19 +22,31 @@ export interface RoomMessage {
   messageId: string;
   /** Already alerted by the mention alert (channels only). */
   mentionedUserIds: string[];
+  /**
+   * A reply inside a thread (migration 111): only `audience` hears about it
+   * (src/lib/team-chat/threads.ts threadAudience), as one alert per thread.
+   */
+  threadId?: string | null;
+  audience?: string[];
 }
 
 /** Message text for an alert: contact tags shown as names, one line, 140 characters. */
 export function roomPreview(content: string): string {
-  return content
+  return stripFormatting(content)
     .replace(/@\{contact:[a-f0-9-]+:([^}]+)\}/g, "@$1")
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, 140);
 }
 
-export function roomAlertText(m: Pick<RoomMessage, "isDirect" | "roomName" | "senderName">, count: number, preview: string) {
+export function roomAlertText(m: Pick<RoomMessage, "isDirect" | "roomName" | "senderName" | "threadId">, count: number, preview: string) {
   const latest = m.isDirect ? preview : `${m.senderName}: ${preview}`;
+  if (m.threadId) {
+    return {
+      title: m.isDirect ? `🧵 Thread with ${m.senderName}` : `🧵 Thread in #${m.roomName}`,
+      body: count > 1 ? `${count} new replies · ${m.senderName}: ${preview}` : `${m.senderName}: ${preview}`,
+    };
+  }
   return {
     title: m.isDirect ? `💬 ${m.senderName}` : `💬 #${m.roomName}`,
     body: count > 1 ? `${count} new messages · ${latest}` : latest,
@@ -54,7 +68,8 @@ export async function roomRecipients(db: SupabaseClient, m: RoomMessage): Promis
     ids = (data ?? []).map((r) => String(r.user_id));
   }
   const skip = new Set([m.senderId, ...(m.isDirect ? [] : m.mentionedUserIds)]);
-  return [...new Set(ids)].filter((id) => !skip.has(id));
+  const inThread = m.threadId ? new Set(m.audience ?? []) : null;
+  return [...new Set(ids)].filter((id) => !skip.has(id) && (!inThread || inThread.has(id)));
 }
 
 /**
@@ -85,7 +100,10 @@ export async function notifyRoomMessage(db: SupabaseClient, m: RoomMessage): Pro
     const recipients = await withoutMuted(db, m.roomId, await roomRecipients(db, m));
     if (recipients.length === 0) return 0;
     const preview = roomPreview(m.content);
-    const link = `/team-chat?room=${m.roomId}&m=${m.messageId}`;
+    const link = messageLink(m.roomId, m.messageId, m.threadId);
+    const type = m.threadId ? "team_thread" : "team_message";
+    const groupKey = m.threadId ? "thread_id" : "room_id";
+    const groupId = m.threadId ?? m.roomId;
     const pushes: PushMessage[] = [];
 
     await Promise.all(
@@ -94,16 +112,16 @@ export async function notifyRoomMessage(db: SupabaseClient, m: RoomMessage): Pro
           .from("notifications")
           .select("id, metadata")
           .eq("user_id", userId)
-          .eq("type", "team_message")
+          .eq("type", type)
           .eq("read", false)
-          .eq("metadata->>room_id", m.roomId)
+          .eq(`metadata->>${groupKey}`, groupId)
           .order("created_at", { ascending: false })
           .limit(1)
           .maybeSingle();
         const prev = open as { id: string; metadata: Record<string, unknown> | null } | null;
         const count = (Number(prev?.metadata?.count) || 0) + 1;
         const { title, body } = roomAlertText(m, count, preview);
-        const metadata = { room_id: m.roomId, message_id: m.messageId, count };
+        const metadata = { room_id: m.roomId, message_id: m.messageId, count, ...(m.threadId ? { thread_id: m.threadId } : {}) };
         const { error } = prev
           ? await db
               .from("notifications")
@@ -112,7 +130,7 @@ export async function notifyRoomMessage(db: SupabaseClient, m: RoomMessage): Pro
           : await db.from("notifications").insert({
               account_id: m.accountId,
               user_id: userId,
-              type: "team_message",
+              type,
               title,
               body,
               link,
@@ -120,7 +138,7 @@ export async function notifyRoomMessage(db: SupabaseClient, m: RoomMessage): Pro
               metadata,
             });
         if (error) console.error("[team-chat] alert not saved:", error.message);
-        else pushes.push({ userId, type: "team_message", title, body, link, tag: `room-${m.roomId}` });
+        else pushes.push({ userId, type, title, body, link, tag: m.threadId ? `thread-${m.threadId}` : `room-${m.roomId}` });
       }),
     );
     await sendPush(db, pushes);

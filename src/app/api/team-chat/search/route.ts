@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { supabaseAdmin } from '@/lib/flows/admin-client'
 import { cleanQuery, ilikePattern, type SearchHit } from '@/lib/team-chat/search'
+import { phase4Ready } from '@/lib/team-chat/room-guard'
 
 const LIMIT = 50
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -29,9 +30,11 @@ export async function GET(request: Request) {
   const accountId = profile?.account_id as string | undefined
   if (!accountId) return NextResponse.json({ error: 'No account linked' }, { status: 403 })
 
+  // Migration 111: a hit inside a thread opens that thread.
+  const cols = (await phase4Ready()) ? 'id, room_id, sender_id, content, created_at, thread_id' : 'id, room_id, sender_id, content, created_at'
   let query = supabase
     .from('team_messages')
-    .select('id, room_id, sender_id, content, created_at')
+    .select(cols as 'id, room_id, sender_id, content, created_at')
     .eq('account_id', accountId)
     .ilike('content', ilikePattern(q))
     .neq('content', '[Attachment]')
@@ -77,6 +80,7 @@ export async function GET(request: Request) {
       sender_name: m.sender_id === user.id ? 'You' : nameOf.get(m.sender_id as string) || 'Teammate',
       content: (m.content as string) || '',
       created_at: m.created_at as string,
+      thread_id: ((m as { thread_id?: string | null }).thread_id as string | null) ?? null,
     }))
 
   return NextResponse.json({ results, query: q, more: messages.length >= LIMIT })

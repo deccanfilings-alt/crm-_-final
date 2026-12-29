@@ -105,3 +105,38 @@ Team Chat and Inbox share the same pieces (`src/components/media/`):
 - Code: `/api/team-chat/prefs`, `/api/team-chat/rooms/<id>/pins`,
   `/api/team-chat/forward`, `src/lib/team-chat/prefs.ts`; muted people are
   skipped in `src/lib/team-chat/notify.ts`.
+
+## Threads, reminders, tasks, formatting (migration 111)
+
+**Formatting** (no database change) works like WhatsApp: `*bold*`, `_italic_`,
+`~strike~`, `` `code` `` and ```` ``` ```` blocks. A line starting with `- ` shows
+as a bullet. Select text and press Ctrl+B (bold), Ctrl+I (italic),
+Ctrl+Shift+X (strike) or Ctrl+E (code) to add or remove the marks. Marks only
+count at word edges, so `2*3*4` and `file_v2_final.pdf` stay as typed
+(`src/lib/team-chat/format.ts`).
+
+The rest needs migration 111 and stays hidden until it has run:
+
+- **Threads.** "Reply in thread" on any message opens a side panel with the
+  message, its replies and a reply box (with its own draft). Replies stay out
+  of the main chat; the message shows "3 replies · time". Only the person who
+  started the thread, everyone who replied and anyone @mentioned get an alert
+  ("🧵 Thread in #chat", one per thread). Thread replies don't count as unread
+  in the chat list. Deleting the first message deletes its replies too (the
+  delete button says so). A search hit inside a thread opens the thread.
+- **Remind me.** The ⏰ button: in 20 minutes, 1 hour, 3 hours, tomorrow 9 AM,
+  or a chosen date and time (up to 90 days). Only you get it, in the bell and
+  as a pop-up, and only if you can still see the chat. The reminder is sent by
+  the existing task-reminders job (every 5 minutes), so it can come up to 5
+  minutes late. Click the "Reminder · time" chip on the message to change or
+  cancel it.
+- **Tasks on messages.** A task made with "Convert to Task" now shows on its
+  message: title, status, who has it and the due date, with "Mark done"
+  (tasks in review are finished from Tasks). Tasks made before 111 aren't
+  linked.
+
+Code: `src/lib/team-chat/threads.ts` (helpers), `reminders.ts` (sending),
+`/api/team-chat/reminders`, `/api/team-chat/rooms/[roomId]/messages?thread=`,
+`src/components/team-chat/thread-panel.tsx`, `remind-dialog.tsx`.
+Undo: `supabase/undo/111_team_chat_threads_reminders.undo.sql` (thread replies
+then show in the main chat again).
