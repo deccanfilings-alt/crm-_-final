@@ -149,3 +149,49 @@ describe("planComplianceImport: one mobile, several GSTINs (migration 109)", () 
     expect(p.links).toEqual([]);
   });
 });
+
+describe("one mobile, several clients (one person, several businesses)", () => {
+  const G1 = "36AAAAA0000A1Z5";
+  const G2 = "36BBBBB0000B1Z5";
+  const contacts = [
+    { id: "p1", name: "Siva Sai Ganesh", phone: "9111111111", gstin: null, company: null },
+    { id: "p2", name: "Sri Ganesh Agencies", phone: "9111111111", gstin: G2, company: "Ganesh Agencies" },
+    { id: "q1", name: "Latha", phone: "9222222222" },
+    { id: "q2", name: "Venkat", phone: "9222222222" },
+  ];
+  const ctx = { types, contacts, members: [], today: "2026-12-29" };
+  const row = (x: Partial<Parameters<typeof planComplianceImport>[0][number]>) => ({ line: 2, client: "", phone: "", filings: "GSTR 3B", person: "", starts_on: "", ...x });
+
+  it("uses the client's own GSTIN", () => {
+    const r = planComplianceImport([row({ client: "Ganesh", phone: "9111111111", gstin: G2 })], ctx).rows[0];
+    expect(r.problem).toBeNull();
+    expect(r.contact?.id).toBe("p2");
+    expect(r.note).toMatch(/Same mobile as Siva Sai Ganesh; matched by GSTIN/);
+  });
+
+  it("uses a GSTIN the client already has filings for", () => {
+    const r = planComplianceImport([row({ client: "x", phone: "9111111111", gstin: G1 })], {
+      ...ctx,
+      existingLinks: new Set([`p1|g1m|${G1}`]),
+    }).rows[0];
+    expect(r.contact?.id).toBe("p1");
+  });
+
+  it("otherwise the closest name", () => {
+    const r = planComplianceImport([row({ client: "siva sai ganesh traders", phone: "9111111111", gstin: G1 })], ctx).rows[0];
+    expect(r.contact?.id).toBe("p1");
+    expect(r.note).toMatch(/closest name/);
+  });
+
+  it("no way to tell: names both clients", () => {
+    const r = planComplianceImport([row({ client: "Ramesh", phone: "9222222222", gstin: G1 })], ctx).rows[0];
+    expect(r.contact).toBeNull();
+    expect(r.problem).toBe("2 clients have this phone (Latha / Venkat); put one of these names in Client Name");
+  });
+
+  it("an exact name still wins, with no note", () => {
+    const r = planComplianceImport([row({ client: "Venkat", phone: "9222222222", gstin: G1 })], ctx).rows[0];
+    expect(r.contact?.id).toBe("q2");
+    expect(r.note).toBeNull();
+  });
+});

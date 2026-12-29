@@ -69,7 +69,7 @@ export async function POST(req: Request) {
 
     const contacts: ImportContact[] = [];
     for (let from = 0; from < 200_000; from += PAGE) {
-      const { data, error } = await db.from("contacts").select("id, name, phone").eq("account_id", ctx.accountId).order("id").range(from, from + PAGE - 1);
+      const { data, error } = await db.from("contacts").select("id, name, phone, gstin, company").eq("account_id", ctx.accountId).order("id").range(from, from + PAGE - 1);
       if (error) throw error;
       contacts.push(...((data ?? []) as ImportContact[]));
       if ((data ?? []).length < PAGE) break;

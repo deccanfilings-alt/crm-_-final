@@ -265,6 +265,7 @@ export function ImportDialog({ open, onClose, onDone }: { open: boolean; onClose
                         <td className="px-2 py-1 font-medium">
                           {r.contact?.name || r.client_text}
                           {r.gstin && <span className="block font-normal text-muted-foreground">{r.business_name || r.gstin}</span>}
+                          {r.note && <span className="block font-normal text-amber-700 dark:text-amber-400">{r.note}</span>}
                         </td>
                         <td className="px-2 py-1">{r.filings.filter((f) => f.type_name).map((f) => f.type_name).join(", ")}</td>
                         <td className="px-2 py-1 text-muted-foreground">{r.person_name || "Handled by"}</td>
