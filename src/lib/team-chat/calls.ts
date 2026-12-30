@@ -165,10 +165,28 @@ export function isCallLine(content: string | null | undefined): boolean {
   return /^(📞|🎥) (Voice call|Video call|Missed voice call|Missed video call)\b/.test(content || "")
 }
 
+/**
+ * The relay addresses from TURN_URLS, as browsers need them: "turn:" added
+ * when it was left out (e.g. "free.expressturn.com:3478"), and a TCP copy of
+ * each plain address for networks that block the usual (UDP) route.
+ */
+export function turnUrls(value: string): string[] {
+  const out: string[] = []
+  for (const raw of value.split(",").map((u) => u.trim()).filter(Boolean)) {
+    const u = /^(turns?|stuns?):/i.test(raw) ? raw : `turn:${raw}`
+    if (!out.includes(u)) out.push(u)
+    if (/^turn:/i.test(u) && !/[?&]transport=/i.test(u)) {
+      const tcp = `${u}?transport=tcp`
+      if (!out.includes(tcp)) out.push(tcp)
+    }
+  }
+  return out
+}
+
 /** Connection settings for the browser: public STUN, plus a relay (TURN) if one is set up. */
 export function iceServers(env: Record<string, string | undefined> = process.env): RTCIceServer[] {
   const out: RTCIceServer[] = [{ urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] }]
-  const urls = (env.TURN_URLS || "").split(",").map((u) => u.trim()).filter(Boolean)
+  const urls = turnUrls(env.TURN_URLS || "")
   if (urls.length && env.TURN_USERNAME && env.TURN_CREDENTIAL) {
     out.push({ urls, username: env.TURN_USERNAME, credential: env.TURN_CREDENTIAL })
   }
