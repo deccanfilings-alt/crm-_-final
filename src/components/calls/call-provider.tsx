@@ -128,8 +128,14 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
         onChange: (s) => setSnap(s),
         onError: (m) => toast.error(m),
         onControl: (m) => {
+          if (callRef.current?.id !== callId) return
           // The person we rang declined (on any of their tabs).
-          if (m.t === "declined" && callRef.current?.id === callId) finish("Declined")
+          if (m.t === "declined") finish("Declined")
+          // They answered: stop the ring tone and connect.
+          if (m.t === "answered" && m.userId !== me?.userId) {
+            stopTone()
+            setPhase((p) => (p === "outgoing" ? "connecting" : p))
+          }
         },
       }),
     [supabase, me, finish],
@@ -183,6 +189,25 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
       engineRef.current?.control("cancelled")
       finish("No answer")
     }, (RING_SECONDS + 1) * 1000)
+    return () => clearTimeout(t)
+  }, [call, phase, finish])
+
+  // Answered but the two computers can't reach each other: say so instead of waiting for ever.
+  useEffect(() => {
+    if (!call || phase !== "connecting") return
+    const c = call
+    const t = setTimeout(() => {
+      if (callRef.current?.id !== c.id) return
+      const relay = engineRef.current?.hasRelay()
+      toast.error(
+        relay
+          ? "The call couldn't connect. Check the internet on both computers and try again."
+          : "The call couldn't connect: this network blocks direct calls. The call relay needs to be switched on (ask the admin).",
+        { duration: 10000 },
+      )
+      finish("Couldn't connect")
+      void act(c.id, "leave")
+    }, 25000)
     return () => clearTimeout(t)
   }, [call, phase, finish])
 

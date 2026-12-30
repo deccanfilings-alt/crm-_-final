@@ -162,10 +162,17 @@ come next). Needs migration 112; until then the buttons don't show.
   `team_call_participants`). Staff should be told about the call history.
 - **No call server:** every person's computer sends to every other one, so a
   call can have up to 5 people. Bigger calls would need a paid call service.
-- **Networks that block calls:** most office and home connections work with the
-  free public STUN servers. If a call stays on "Connecting…" on some network, a
-  relay (TURN) can be added later by setting `TURN_URLS`, `TURN_USERNAME` and
-  `TURN_CREDENTIAL` in Hostinger; no code change.
+- **Networks that block calls (the relay):** two computers on the same office
+  network, or on mobile data (Jio, Airtel), often can't reach each other
+  directly; the call then answers but stays on "Connecting…" and after 25
+  seconds says it couldn't connect. A relay (TURN) carries those calls. We use
+  Cloudflare's: set `CLOUDFLARE_TURN_KEY_ID` and `CLOUDFLARE_TURN_API_TOKEN` in
+  Hostinger (Cloudflare dashboard → Realtime → TURN Server → create a key). The
+  CRM asks Cloudflare for passwords that last 6 hours, a fresh set every hour.
+  Cloudflare: first 1,000 GB a month free, then $0.05/GB (check their pricing
+  page). Any other TURN service works with `TURN_URLS`, `TURN_USERNAME`,
+  `TURN_CREDENTIAL`. Relayed calls are still encrypted end to end. The browser
+  console shows `[call] connected` / `[call] couldn't connect` with the route.
 - **Browser:** the browser asks once for the microphone / camera. If it was
   blocked, allow it from the lock icon by the address. The Workspace app needs
   its own update to allow them.

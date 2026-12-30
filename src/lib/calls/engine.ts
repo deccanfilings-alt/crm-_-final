@@ -80,6 +80,8 @@ export class CallEngine {
   private screenTrack: MediaStreamTrack | null = null
   private muted = false
   private closed = false
+  /** Kinds of address found on each side (host / srflx / relay), for the console when a call fails. */
+  private seen = { local: new Set<string>(), remote: new Set<string>() }
 
   constructor(opts: EngineOptions, peerId = tabId()) {
     this.opts = opts
@@ -209,6 +211,26 @@ export class CallEngine {
 
   // ---------------------------------------------------------------
 
+  /** Is a relay (TURN) set up for this call? */
+  hasRelay(): boolean {
+    return this.opts.iceServers.some((s) => (Array.isArray(s.urls) ? s.urls : [s.urls]).some((u) => /^turns?:/.test(u)))
+  }
+
+  private async logRoute(pc: RTCPeerConnection) {
+    try {
+      const stats = await pc.getStats()
+      let pair: { localCandidateId?: string; remoteCandidateId?: string } | undefined
+      stats.forEach((r) => {
+        if (r.type === "candidate-pair" && r.nominated && r.state === "succeeded") pair = r
+      })
+      const local = pair?.localCandidateId ? stats.get(pair.localCandidateId)?.candidateType : undefined
+      const remote = pair?.remoteCandidateId ? stats.get(pair.remoteCandidateId)?.candidateType : undefined
+      console.info("[call] connected", { mine: local, theirs: remote })
+    } catch {
+      /* only for the console */
+    }
+  }
+
   private emit() {
     this.opts.onChange(this.snapshot())
   }
@@ -233,6 +255,7 @@ export class CallEngine {
     const view: PeerView = { peerId, userId, name, stream: new MediaStream(), muted: false, camera: false, screen: false, state: "new" }
     const peer: Peer = { pc, view, pendingIce: [] }
     pc.onicecandidate = (e) => {
+      if (e.candidate?.type) this.seen.local.add(e.candidate.type)
       if (e.candidate) this.send({ t: "ice", from: this.peerId, to: peerId, candidate: e.candidate.toJSON() })
     }
     pc.ontrack = (e) => {
@@ -241,7 +264,15 @@ export class CallEngine {
     }
     pc.onconnectionstatechange = () => {
       view.state = pc.connectionState
-      if (pc.connectionState === "failed") pc.restartIce()
+      if (pc.connectionState === "connected") void this.logRoute(pc)
+      if (pc.connectionState === "failed") {
+        console.warn("[call] couldn't connect", {
+          mine: [...this.seen.local],
+          theirs: [...this.seen.remote],
+          relay: this.hasRelay(),
+        })
+        pc.restartIce()
+      }
       this.emit()
     }
     this.peers.set(peerId, peer)
@@ -311,6 +342,8 @@ export class CallEngine {
       }
       case "ice": {
         const p = this.peers.get(s.from)
+        const typ = /\btyp (\w+)/.exec(s.candidate.candidate || "")?.[1]
+        if (typ) this.seen.remote.add(typ)
         if (!p) return
         if (!p.pc.remoteDescription) p.pendingIce.push(s.candidate)
         else await p.pc.addIceCandidate(s.candidate).catch(() => {})
