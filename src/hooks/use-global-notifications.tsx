@@ -356,6 +356,11 @@ export function GlobalNotificationProvider({ children }: { children: React.React
       .subscribe();
 
     function handleIncoming(item: NotificationItem) {
+      // A call rings with its own card (src/components/calls); the bell keeps it.
+      if (item.type === "team_call") {
+        setNotifications((prev) => [item, ...prev.filter((n) => n.id !== item.id)]);
+        return;
+      }
       // A saved "chat assigned" alert: the quick pop-up below stays quiet for that chat.
       if (item.type === "conversation_assigned") {
         const convId = item.metadata?.conversation_id as string | undefined;
