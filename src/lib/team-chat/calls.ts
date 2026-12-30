@@ -45,6 +45,8 @@ export interface CallFacts {
   started_by: string | null
   created_at: string
   people: CallPerson[]
+  /** A call in a channel: no ringing, people come and go, ends when the last one leaves. */
+  group?: boolean
 }
 
 export interface CallChange {
@@ -83,6 +85,8 @@ export function decide(call: CallFacts, action: CallAction, userId: string, now 
   }
 
   const people: Record<string, PersonState> = {}
+  // A direct call ends when one side hangs up; a channel call when nobody is left.
+  const fewest = call.group ? 1 : 2
   const after = (id: string) => people[id] ?? call.people.find((p) => p.user_id === id)!.state
   const joinedAfter = () => call.people.filter((p) => after(p.user_id) === "joined" && (people[p.user_id] || isPresent(p, now)))
   // Everyone still invited misses it when the call ends.
@@ -95,7 +99,7 @@ export function decide(call: CallFacts, action: CallAction, userId: string, now 
   switch (action) {
     case "ping":
       // Everyone else has gone quiet (tab closed, computer off): end it.
-      if (call.status === "active" && joinedAfter().length < 2) return endWith("completed")
+      if (call.status === "active" && joinedAfter().length < fewest) return endWith("completed")
       return { ok: true, change: { people: {} } }
     case "join": {
       if (me.state === "joined") return { ok: true, change: { people: {} } }
@@ -127,7 +131,7 @@ export function decide(call: CallFacts, action: CallAction, userId: string, now 
       }
       if (me.state !== "joined") return { ok: true, change: { people: {} } }
       people[userId] = "left"
-      if (joinedAfter().length < 2) return endWith("completed")
+      if (joinedAfter().length < fewest) return endWith("completed")
       return { ok: true, change: { people } }
     }
   }
@@ -143,12 +147,12 @@ export function callDuration(seconds: number): string {
 }
 
 /** The line posted in the chat when a call ends. */
-export function callLine(kind: CallKind, reason: EndReason, seconds: number): string {
+export function callLine(kind: CallKind, reason: EndReason, seconds: number, people = 0): string {
   const icon = kind === "video" ? "🎥" : "📞"
   const what = kind === "video" ? "video call" : "voice call"
   switch (reason) {
     case "completed":
-      return `${icon} ${what[0].toUpperCase()}${what.slice(1)} · ${callDuration(seconds)}`
+      return `${icon} ${what[0].toUpperCase()}${what.slice(1)} · ${callDuration(seconds)}${people > 2 ? ` · ${people} people` : ""}`
     case "declined":
       return `${icon} ${what[0].toUpperCase()}${what.slice(1)} declined`
     case "busy":

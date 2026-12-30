@@ -36,6 +36,8 @@ export interface CallRow {
 
 export interface LoadedCall extends CallRow {
   people: CallPerson[]
+  /** In a channel (not a direct message). */
+  group: boolean
 }
 
 let ready112 = false
@@ -59,13 +61,19 @@ export async function callsReady(): Promise<boolean> {
 export async function loadCall(callId: string, accountId: string): Promise<LoadedCall | null> {
   if (!/^[0-9a-f-]{36}$/i.test(callId)) return null
   const db = supabaseAdmin()
-  const { data: call } = await db.from("team_calls").select("*").eq("id", callId).eq("account_id", accountId).maybeSingle()
+  const { data: call } = await db
+    .from("team_calls")
+    .select("*, team_rooms(is_direct)")
+    .eq("id", callId)
+    .eq("account_id", accountId)
+    .maybeSingle()
   if (!call) return null
+  const { team_rooms: room, ...row } = call as CallRow & { team_rooms: { is_direct: boolean | null } | null }
   const { data: people } = await db
     .from("team_call_participants")
     .select("user_id, state, last_seen_at")
     .eq("call_id", callId)
-  return { ...(call as CallRow), people: (people ?? []) as CallPerson[] }
+  return { ...(row as CallRow), people: (people ?? []) as CallPerson[], group: !room?.is_direct }
 }
 
 /** Save a decision; when it ends the call, post the chat line and fix the alerts. */
@@ -101,6 +109,11 @@ export async function applyChange(call: LoadedCall, change: CallChange, now = ne
   }
 }
 
+/** How many people were in the call at some point. */
+function joinedCount(call: LoadedCall, change: CallChange): number {
+  return call.people.filter((p) => p.state === "joined" || p.state === "left" || change.people[p.user_id] === "left").length
+}
+
 async function afterEnd(call: LoadedCall, change: CallChange, now: Date) {
   const db = supabaseAdmin()
   const reason = change.end_reason ?? "completed"
@@ -114,7 +127,7 @@ async function afterEnd(call: LoadedCall, change: CallChange, now: Date) {
         room_id: call.room_id,
         account_id: call.account_id,
         sender_id: call.started_by,
-        content: callLine(call.kind, shown, seconds),
+        content: callLine(call.kind, shown, seconds, call.group ? joinedCount(call, change) : 0),
         attachments: [],
         mentioned_user_ids: [],
         tagged_contact_ids: [],
@@ -125,10 +138,15 @@ async function afterEnd(call: LoadedCall, change: CallChange, now: Date) {
     const missed = Object.entries(change.people).filter(([, s]) => s === "missed").map(([id]) => id)
     const { data: alerts } = await db
       .from("notifications")
-      .select("id, user_id, metadata")
-      .eq("type", "team_call")
+      .select("id, user_id, type, metadata")
+      .in("type", ["team_call", "team_call_started"])
       .eq("metadata->>call_id", call.id)
-    for (const a of (alerts ?? []) as { id: string; user_id: string; metadata: Record<string, unknown> | null }[]) {
+    for (const a of (alerts ?? []) as { id: string; user_id: string; type?: string; metadata: Record<string, unknown> | null }[]) {
+      if (call.group) {
+        // "Call in #gst" alerts: the call is over.
+        await db.from("notifications").update({ read: true }).eq("id", a.id)
+        continue
+      }
       const from = String(a.metadata?.from_name || "a teammate")
       const what = call.kind === "video" ? "video call" : "voice call"
       const upd = missed.includes(a.user_id)
@@ -183,7 +201,7 @@ export async function sweepCalls(accountId: string, now = new Date()): Promise<v
       continue
     }
     const here = call.people.filter((p) => isPresent(p, now))
-    if (here.length < 2) {
+    if (here.length < (call.group ? 1 : 2)) {
       const change: CallChange = { people: {}, status: "ended", end_reason: "completed" }
       for (const p of call.people) {
         if (p.state === "joined") change.people[p.user_id] = "left"

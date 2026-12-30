@@ -67,6 +67,7 @@ export function NotificationBell() {
       case "team_mention":
         return <Megaphone className="h-4 w-4 text-amber-500" />;
       case "team_call":
+      case "team_call_started":
         return <PhoneCall className="h-4 w-4 text-emerald-600" />;
       case "team_reminder":
         return <AlarmClock className="h-4 w-4 text-orange-500" />;

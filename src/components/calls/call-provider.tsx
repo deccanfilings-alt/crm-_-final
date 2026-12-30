@@ -22,9 +22,11 @@ export interface CallInfo {
   id: string
   roomId: string
   kind: CallKind
-  /** The other person (direct messages). */
+  /** The other person (direct messages), or "#gst" for a channel call. */
   peerName: string
   peerAvatar: string | null
+  /** A channel call: no ringing, people come and go. */
+  group?: boolean
 }
 
 export interface IncomingInfo {
@@ -40,10 +42,21 @@ interface CallsApi {
   ready: boolean
   /** In a call or ringing someone. */
   busy: boolean
-  startCall: (room: { id: string; peerName: string; peerAvatar?: string | null }, kind: CallKind) => Promise<void>
+  /** The call I'm in, if any. */
+  currentCallId: string | null
+  /** A direct message rings the other person; a channel starts a call others can join. */
+  startCall: (room: { id: string; peerName: string; peerAvatar?: string | null; group?: boolean }, kind: CallKind) => Promise<void>
+  /** Join the call going on in a channel. */
+  joinCall: (c: { callId: string; roomId: string; kind: CallKind; label: string }) => Promise<void>
 }
 
-const CallsContext = createContext<CallsApi>({ ready: false, busy: false, startCall: async () => {} })
+const CallsContext = createContext<CallsApi>({
+  ready: false,
+  busy: false,
+  currentCallId: null,
+  startCall: async () => {},
+  joinCall: async () => {},
+})
 export const useCalls = () => useContext(CallsContext)
 
 const EMPTY: EngineSnapshot = { local: null, muted: false, camera: false, screen: false, peers: [] }
@@ -141,6 +154,42 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     [supabase, me, finish],
   )
 
+  // ---- joining a channel call ---------------------------------------------
+  const joinCall = useCallback<CallsApi["joinCall"]>(
+    async (c) => {
+      if (!me) return
+      if (callRef.current || incoming) {
+        toast.error("You're already in a call")
+        return
+      }
+      let stream: MediaStream
+      try {
+        stream = await CallEngine.getMedia(c.kind === "video")
+      } catch (e) {
+        toast.error(mediaErrorText(e, c.kind === "video"))
+        return
+      }
+      if (!iceRef.current.length) {
+        const r = await fetch("/api/team-chat/calls").then((x) => (x.ok ? x.json() : null)).catch(() => null)
+        if (r?.ice?.length) iceRef.current = r.ice
+      }
+      const r = await act(c.callId, "join")
+      if (!r.ok) {
+        stream.getTracks().forEach((t) => t.stop())
+        toast.error(r.error || "The call has ended")
+        return
+      }
+      const engine = makeEngine(c.callId)
+      engineRef.current = engine
+      setCall({ id: c.callId, roomId: c.roomId, kind: c.kind, peerName: c.label, peerAvatar: null, group: true })
+      setPhase("active")
+      setStartedAt(Date.now())
+      setEndNote(null)
+      await engine.join(stream)
+    },
+    [me, incoming, makeEngine],
+  )
+
   // ---- calling someone ---------------------------------------------------
   const startCall = useCallback<CallsApi["startCall"]>(
     async (room, kind) => {
@@ -164,20 +213,40 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
       const d = res ? await res.json().catch(() => ({})) : { error: "No internet" }
       if (!res?.ok) {
         stream.getTracks().forEach((t) => t.stop())
+        // Someone already started a call in this channel: join theirs.
+        if (res?.status === 409 && d.call_id && room.group) {
+          await joinCall({ callId: d.call_id, roomId: room.id, kind, label: room.peerName })
+          return
+        }
         toast.error(d.error || "Could not start the call")
         return
       }
       iceRef.current = d.ice || iceRef.current
-      const info: CallInfo = { id: d.call.id, roomId: room.id, kind, peerName: d.peer?.name || room.peerName, peerAvatar: d.peer?.avatar_url ?? room.peerAvatar ?? null }
+      const group = Boolean(d.call.group)
+      const info: CallInfo = {
+        id: d.call.id,
+        roomId: room.id,
+        kind,
+        peerName: d.peer?.name || room.peerName,
+        peerAvatar: d.peer?.avatar_url ?? room.peerAvatar ?? null,
+        group,
+      }
       const engine = makeEngine(info.id)
       engineRef.current = engine
       setCall(info)
-      setPhase("outgoing")
       setEndNote(null)
+      if (group) {
+        // Nobody is rung: the call is on, others join from the channel.
+        setPhase("active")
+        setStartedAt(Date.now())
+        await engine.join(stream)
+        return
+      }
+      setPhase("outgoing")
       await engine.join(stream)
       toneRef.current = startTone("ringback")
     },
-    [me, incoming, makeEngine],
+    [me, incoming, makeEngine, joinCall],
   )
 
   // Outgoing: nobody answered in time.
@@ -224,7 +293,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     }
   }, [connected, call, phase])
   useEffect(() => {
-    if (!call || phase !== "active" || snap.peers.length > 0 || !hadPeers.current) return
+    if (!call || call.group || phase !== "active" || snap.peers.length > 0 || !hadPeers.current) return
     const c = call
     const t = setTimeout(() => {
       if (callRef.current?.id === c.id && engineRef.current?.snapshot().peers.length === 0) {
@@ -374,7 +443,10 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     await act(info.id, "decline")
   }, [incoming, clearIncoming])
 
-  const api = useMemo<CallsApi>(() => ({ ready, busy: Boolean(call || incoming), startCall }), [ready, call, incoming, startCall])
+  const api = useMemo<CallsApi>(
+    () => ({ ready, busy: Boolean(call || incoming), currentCallId: call?.id ?? null, startCall, joinCall }),
+    [ready, call, incoming, startCall, joinCall],
+  )
 
   return (
     <CallsContext.Provider value={api}>
