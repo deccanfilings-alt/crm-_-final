@@ -1,8 +1,8 @@
 import { NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/flows/admin-client'
 import { chatCaller, visibleRoom } from '@/lib/team-chat/room-guard'
-import { NEEDS_112, iceServers, ringOver, type CallKind } from '@/lib/team-chat/calls'
-import { callsReady, inACall, notifyIncoming, sweepCalls, type CallRow } from '@/lib/team-chat/call-server'
+import { NEEDS_112, ringOver, type CallKind } from '@/lib/team-chat/calls'
+import { callIceServers, callsReady, inACall, notifyIncoming, sweepCalls, type CallRow } from '@/lib/team-chat/call-server'
 
 // Team Chat calls (migration 112). Sound and video never pass through here:
 // this only rings people and keeps the call history.
@@ -32,7 +32,7 @@ export async function GET() {
   const who = new Map((names ?? []).map((p) => [p.user_id as string, p]))
   return NextResponse.json({
     ready: true,
-    ice: iceServers(),
+    ice: await callIceServers(),
     ringing: calls.map((c) => ({
       id: c.id,
       room_id: c.room_id,
@@ -100,7 +100,7 @@ export async function POST(request: Request) {
 
   return NextResponse.json({
     call: { id: call.id, room_id: room.id, kind, status: 'ringing', created_at: call.created_at },
-    ice: iceServers(),
+    ice: await callIceServers(),
     peer: { user_id: other, name: otherName, avatar_url: otherProfile.avatar_url ?? null },
   })
 }

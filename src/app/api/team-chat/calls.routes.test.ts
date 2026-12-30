@@ -24,6 +24,7 @@ vi.mock('@/lib/team-chat/call-server', () => ({
   callsReady: vi.fn(async () => st.ready),
   inACall: vi.fn(async (id: string) => st.busy.has(id)),
   sweepCalls: vi.fn(async () => {}),
+  callIceServers: vi.fn(async () => [{ urls: ['stun:stun.l.google.com:19302'] }]),
   notifyIncoming: vi.fn(async (_c: unknown, to: string) => {
     st.rang.push(to)
     return { error: null }

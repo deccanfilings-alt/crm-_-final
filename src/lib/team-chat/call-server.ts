@@ -10,6 +10,7 @@ import {
   RING_SECONDS,
   callLine,
   decide,
+  iceServers,
   isMissing112,
   isPresent,
   type CallAction,
@@ -222,4 +223,64 @@ export async function notifyIncoming(call: CallRow, toUserId: string, fromName: 
     read: false,
     metadata: { call_id: call.id, room_id: call.room_id, kind: call.kind, from_user: call.started_by, from_name: fromName },
   })
+}
+
+// ---- relay (TURN) ------------------------------------------------------
+
+/** Cloudflare's answer, in either of its two shapes; port 53 is dropped (browsers block it). */
+export function cloudflareIce(body: unknown): RTCIceServer[] {
+  const raw = (body as { iceServers?: unknown })?.iceServers
+  const list = (Array.isArray(raw) ? raw : raw ? [raw] : []) as RTCIceServer[]
+  return list
+    .map((s) => {
+      const urls = (Array.isArray(s.urls) ? s.urls : [s.urls]).filter((u): u is string => typeof u === "string" && !/:53(\?|$)/.test(u))
+      return { ...s, urls }
+    })
+    .filter((s) => s.urls.length > 0)
+}
+
+let relayCache: { at: number; servers: RTCIceServer[] } | null = null
+const RELAY_TTL_SECONDS = 6 * 3600
+
+/**
+ * Connection settings for a call. With CLOUDFLARE_TURN_KEY_ID and
+ * CLOUDFLARE_TURN_API_TOKEN set (Hostinger), asks Cloudflare for short-lived
+ * relay passwords (reused for an hour); otherwise STUN plus any fixed TURN_*
+ * settings (src/lib/team-chat/calls.ts iceServers). Never throws.
+ */
+export async function callIceServers(
+  env: Record<string, string | undefined> = process.env,
+  fetchFn: typeof fetch = fetch,
+  now = Date.now(),
+): Promise<RTCIceServer[]> {
+  const base = iceServers(env)
+  const keyId = env.CLOUDFLARE_TURN_KEY_ID
+  const token = env.CLOUDFLARE_TURN_API_TOKEN
+  if (!keyId || !token) return base
+  if (relayCache && now - relayCache.at < 3600_000) return [...base, ...relayCache.servers]
+  try {
+    const res = await fetchFn(
+      `https://rtc.live.cloudflare.com/v1/turn/keys/${encodeURIComponent(keyId)}/credentials/generate-ice-servers`,
+      {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ ttl: RELAY_TTL_SECONDS }),
+        signal: AbortSignal.timeout(5000),
+      },
+    )
+    if (!res.ok) {
+      console.error("[calls] relay: Cloudflare said", res.status)
+      return base
+    }
+    const servers = cloudflareIce(await res.json())
+    if (servers.length) relayCache = { at: now, servers }
+    return [...base, ...servers]
+  } catch (e) {
+    console.error("[calls] relay:", e instanceof Error ? e.message : e)
+    return base
+  }
+}
+
+export function resetRelayCacheForTests() {
+  relayCache = null
 }
