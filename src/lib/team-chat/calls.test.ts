@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { callDuration, callLine, decide, iceServers, isCallLine, isPresent, ringOver, type CallFacts } from "./calls"
+import { turnUrls, callDuration, callLine, decide, iceServers, isCallLine, isPresent, ringOver, type CallFacts } from "./calls"
 
 const t0 = new Date("2026-12-30T10:00:00.000Z")
 const at = (s: number) => new Date(t0.getTime() + s * 1000)
@@ -120,9 +120,16 @@ describe("call lines", () => {
     expect(iceServers({})).toHaveLength(1)
     expect(iceServers({ TURN_URLS: "turn:a:3478", TURN_USERNAME: "u" })).toHaveLength(1)
     expect(iceServers({ TURN_URLS: "turn:a:3478, turns:a:5349", TURN_USERNAME: "u", TURN_CREDENTIAL: "p" })[1]).toEqual({
-      urls: ["turn:a:3478", "turns:a:5349"],
+      urls: ["turn:a:3478", "turn:a:3478?transport=tcp", "turns:a:5349"],
       username: "u",
       credential: "p",
     })
+  })
+
+  it("relay addresses: adds turn: when it was left out, and a TCP copy", () => {
+    expect(turnUrls("free.expressturn.com:3478")).toEqual(["turn:free.expressturn.com:3478", "turn:free.expressturn.com:3478?transport=tcp"])
+    expect(turnUrls("turn:a:3478, turn:a:3478?transport=tcp")).toEqual(["turn:a:3478", "turn:a:3478?transport=tcp"])
+    expect(turnUrls("turns:a:443?transport=tcp")).toEqual(["turns:a:443?transport=tcp"])
+    expect(turnUrls(" ")).toEqual([])
   })
 })
