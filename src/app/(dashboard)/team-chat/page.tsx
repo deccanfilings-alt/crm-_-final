@@ -44,6 +44,7 @@ import { RoomMenu } from "@/components/team-chat/room-menu"
 import { ThreadPanel } from "@/components/team-chat/thread-panel"
 import { RemindDialog } from "@/components/team-chat/remind-dialog"
 import { useCalls } from "@/components/calls/call-provider"
+import { ChannelCallBanner } from "@/components/calls/channel-call-banner"
 import { NEEDS_110, isMuted, muteLabel, type MuteChoice, type RoomPref } from "@/lib/team-chat/prefs"
 import type { SearchHit } from "@/lib/team-chat/search"
 import { teamChatGallery, teamChatPanel } from "@/lib/team-chat/media"
@@ -1424,29 +1425,34 @@ export default function TeamChatPage() {
                   </button>
                 )}
 
-                {/* Voice / video call (migration 112) */}
-                {isDm && calls.ready && partner?.user_id && (
+                {/* Voice / video call (migration 112): rings in a direct message; in a channel, starts a call others join */}
+                {calls.ready && (!isDm || partner?.user_id) && (
                   <>
-                    <button
-                      type="button"
-                      disabled={calls.busy}
-                      onClick={() => void calls.startCall({ id: activeRoom.id, peerName: partnerName, peerAvatar: partner?.avatar_url ?? null }, "audio")}
-                      className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors disabled:opacity-40"
-                      title={`Voice call ${partnerName}`}
-                      aria-label={`Voice call ${partnerName}`}
-                    >
-                      <Phone className="h-4 w-4" />
-                    </button>
-                    <button
-                      type="button"
-                      disabled={calls.busy}
-                      onClick={() => void calls.startCall({ id: activeRoom.id, peerName: partnerName, peerAvatar: partner?.avatar_url ?? null }, "video")}
-                      className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors disabled:opacity-40"
-                      title={`Video call ${partnerName}`}
-                      aria-label={`Video call ${partnerName}`}
-                    >
-                      <Video className="h-4 w-4" />
-                    </button>
+                    {(["audio", "video"] as const).map((kind) => {
+                      const label = isDm
+                        ? `${kind === "video" ? "Video" : "Voice"} call ${partnerName}`
+                        : `Start a ${kind === "video" ? "video" : "voice"} call in #${activeRoom.name}`
+                      return (
+                        <button
+                          key={kind}
+                          type="button"
+                          disabled={calls.busy}
+                          onClick={() =>
+                            void calls.startCall(
+                              isDm
+                                ? { id: activeRoom.id, peerName: partnerName, peerAvatar: partner?.avatar_url ?? null }
+                                : { id: activeRoom.id, peerName: `#${activeRoom.name}`, group: true },
+                              kind,
+                            )
+                          }
+                          className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors disabled:opacity-40"
+                          title={label}
+                          aria-label={label}
+                        >
+                          {kind === "video" ? <Video className="h-4 w-4" /> : <Phone className="h-4 w-4" />}
+                        </button>
+                      )
+                    })}
                   </>
                 )}
 
@@ -1473,6 +1479,8 @@ export default function TeamChatPage() {
                 )}
               </div>
             </div>
+
+            {!isDm && <ChannelCallBanner roomId={activeRoom.id} roomName={activeRoom.name} />}
 
             <PinnedBar
               pins={pins}

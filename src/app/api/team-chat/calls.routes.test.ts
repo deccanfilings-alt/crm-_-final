@@ -1,13 +1,14 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-// Starting a call: direct messages only, busy people, before migration 112.
+// Starting a call: rings in a direct message, starts a joinable call in a
+// channel; busy people; before migration 112.
 
 const ACC = '11111111-2222-3333-4444-555555555555'
 const DM = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'
 const CHANNEL = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'
 
 const { st } = vi.hoisted(() => ({
-  st: { ready: true, busy: new Set<string>(), inserted: [] as { table: string; row: unknown }[], rang: [] as string[] },
+  st: { ready: true, busy: new Set<string>(), inserted: [] as { table: string; row: unknown }[], rang: [] as string[], going: null as { id: string } | null, alerts: [] as { user_id: string; type: string; title: string }[] },
 }))
 
 vi.mock('@/lib/team-chat/room-guard', () => ({
@@ -30,6 +31,16 @@ vi.mock('@/lib/team-chat/call-server', () => ({
     return { error: null }
   }),
 }))
+vi.mock('@/lib/team-chat/notify', () => ({
+  roomRecipients: vi.fn(async () => ['ravi', 'asha', 'lead']),
+  withoutMuted: vi.fn(async (_db: unknown, _room: string, ids: string[]) => ids.filter((id) => id !== 'lead')),
+}))
+vi.mock('@/lib/notifications/insert', () => ({
+  insertNotifications: vi.fn(async (_db: unknown, rows: { user_id: string; type: string; title: string }[]) => {
+    st.alerts.push(...rows)
+    return { error: null }
+  }),
+}))
 vi.mock('@/lib/flows/admin-client', () => ({
   supabaseAdmin: vi.fn(() => ({
     from: (table: string) => {
@@ -37,7 +48,11 @@ vi.mock('@/lib/flows/admin-client', () => ({
         select: () => b,
         eq: () => b,
         update: () => b,
-        maybeSingle: async () => ({ data: table === 'profiles' ? { full_name: 'Ravi', avatar_url: null } : null, error: null }),
+        maybeSingle: async () => ({
+          data: table === 'profiles' ? { full_name: 'Ravi', avatar_url: null } : table === 'team_calls' ? st.going : null,
+          error: null,
+        }),
+        limit: () => b,
         insert: (row: unknown) => {
           st.inserted.push({ table, row })
           return {
@@ -60,6 +75,8 @@ beforeEach(() => {
   st.busy = new Set()
   st.inserted = []
   st.rang = []
+  st.going = null
+  st.alerts = []
 })
 
 describe('start a call', () => {
@@ -75,8 +92,27 @@ describe('start a call', () => {
     expect(people.map((p) => [p.user_id, p.state])).toEqual([['me', 'joined'], ['ravi', 'invited']])
   })
 
-  it('not in channels yet, and not in chats I cannot see', async () => {
-    expect((await start({ room_id: CHANNEL })).status).toBe(400)
+  it('in a channel: starts a call others join, and tells the channel (not those who muted it)', async () => {
+    const res = await start({ room_id: CHANNEL, kind: 'audio' })
+    expect(res.status).toBe(200)
+    const d = await res.json()
+    expect(d.call).toMatchObject({ id: 'call-1', status: 'active', group: true })
+    expect(st.rang).toEqual([])
+    expect(st.alerts.map((a) => a.user_id)).toEqual(['ravi', 'asha'])
+    expect(st.alerts[0]).toMatchObject({ type: 'team_call_started', title: '📞 Call in #gst' })
+    const me = st.inserted.find((i) => i.table === 'team_call_participants')!.row as { user_id: string; state: string }
+    expect(me).toMatchObject({ user_id: 'me', state: 'joined' })
+  })
+
+  it('a call already going on in the channel: join that one', async () => {
+    st.going = { id: 'call-0' }
+    const res = await start({ room_id: CHANNEL })
+    expect(res.status).toBe(409)
+    expect((await res.json()).call_id).toBe('call-0')
+    expect(st.inserted).toEqual([])
+  })
+
+  it('not in chats I cannot see', async () => {
     expect((await start({ room_id: 'nope' })).status).toBe(404)
   })
 

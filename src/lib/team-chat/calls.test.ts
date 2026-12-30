@@ -68,6 +68,14 @@ describe("call rules", () => {
     expect(decide(c, "leave", "ravi", at(70))).toEqual({ ok: true, change: { people: { ravi: "left" } } })
   })
 
+  it("a channel call goes on with one person and ends when the last one leaves", () => {
+    const c: CallFacts = { ...active(), group: true }
+    expect(decide(c, "leave", "ravi", at(70))).toEqual({ ok: true, change: { people: { ravi: "left" } } })
+    c.people[1].state = "left"
+    expect(decide(c, "ping", "asha", at(80))).toEqual({ ok: true, change: { people: {} } })
+    expect(decide(c, "leave", "asha", at(90))).toMatchObject({ change: { status: "ended", end_reason: "completed" } })
+  })
+
   it("someone gone quiet doesn't count as still there", () => {
     const c = active()
     c.people.push({ user_id: "lead", state: "joined", last_seen_at: t0.toISOString() })
@@ -112,6 +120,8 @@ describe("call lines", () => {
     expect(callLine("video", "missed", 0)).toBe("🎥 Missed video call")
     expect(callLine("audio", "cancelled", 0)).toBe("📞 Missed voice call")
     expect(callLine("audio", "declined", 0)).toBe("📞 Voice call declined")
+    expect(callLine("audio", "completed", 252, 3)).toBe("📞 Voice call · 4:12 · 3 people")
+    expect(callLine("audio", "completed", 252, 2)).toBe("📞 Voice call · 4:12")
     expect(isCallLine("📞 Voice call · 4:12")).toBe(true)
     expect(isCallLine("Call me")).toBe(false)
   })

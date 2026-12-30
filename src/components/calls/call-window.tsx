@@ -110,7 +110,8 @@ export function CallWindow({
         : phase === "connecting"
           ? "Connecting…"
           : startedAt
-            ? callDuration((now - startedAt) / 1000)
+            ? callDuration((now - startedAt) / 1000) +
+              (call.group ? (snap.peers.length === 0 ? " · waiting for others to join" : ` · ${snap.peers.length + 1} people`) : "")
             : ""
   const shaky = snap.peers.some((p) => p.state === "disconnected" || p.state === "failed")
   const peers: PeerView[] = snap.peers
@@ -151,7 +152,7 @@ export function CallWindow({
             big ? (peers.length + 1 > 2 ? "grid-cols-2" : "grid-cols-1 sm:grid-cols-2") : "grid-cols-1",
           )}
         >
-          {peers.length === 0 && (
+          {peers.length === 0 && !call.group && (
             <MediaTile stream={null} showVideo={false} name={call.peerName} avatar={call.peerAvatar} big={big} />
           )}
           {peers.map((p) => (
@@ -160,9 +161,9 @@ export function CallWindow({
               stream={p.stream}
               showVideo={p.camera || p.screen}
               name={p.name || call.peerName}
-              avatar={p.name === call.peerName ? call.peerAvatar : null}
+              avatar={!call.group && p.name === call.peerName ? call.peerAvatar : null}
               micOff={p.muted}
-              badge={p.screen ? "sharing screen" : null}
+              badge={p.state !== "connected" && p.state !== "new" ? "connecting…" : p.screen ? "sharing screen" : null}
               big={big}
             />
           ))}
@@ -179,15 +180,29 @@ export function CallWindow({
         </div>
       ) : (
         <div className="flex items-center gap-3 px-3 pb-1">
-          <Avatar className={cn("h-12 w-12", phase === "outgoing" && "animate-pulse")}>
-            <AvatarImage src={call.peerAvatar || undefined} />
-            <AvatarFallback className="bg-zinc-700 text-white">{initials(call.peerName)}</AvatarFallback>
-          </Avatar>
+          {call.group ? (
+            // Channel voice call: who's in it.
+            <div className="flex min-w-0 flex-wrap gap-1.5">
+              {peers.length === 0 && <span className="text-xs text-white/60">Nobody else yet</span>}
+              {peers.map((p) => (
+                <span key={p.peerId} className="flex items-center gap-1 rounded-full bg-white/10 px-2 py-0.5 text-[11px]">
+                  {p.muted && <MicOff className="h-3 w-3 text-red-400" aria-label="Muted" />}
+                  {p.name || "Teammate"}
+                  {p.state !== "connected" && p.state !== "new" && <span className="text-white/50">· connecting…</span>}
+                </span>
+              ))}
+            </div>
+          ) : (
+            <Avatar className={cn("h-12 w-12", phase === "outgoing" && "animate-pulse")}>
+              <AvatarImage src={call.peerAvatar || undefined} />
+              <AvatarFallback className="bg-zinc-700 text-white">{initials(call.peerName)}</AvatarFallback>
+            </Avatar>
+          )}
           {/* Sound for voice calls (no tiles shown). */}
           {peers.map((p) => (
             <AudioOnly key={p.peerId} stream={p.stream} />
           ))}
-          {peers.some((p) => p.muted) && (
+          {!call.group && peers.some((p) => p.muted) && (
             <span className="flex items-center gap-1 text-[11px] text-white/70">
               <MicOff className="h-3 w-3 text-red-400" /> {call.peerName} is muted
             </span>

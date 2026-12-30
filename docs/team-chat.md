@@ -143,19 +143,26 @@ then show in the main chat again).
 
 ## Calls (migration 112)
 
-Voice and video calls between staff, in direct messages (channel group calls
-come next). Needs migration 112; until then the buttons don't show.
+Voice and video calls between staff: one to one in direct messages, and group
+calls in channels. Needs migration 112; until then the buttons don't show.
 
 - **Call:** 📞 (voice) or 🎥 (video) in a direct message's header. The other
   person gets a ringing card on whatever CRM page they're on, plus a phone alert.
   They can answer, answer voice-only (video calls) or decline. It rings for 40
   seconds.
+- **Channel call:** 📞 or 🎥 in a channel's header starts a call. Nobody is
+  rung: everyone in the channel (except those who muted it) gets "📞 Call in
+  #gst · Asha started a voice call · Join" in the bell and on their phone, and
+  the channel shows a "🔴 Voice call · Asha, Ravi · Join" bar while it's on.
+  People join and leave as they like (up to 5). One call per channel at a time:
+  pressing 📞 while one is on joins it. It ends when the last person leaves,
+  and the chat shows "📞 Voice call · 12:30 · 3 people".
 - **In the call:** mute, camera on/off, share your screen (computers), full
   screen or a small window in the corner. The call keeps going while you move
   around the CRM. Closing the tab hangs up.
 - **Afterwards** the chat shows "📞 Voice call · 4:12", "📞 Missed voice call"
   or "declined", and a missed call stays in the bell as "📞 Missed voice call".
-- **Busy:** you can't ring someone who's already in a call or being rung.
+- **Busy:** you can't join a second call, or ring someone who's already in a call or being rung.
 - **Privacy:** sound and video go straight between the two computers (WebRTC,
   encrypted) and never through the CRM's server. Nothing is recorded. Only who
   called whom, when and for how long is kept (`team_calls`,
