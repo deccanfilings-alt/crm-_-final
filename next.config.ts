@@ -12,8 +12,9 @@ import type { NextConfig } from "next";
  *   - HSTS: only meaningful on HTTPS (no-op on http://localhost).
  *   - X-Content-Type-Options / X-Frame-Options / Referrer-Policy:
  *     baseline OWASP hardening, no behavioural cost.
- *   - Permissions-Policy: we don't use camera / microphone / etc, so
- *     deny them. A supply-chain compromise or a forgotten plugin
+ *   - Permissions-Policy: only our own pages may use the microphone,
+ *     camera and screen sharing (voice notes, Team Chat calls); the rest
+ *     is denied. A supply-chain compromise or a forgotten plugin
  *     can't silently opt back in.
  */
 const SECURITY_HEADERS = [
@@ -25,12 +26,12 @@ const SECURITY_HEADERS = [
   { key: "X-Frame-Options", value: "DENY" },
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
   {
-    // Microphone is allowed for same-origin (`self`) so the inbox
-    // composer can record voice notes via MediaRecorder. Everything
-    // else stays denied — a compromised dependency can't silently grab
-    // the camera / geolocation / etc.
+    // Microphone, camera and screen sharing are allowed for our own
+    // pages only (`self`): voice notes, and Team Chat voice/video calls
+    // (src/components/calls). Everything else stays denied, and nothing
+    // embedded from another site can use them.
     key: "Permissions-Policy",
-    value: "camera=(), microphone=(self), geolocation=(), payment=(), usb=()",
+    value: "camera=(self), microphone=(self), display-capture=(self), geolocation=(), payment=(), usb=()",
   },
   {
     key: "Content-Security-Policy-Report-Only",

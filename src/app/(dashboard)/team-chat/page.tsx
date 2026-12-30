@@ -26,6 +26,8 @@ import {
   ArrowLeft,
   Images,
   BellOff,
+  Phone,
+  Video,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { toast } from "sonner"
@@ -41,6 +43,7 @@ import { ForwardDialog } from "@/components/team-chat/forward-dialog"
 import { RoomMenu } from "@/components/team-chat/room-menu"
 import { ThreadPanel } from "@/components/team-chat/thread-panel"
 import { RemindDialog } from "@/components/team-chat/remind-dialog"
+import { useCalls } from "@/components/calls/call-provider"
 import { NEEDS_110, isMuted, muteLabel, type MuteChoice, type RoomPref } from "@/lib/team-chat/prefs"
 import type { SearchHit } from "@/lib/team-chat/search"
 import { teamChatGallery, teamChatPanel } from "@/lib/team-chat/media"
@@ -87,6 +90,7 @@ function DateSeparator({ date }: { date: Date }) {
 
 export default function TeamChatPage() {
   const { user, profile, accountRole } = useAuth()
+  const calls = useCalls()
   const [rooms, setRooms] = useState<TeamRoom[]>([])
   const [directMessages, setDirectMessages] = useState<TeamRoom[]>([])
   const [teammates, setTeammates] = useState<TeammateMember[]>([])
@@ -1418,6 +1422,32 @@ export default function TeamChatPage() {
                   >
                     Close
                   </button>
+                )}
+
+                {/* Voice / video call (migration 112) */}
+                {isDm && calls.ready && partner?.user_id && (
+                  <>
+                    <button
+                      type="button"
+                      disabled={calls.busy}
+                      onClick={() => void calls.startCall({ id: activeRoom.id, peerName: partnerName, peerAvatar: partner?.avatar_url ?? null }, "audio")}
+                      className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors disabled:opacity-40"
+                      title={`Voice call ${partnerName}`}
+                      aria-label={`Voice call ${partnerName}`}
+                    >
+                      <Phone className="h-4 w-4" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={calls.busy}
+                      onClick={() => void calls.startCall({ id: activeRoom.id, peerName: partnerName, peerAvatar: partner?.avatar_url ?? null }, "video")}
+                      className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors disabled:opacity-40"
+                      title={`Video call ${partnerName}`}
+                      aria-label={`Video call ${partnerName}`}
+                    >
+                      <Video className="h-4 w-4" />
+                    </button>
+                  </>
                 )}
 
                 {prefsReady && (

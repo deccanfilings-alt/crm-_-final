@@ -140,3 +140,36 @@ Code: `src/lib/team-chat/threads.ts` (helpers), `reminders.ts` (sending),
 `src/components/team-chat/thread-panel.tsx`, `remind-dialog.tsx`.
 Undo: `supabase/undo/111_team_chat_threads_reminders.undo.sql` (thread replies
 then show in the main chat again).
+
+## Calls (migration 112)
+
+Voice and video calls between staff, in direct messages (channel group calls
+come next). Needs migration 112; until then the buttons don't show.
+
+- **Call:** 📞 (voice) or 🎥 (video) in a direct message's header. The other
+  person gets a ringing card on whatever CRM page they're on, plus a phone alert.
+  They can answer, answer voice-only (video calls) or decline. It rings for 40
+  seconds.
+- **In the call:** mute, camera on/off, share your screen (computers), full
+  screen or a small window in the corner. The call keeps going while you move
+  around the CRM. Closing the tab hangs up.
+- **Afterwards** the chat shows "📞 Voice call · 4:12", "📞 Missed voice call"
+  or "declined", and a missed call stays in the bell as "📞 Missed voice call".
+- **Busy:** you can't ring someone who's already in a call or being rung.
+- **Privacy:** sound and video go straight between the two computers (WebRTC,
+  encrypted) and never through the CRM's server. Nothing is recorded. Only who
+  called whom, when and for how long is kept (`team_calls`,
+  `team_call_participants`). Staff should be told about the call history.
+- **No call server:** every person's computer sends to every other one, so a
+  call can have up to 5 people. Bigger calls would need a paid call service.
+- **Networks that block calls:** most office and home connections work with the
+  free public STUN servers. If a call stays on "Connecting…" on some network, a
+  relay (TURN) can be added later by setting `TURN_URLS`, `TURN_USERNAME` and
+  `TURN_CREDENTIAL` in Hostinger; no code change.
+- **Browser:** the browser asks once for the microphone / camera. If it was
+  blocked, allow it from the lock icon by the address. The Workspace app needs
+  its own update to allow them.
+
+Code: `src/lib/team-chat/calls.ts` (rules), `call-server.ts`,
+`/api/team-chat/calls`, `src/lib/calls/engine.ts` (WebRTC),
+`src/components/calls/*`. Undo: `supabase/undo/112_team_calls.undo.sql`.

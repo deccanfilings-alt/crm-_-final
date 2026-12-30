@@ -9,6 +9,7 @@ import { BottomNav } from "@/components/layout/bottom-nav";
 import { GlobalPresenceProvider } from "@/hooks/use-global-presence";
 import { GlobalNotificationProvider } from "@/hooks/use-global-notifications";
 import { CommandMenu } from "@/components/layout/command-menu";
+import { CallProvider } from "@/components/calls/call-provider";
 
 // Auth-gated dashboard shell. Extracted from the layout so the layout
 // itself can stay a server component and export metadata (noindex) —
@@ -83,7 +84,9 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
     <AuthProvider>
       <GlobalPresenceProvider>
         <GlobalNotificationProvider>
-          <DashboardShellInner>{children}</DashboardShellInner>
+          <CallProvider>
+            <DashboardShellInner>{children}</DashboardShellInner>
+          </CallProvider>
         </GlobalNotificationProvider>
       </GlobalPresenceProvider>
     </AuthProvider>
