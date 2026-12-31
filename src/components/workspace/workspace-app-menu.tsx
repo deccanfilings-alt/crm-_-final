@@ -51,6 +51,9 @@ export function WorkspaceAppMenu() {
         <DropdownMenuItem onClick={() => go("/api/workspace/installer/download")} className="cursor-pointer">
           <Download className="size-4" /> Download the app (Windows)
         </DropdownMenuItem>
+        <DropdownMenuItem onClick={() => go("/api/workspace/installer/download?platform=mac")} className="cursor-pointer">
+          <Download className="size-4" /> Download the app (Mac)
+        </DropdownMenuItem>
         <div className="px-2 pb-1.5 pt-0.5 text-[11px] text-muted-foreground">
           Nothing happens when you open it? The app isn&apos;t installed on this PC yet: download it above, install, then pair.
         </div>

@@ -6,6 +6,17 @@
 export const INSTALLER_BUCKET = "workspace-app";
 export const INSTALLER_META = "installers/latest.json";
 
+/** Windows (the .exe, which also updates itself) or Mac (a .dmg, one app for Apple-chip and Intel Macs). */
+export type InstallerPlatform = "windows" | "mac";
+
+export function installerPlatform(request: Request): InstallerPlatform {
+  return new URL(request.url).searchParams.get("platform") === "mac" ? "mac" : "windows";
+}
+
+export function installerMetaPath(platform: InstallerPlatform): string {
+  return platform === "mac" ? "installers/mac/latest.json" : INSTALLER_META;
+}
+
 export interface InstallerInfo {
   version: string;
   name: string;
@@ -25,7 +36,7 @@ export function updateMessage(i: { name: string; version: string; size: number; 
 }
 
 /** Reads latest.json; null if it's missing or doesn't add up. */
-export function parseInstallerMeta(text: string): InstallerInfo | null {
+export function parseInstallerMeta(text: string, platform: InstallerPlatform = "windows"): InstallerInfo | null {
   let j: unknown;
   try {
     j = JSON.parse(text);
@@ -35,14 +46,16 @@ export function parseInstallerMeta(text: string): InstallerInfo | null {
   if (!j || typeof j !== "object") return null;
   const o = j as Record<string, unknown>;
   const version = typeof o.version === "string" && /^\d+\.\d+\.\d+$/.test(o.version) ? o.version : null;
-  const name = typeof o.name === "string" && /^DF-Workspace-Setup-\d+\.\d+\.\d+\.exe$/.test(o.name) ? o.name : null;
+  const nameRe = platform === "mac" ? /^DF-Workspace-\d+\.\d+\.\d+-mac\.dmg$/ : /^DF-Workspace-Setup-\d+\.\d+\.\d+\.exe$/;
+  const name = typeof o.name === "string" && nameRe.test(o.name) ? o.name : null;
+  const prefix = platform === "mac" ? "installers/mac/" : "installers/";
   const size = typeof o.size === "number" && Number.isSafeInteger(o.size) && o.size > 0 ? o.size : null;
   const sha256 = typeof o.sha256 === "string" && /^[0-9a-f]{64}$/.test(o.sha256) ? o.sha256 : null;
   if (!version || !name || !size || !sha256 || !Array.isArray(o.parts) || o.parts.length === 0) return null;
   const parts: InstallerInfo["parts"] = [];
   for (const p of o.parts) {
     const r = p as Record<string, unknown>;
-    if (typeof r?.path !== "string" || !r.path.startsWith(`installers/${version}/`) || r.path.includes("..")) return null;
+    if (typeof r?.path !== "string" || !r.path.startsWith(`${prefix}${version}/`) || r.path.includes("..")) return null;
     if (typeof r.size !== "number" || !Number.isSafeInteger(r.size) || r.size <= 0) return null;
     parts.push({ path: r.path, size: r.size });
   }

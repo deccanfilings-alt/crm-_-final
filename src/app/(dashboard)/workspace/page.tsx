@@ -157,11 +157,16 @@ export default function WorkspacePage() {
 
   // The installer staff can download (null = none uploaded yet).
   const [installer, setInstaller] = useState<{ version: string; size: number; download_url: string } | null>(null);
+  const [macInstaller, setMacInstaller] = useState<{ version: string; size: number; download_url: string } | null>(null);
   useEffect(() => {
     void fetch("/api/workspace/installer")
       .then((r) => (r.ok ? r.json() : null))
       .then((j) => setInstaller(j))
       .catch(() => setInstaller(null));
+    void fetch("/api/workspace/installer?platform=mac")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => setMacInstaller(j))
+      .catch(() => setMacInstaller(null));
   }, []);
 
   // Countdown for the pairing code.
@@ -242,8 +247,23 @@ export default function WorkspacePage() {
               className={buttonVariants({ size: "sm", variant: "outline" })}
               title="Windows installer for this PC. Install once, then pair with a code below."
             >
-              <Download className="h-4 w-4" /> Download the app (v{installer.version}, {Math.round(installer.size / 1048576)} MB)
+              <Download className="h-4 w-4" /> Download for Windows (v{installer.version}, {Math.round(installer.size / 1048576)} MB)
             </a>
+          )}
+          {macInstaller && (
+            <a
+              href={macInstaller.download_url}
+              className={buttonVariants({ size: "sm", variant: "outline" })}
+              title="One app for every Mac (Apple chip and Intel). First time: System Settings → Privacy & Security → Open Anyway."
+            >
+              <Download className="h-4 w-4" /> Download for Mac (v{macInstaller.version}, {Math.round(macInstaller.size / 1048576)} MB)
+            </a>
+          )}
+          {macInstaller && (
+            <p className="text-xs text-muted-foreground">
+              Mac, first time: open the downloaded file, drag the app into Applications, open it, then System Settings → Privacy &amp; Security → <b>Open Anyway</b>.
+              New versions: download again from here.
+            </p>
           )}
         </div>
       </div>
