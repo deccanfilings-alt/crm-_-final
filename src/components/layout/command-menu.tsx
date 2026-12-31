@@ -23,6 +23,7 @@ const NAVIGATION_ITEMS = [
   { title: "Monthly report", href: "/reports", icon: <Compass className="mr-2 h-4 w-4" /> },
   { title: "Emails", href: "/emails", icon: <Compass className="mr-2 h-4 w-4" /> },
   { title: "Drive & Sheets", href: "/drive", icon: <Compass className="mr-2 h-4 w-4" /> },
+  { title: "Office files", href: "/workspace/office-files", icon: <Compass className="mr-2 h-4 w-4" /> },
   { title: "My tasks", href: "/tasks", icon: <Compass className="mr-2 h-4 w-4" /> },
   { title: "Tasks", href: "/tasks", icon: <Compass className="mr-2 h-4 w-4" /> },
   { title: "Everyone's open tasks", href: "/tasks?view=open", icon: <Compass className="mr-2 h-4 w-4" /> },

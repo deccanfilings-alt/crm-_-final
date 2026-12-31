@@ -14,6 +14,8 @@ export interface NavItem {
   beta?: boolean;
   /** Paths that make this item active (default: href). */
   activePrefixes?: string[];
+  /** Pages under this item's address that belong to another item. */
+  notPrefixes?: string[];
   /** Where the link goes when it differs from the id (href). */
   target?: string;
   /** One line on what the page is for, shown on hover (src/lib/nav/page-hints.ts). */
