@@ -28,6 +28,7 @@ import {
   Inbox,
   BarChart3,
   Mail,
+  FolderOpen,
   HardDrive,
   LayoutDashboard,
   LogOut,
@@ -127,7 +128,8 @@ const customizableNavItems: NavItem[] = [
   { href: "/automations", label: "Automations", icon: Zap },
   { href: "/flows", label: "Flows", icon: Bot },
   { href: "/attendance", label: "Attendance", icon: Clock },
-  { href: "/workspace", label: "Workspace", icon: MonitorSmartphone },
+  { href: "/workspace", label: "Workspace", icon: MonitorSmartphone, notPrefixes: ["/workspace/office-files"] },
+  { href: "/workspace/office-files", label: "Office files", icon: FolderOpen },
   { href: "/reports", label: "Monthly report", icon: BarChart3 },
   { href: "/drive", label: "Drive & Sheets", icon: HardDrive },
   { href: "/knowledge-bases", label: "Knowledge", icon: BrainCircuit },
@@ -242,7 +244,9 @@ export function Sidebar({ open = false, onClose, isCollapsed = false, onToggleCo
   );
 
   const isItemActive = (item: NavItem) =>
-    item.activePrefixes
+    item.notPrefixes?.some((p) => pathname === p || pathname.startsWith(`${p}/`))
+      ? false
+      : item.activePrefixes
       ? item.activePrefixes.some((p) => pathname === p || pathname.startsWith(`${p}/`))
       : pathname === item.href || (item.href !== "/dashboard" && pathname.startsWith(item.href));
 
