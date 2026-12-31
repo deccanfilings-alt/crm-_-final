@@ -23,12 +23,14 @@ if (!file) {
   process.exit(1);
 }
 const name = basename(file);
-const m = /^DF-Workspace-Setup-(\d+\.\d+\.\d+)\.exe$/.exec(name);
+// Windows: DF-Workspace-Setup-<v>.exe -> installers/. Mac: DF-Workspace-<v>-mac.dmg -> installers/mac/.
+const m = /^DF-Workspace-Setup-(\d+\.\d+\.\d+)\.exe$/.exec(name) ?? /^DF-Workspace-(\d+\.\d+\.\d+)-mac\.dmg$/.exec(name);
 if (!m) {
-  console.error(`Expected a file named DF-Workspace-Setup-<version>.exe, got ${name}`);
+  console.error(`Expected DF-Workspace-Setup-<version>.exe or DF-Workspace-<version>-mac.dmg, got ${name}`);
   process.exit(1);
 }
 const version = m[1];
+const ROOT = name.endsWith(".dmg") ? "installers/mac" : "installers";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const env = { ...process.env };
@@ -78,7 +80,7 @@ if (!bucket) {
 const PART = 40 * 1024 * 1024;
 const parts = [];
 for (let i = 0, n = 1; i < size; i += PART, n++) {
-  const path = `installers/${version}/${name}.part${String(n).padStart(2, "0")}`;
+  const path = `${ROOT}/${version}/${name}.part${String(n).padStart(2, "0")}`;
   const chunk = bytes.subarray(i, Math.min(size, i + PART));
   const up = await db.storage.from(BUCKET).upload(path, chunk, { contentType: "application/octet-stream", upsert: true });
   if (up.error) throw new Error(`Upload of ${path} failed: ${up.error.message}`);
@@ -93,6 +95,6 @@ for (let i = 0, n = 1; i < size; i += PART, n++) {
 const latest = { version, name, size, sha256, parts, signature, uploaded_at: new Date().toISOString() };
 const meta = await db.storage
   .from(BUCKET)
-  .upload("installers/latest.json", Buffer.from(JSON.stringify(latest, null, 2)), { contentType: "application/json", upsert: true });
+  .upload(`${ROOT}/latest.json`, Buffer.from(JSON.stringify(latest, null, 2)), { contentType: "application/json", upsert: true });
 if (meta.error) throw new Error(`latest.json failed: ${meta.error.message}`);
-console.log(`latest.json now points at ${version} (${parts.length} parts). Staff can download it from the CRM.`);
+console.log(`${ROOT}/latest.json now points at ${version} (${parts.length} parts). Staff can download it from the CRM.`);
