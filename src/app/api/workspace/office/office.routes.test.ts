@@ -45,6 +45,8 @@ function query(table: string) {
     eq: (c: string, v: unknown) => (filters.push((r) => r[c] === v), b),
     is: (c: string, v: unknown) => (filters.push((r) => (r[c] ?? null) === v), b),
     gt: (c: string, v: string) => (filters.push((r) => String(r[c]) > v), b),
+    gte: (c: string, v: string) => (filters.push((r) => String(r[c]) >= v), b),
+    contains: (c: string, v: Row) => (filters.push((r) => Object.entries(v).every(([k, x]) => (r[c] as Row | undefined)?.[k] === x)), b),
     in: (c: string, v: unknown[]) => (filters.push((r) => v.includes(r[c])), b),
     not: (c: string, _op: string, v: string) => (filters.push((r) => !String(r[c]).startsWith(v.replace(/%$/, ""))), b),
     order: () => b,
@@ -67,6 +69,13 @@ vi.mock("@/lib/workspace/tokens", () => ({
     return row?.revoked_at ? null : d
   },
 }))
+vi.mock("@/lib/notifications/insert", () => ({
+  insertNotifications: async (_db: unknown, rows: Row | Row[]) => {
+    const list = (Array.isArray(rows) ? rows : [rows]).map((r) => ({ id: crypto.randomUUID(), created_at: new Date().toISOString(), ...r }))
+    ;(st.tables.notifications ??= []).push(...list)
+    return { error: null }
+  },
+}))
 vi.mock("@/lib/team-chat/call-server", () => ({ callIceServers: async () => [{ urls: ["stun:x"] }] }))
 vi.mock("@/lib/team-chat/room-guard", () => ({ chatCaller: async () => ({ ...st.caller, supabase: {} }) }))
 
@@ -79,6 +88,11 @@ import { GET as getAnswer, PATCH as keep } from "./sessions/[id]/route"
 import { POST as log } from "./log/route"
 import { PATCH as setFolder } from "../../office-files/folders/[id]/route"
 import { PATCH as setLaptop } from "../../office-files/laptops/[id]/route"
+import { PATCH as approveMany } from "../../office-files/laptops/route"
+import { GET as overview } from "../../office-files/route"
+import { _resetRequestAlerts } from "@/lib/office/request-alert"
+
+const settle = () => new Promise((r) => setTimeout(r, 10))
 
 const SDP = "v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\ns=-\r\n"
 const req = (method: string, token: string, body?: unknown, url = "http://x/api") =>
@@ -90,15 +104,22 @@ const req = (method: string, token: string, body?: unknown, url = "http://x/api"
 const ctx = (id: string) => ({ params: Promise.resolve({ id }) })
 
 beforeEach(() => {
+  _resetRequestAlerts()
   st.caller = { userId: "owner-1", accountId: "acc-1", fullName: "Jash", role: "owner" }
   st.tables = {
     profiles: [
       { user_id: "owner-1", account_id: "acc-1", full_name: "Jash", account_role: "owner" },
       { user_id: "staff-1", account_id: "acc-1", full_name: "Asha", account_role: "agent" },
+      { user_id: "tl-1", account_id: "acc-1", full_name: "Kiran", account_role: "admin" },
+      { user_id: "staff-2", account_id: "acc-1", full_name: "Ravi", account_role: "agent" },
+      { user_id: "other-owner", account_id: "acc-2", full_name: "Other", account_role: "owner" },
     ],
+    notifications: [],
     workspace_devices: [
       { id: "dev-office", account_id: "acc-1", user_id: "owner-1", device_name: "OFFICE-PC", revoked_at: null },
       { id: "dev-laptop", account_id: "acc-1", user_id: "staff-1", device_name: "ASHA-LAPTOP", revoked_at: null },
+      { id: "00000000-0000-4000-8000-000000000007", account_id: "acc-1", user_id: "staff-2", device_name: "OFFICE-PC-07", revoked_at: null },
+      { id: "00000000-0000-4000-8000-000000000099", account_id: "acc-2", user_id: "other-owner", device_name: "THEIRS", revoked_at: null },
     ],
     office_servers: [],
     office_folders: [],
@@ -108,6 +129,7 @@ beforeEach(() => {
   st.tokens = {
     office: { id: "dev-office", account_id: "acc-1", user_id: "owner-1", device_name: "OFFICE-PC" },
     laptop: { id: "dev-laptop", account_id: "acc-1", user_id: "staff-1", device_name: "ASHA-LAPTOP" },
+    pc7: { id: "00000000-0000-4000-8000-000000000007", account_id: "acc-1", user_id: "staff-2", device_name: "OFFICE-PC-07" },
   }
 })
 
@@ -190,5 +212,62 @@ describe("office files", () => {
     const r = await connect(req("POST", "laptop", { offer: SDP }))
     expect(r.status).toBe(503)
     expect((await r.json()).offline).toBe(true)
+  })
+
+  it("a computer waiting for approval alerts owners and Team Leaders once", async () => {
+    await setUpOffice()
+    await status(req("GET", "pc7"))
+    await settle()
+    const sent = st.tables.notifications
+    expect(sent.map((n) => n.user_id).sort()).toEqual(["owner-1", "tl-1"])
+    expect(sent[0]).toMatchObject({ type: "office_files_request", link: "/workspace/office-files" })
+    expect(String(sent[0].body)).toContain("Ravi asked for office files on OFFICE-PC-07")
+
+    // Opening it again doesn't alert again (same process, or a week's alert already sent).
+    await status(req("GET", "pc7"))
+    _resetRequestAlerts()
+    await status(req("GET", "pc7"))
+    await settle()
+    expect(st.tables.notifications).toHaveLength(2)
+
+    // Approved computers and the office server don't alert.
+    await status(req("GET", "office"))
+    await setLaptop(req("PATCH", "x", { approved: true }), ctx("dev-laptop"))
+    await status(req("GET", "laptop"))
+    await settle()
+    expect(st.tables.notifications).toHaveLength(2)
+  })
+
+  it("approve selected: several at once, own account only, approvers only", async () => {
+    await setUpOffice()
+    const PC7 = "00000000-0000-4000-8000-000000000007"
+    const THEIRS = "00000000-0000-4000-8000-000000000099"
+    st.caller = { userId: "staff-1", accountId: "acc-1", fullName: "Asha", role: "agent" }
+    expect((await approveMany(req("PATCH", "x", { ids: [PC7], approved: true }))).status).toBe(403)
+
+    st.caller = { userId: "tl-1", accountId: "acc-1", fullName: "Kiran", role: "admin" }
+    expect((await approveMany(req("PATCH", "x", { ids: [], approved: true }))).status).toBe(400)
+    const r = await approveMany(req("PATCH", "x", { ids: [PC7, THEIRS, "not-an-id"], approved: true }))
+    expect(await r.json()).toEqual({ ok: true, changed: 1 })
+    const rows = st.tables.workspace_devices
+    expect(rows.find((d) => d.id === PC7)).toMatchObject({ office_files_approved_by: "tl-1" })
+    expect(rows.find((d) => d.id === THEIRS)?.office_files_approved_at ?? null).toBeNull()
+
+    const s = await (await status(req("GET", "pc7"))).json()
+    expect(s.me.approved).toBe(true)
+  })
+
+  it("marks a computer Office PC or Laptop", async () => {
+    await setUpOffice()
+    const PC7 = "00000000-0000-4000-8000-000000000007"
+    expect((await setLaptop(req("PATCH", "x", { kind: "server" }), ctx(PC7))).status).toBe(400)
+    expect((await setLaptop(req("PATCH", "x", { kind: "office_pc" }), ctx(PC7))).status).toBe(200)
+    expect((await setLaptop(req("PATCH", "x", {}), ctx(PC7))).status).toBe(400)
+    const o = await (await overview()).json()
+    expect(o.kinds_ready).toBe(true)
+    const row = o.laptops.find((l: { id: string }) => l.id === PC7)
+    expect(row).toMatchObject({ kind: "office_pc", approved: false, device_name: "OFFICE-PC-07", user_name: "Ravi" })
+    // The office server itself isn't in the list.
+    expect(o.laptops.some((l: { id: string }) => l.id === "dev-office")).toBe(false)
   })
 })

@@ -1,8 +1,9 @@
 # Office files
 
-Open the office PC's folders from anywhere (work from home) through the
-Workspace app. Needs migration 113 and Workspace app 0.1.17 on both the office
-PC and the laptops.
+Open the office server's folders from any approved computer (staff office
+PCs in the office, laptops at home) through the Workspace app. Needs
+migration 113 and Workspace app 0.1.17 on the office server and every
+computer. Migration 114 adds the Office PC / Laptop label.
 
 ## How it works
 
@@ -10,9 +11,18 @@ PC and the laptops.
   Tray icon → **Office server → Share this PC's folders**, then **Add a shared
   folder…** for each folder (e.g. `D:\Clients`). Folder paths never leave the
   PC; the CRM only knows their names.
-- **Laptops** run the Workspace app, paired with the person's own login. An
-  owner or Team Leader approves each laptop once in the CRM (**Office files →
-  Laptops**). Owners' own laptops need no approval.
+- **Computers** (staff office PCs and laptops, handled the same way) run the
+  Workspace app, paired with the person's own login. A new computer needs no
+  setup on the office server. When it opens **Office files** before it's
+  approved, owners and Team Leaders get a bell + push alert
+  (`office_files_request`, at most once a week per computer). They approve it
+  once in the CRM (**Office files → Computers**), one at a time or with
+  **Approve selected**, and can mark it **Office PC** or **Laptop** (a label
+  only). Owners' own computers need no approval.
+- **Hybrid plan:** run Office files next to the Windows shared folders for a
+  week or two, then stop Windows sharing on the office server (or keep it only
+  for internet outages: Office files needs the internet to connect, even
+  inside the office).
 - **Who sees what:** in **Office files → Shared folders** an owner ticks which
   roles see each folder (Team Leaders, Staff, Viewers). Owners see all.
   **View only** folders open on the laptop but can't be saved as a copy or
@@ -21,7 +31,17 @@ PC and the laptops.
   search by name, **Open** (a copy opens in Excel / the PDF reader, cleared
   later), **Save a copy**, **Upload** into the current folder (an existing
   name is never overwritten: "GST (2).pdf"). Nothing can be deleted or renamed
-  from outside the office.
+  through Office files.
+- **Edit and Save back** (app 0.1.20+, folders that aren't view only):
+  **Edit** locks the file on the office server (others can still open it,
+  but see "Being edited by Ravi (OFFICE-PC-07)") and opens a copy; after
+  saving it in Excel / Word, **Save back** replaces the office file. The old
+  version is kept first in a hidden `.dfw-versions` folder next to it (last
+  10 per file). If the file changed on the office server meanwhile, nothing is
+  overwritten: the new version goes next to it as "GST (Ravi's changes).xlsx".
+  The lock goes on **Done editing** or disconnect (12 hours at most). Edit
+  copies are kept in the app's own folder until Done editing, so closing the
+  app doesn't lose changes. Saving back is logged as an upload.
 - **Log:** every open, download and upload (who, which file, size, when,
   which laptop) is in **Office files → File log** (owners only). Staff must be
   told about it (monitoring policy) before it's switched on.
@@ -63,4 +83,6 @@ CRM: `src/lib/office/` (rules, server helpers), `/api/workspace/office/*`
 App (ERP_DCF): `src/main/office-server.ts`, `office-host.ts` (file
 requests), `office-client.ts`, `src/office-ui/*` (windows),
 `src/shared/office-protocol.ts`.
-Undo: `supabase/undo/113_office_files.undo.sql`.
+Bulk approve: `PATCH /api/office-files/laptops`; approval alert:
+`src/lib/office/request-alert.ts`.
+Undo: `supabase/undo/113_office_files.undo.sql`, `114_office_computer_kind.undo.sql`.

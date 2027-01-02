@@ -16,6 +16,7 @@ import {
   AlarmClock,
   PhoneCall,
   MessagesSquare,
+  FolderOpen,
 } from "lucide-react";
 import { AlertSettingsDialog } from "@/components/layout/alert-settings-dialog";
 import {
@@ -77,6 +78,8 @@ export function NotificationBell() {
         return <MessageCircle className="h-4 w-4 text-green-600" />;
       case "conversation_assigned":
         return <Inbox className="h-4 w-4 text-emerald-500" />;
+      case "office_files_request":
+        return <FolderOpen className="h-4 w-4 text-amber-600" />;
       default:
         return <MessageSquare className="h-4 w-4 text-primary" />;
     }

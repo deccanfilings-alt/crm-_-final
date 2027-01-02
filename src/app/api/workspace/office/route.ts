@@ -4,6 +4,7 @@
 // PC is the office server. See docs/office-files.md.
 import { NextResponse } from "next/server"
 import { callIceServers } from "@/lib/team-chat/call-server"
+import { alertAccessRequest } from "@/lib/office/request-alert"
 import { activeServer, foldersFor, officeDbError, officeDevice, serverFolders, serverStatus } from "@/lib/office/server"
 
 export async function GET(request: Request) {
@@ -13,6 +14,10 @@ export async function GET(request: Request) {
     const server = await activeServer(device.account_id)
     const folders = server ? await serverFolders(server.id) : []
     const isServer = Boolean(server && server.device_id === device.id)
+    // Not approved yet: tell the owners and Team Leaders (once a week at most).
+    if (!device.approved && !isServer) {
+      void alertAccessRequest(device).catch((e) => console.error("[office] request alert:", e instanceof Error ? e.message : e))
+    }
     return NextResponse.json({
       ready: true,
       me: { name: device.user_name, role: device.role, approved: device.approved, can_host: device.role === "owner" },

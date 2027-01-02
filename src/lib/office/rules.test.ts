@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest"
 import {
+  cleanKind,
+  isMissingKind,
   canApproveLaptops,
   canSeeFolder,
   cleanFolderName,
@@ -79,5 +81,16 @@ describe("office files rules", () => {
     expect(isMissing113({ code: "23505", message: "dup" })).toBe(false)
     expect(formatBytes(512)).toBe("512 B")
     expect(formatBytes(5 * 1024 * 1024)).toBe("5.0 MB")
+  })
+})
+
+describe("computer type (migration 114)", () => {
+  it("accepts Office PC, Laptop or none; spots the missing column", () => {
+    expect(cleanKind("office_pc")).toBe("office_pc")
+    expect(cleanKind("laptop")).toBe("laptop")
+    expect(cleanKind(null)).toBeNull()
+    expect(cleanKind("server")).toBeUndefined()
+    expect(isMissingKind({ code: "42703", message: "column workspace_devices.office_kind does not exist" })).toBe(true)
+    expect(isMissingKind({ code: "42703", message: "column x does not exist" })).toBe(false)
   })
 })

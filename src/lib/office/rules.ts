@@ -43,6 +43,27 @@ export function canApproveLaptops(role: string): boolean {
   return role === "owner" || role === "admin"
 }
 
+/** What a paired computer is, for the Office files list (migration 114). */
+export const COMPUTER_KINDS = ["office_pc", "laptop"] as const
+export type ComputerKind = (typeof COMPUTER_KINDS)[number]
+export const KIND_LABEL: Record<ComputerKind, string> = { office_pc: "Office PC", laptop: "Laptop" }
+
+export function cleanKind(input: unknown): ComputerKind | null | undefined {
+  if (input === null) return null
+  return COMPUTER_KINDS.includes(input as ComputerKind) ? (input as ComputerKind) : undefined
+}
+
+/** Migration 114 not applied yet (the office_kind column is missing). */
+export function isMissingKind(err: PgError): boolean {
+  return Boolean(err && /office_kind/.test(err.message ?? ""))
+}
+
+/** Most computers one "Approve selected" can change at once. */
+export const MAX_BULK = 100
+
+/** Ask the approvers again only if a week has passed since the last alert for this computer. */
+export const REQUEST_ALERT_DAYS = 7
+
 export function laptopApproved(role: string, device: { office_files_approved_at?: string | null }): boolean {
   return role === "owner" || Boolean(device.office_files_approved_at)
 }
