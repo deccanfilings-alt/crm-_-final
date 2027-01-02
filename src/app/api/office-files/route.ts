@@ -1,12 +1,12 @@
 // GET /api/office-files   (the CRM page, signed in)
-// The office PC, its folders, and laptops: owners see and manage everything;
-// Team Leaders also approve laptops; everyone else sees their own laptops
-// and the folders shared with them.
+// The office PC, its folders, and paired computers (office PCs and laptops):
+// owners see and manage everything; Team Leaders also approve computers;
+// everyone else sees their own computers and the folders shared with them.
 //   DELETE   (owners) turn the office server off from the CRM
 import { NextResponse } from "next/server"
 import { supabaseAdmin } from "@/lib/flows/admin-client"
 import { chatCaller } from "@/lib/team-chat/room-guard"
-import { canApproveLaptops, laptopApproved } from "@/lib/office/rules"
+import { canApproveLaptops, isMissingKind, laptopApproved } from "@/lib/office/rules"
 import { activeServer, foldersFor, officeDbError, officeReady, serverFolders, serverStatus, wake } from "@/lib/office/server"
 import { CHROME_DEVICE_PREFIX } from "@/lib/workspace/tokens"
 
@@ -23,17 +23,28 @@ export async function GET() {
     const owner = caller.role === "owner"
     const approver = canApproveLaptops(caller.role)
 
-    let q = db
-      .from("workspace_devices")
-      .select("id, user_id, device_name, last_seen_at, app_version, office_files_approved_at, office_files_approved_by")
-      .eq("account_id", caller.accountId)
-      .is("revoked_at", null)
-      .not("device_name", "like", `${CHROME_DEVICE_PREFIX}%`)
-      .order("device_name")
-    if (!approver) q = q.eq("user_id", caller.userId)
-    const { data: devices, error } = await q
-    if (error) return officeDbError(error, "load laptops")
-    const ids = Array.from(new Set((devices ?? []).flatMap((d) => [d.user_id, d.office_files_approved_by].filter(Boolean) as string[])))
+    const BASE = "id, user_id, device_name, last_seen_at, app_version, office_files_approved_at, office_files_approved_by"
+    const list = (columns: string) => {
+      let q = db
+        .from("workspace_devices")
+        .select(columns)
+        .eq("account_id", caller.accountId)
+        .is("revoked_at", null)
+        .not("device_name", "like", `${CHROME_DEVICE_PREFIX}%`)
+        .order("device_name")
+      if (!approver) q = q.eq("user_id", caller.userId)
+      return q
+    }
+    // office_kind arrives with migration 114; until then the type is hidden.
+    let kinds = true
+    let { data: devices, error } = await list(`${BASE}, office_kind`)
+    if (error && isMissingKind(error)) {
+      kinds = false
+      ;({ data: devices, error } = await list(BASE))
+    }
+    if (error) return officeDbError(error, "load computers")
+    const rows = (devices ?? []) as unknown as Record<string, string | null>[]
+    const ids = Array.from(new Set(rows.flatMap((d) => [d.user_id, d.office_files_approved_by].filter(Boolean) as string[])))
     const { data: people } = ids.length
       ? await db.from("profiles").select("user_id, full_name, account_role").in("user_id", ids)
       : { data: [] }
@@ -42,11 +53,12 @@ export async function GET() {
     return NextResponse.json({
       ready: true,
       me: { role: caller.role, can_manage: owner, can_approve: approver },
+      kinds_ready: kinds,
       server: serverStatus(server),
       folders: owner
         ? folders.map((f) => ({ id: f.id, name: f.name, roles: f.roles, view_only: f.view_only }))
         : foldersFor(caller.role, folders),
-      laptops: (devices ?? [])
+      laptops: rows
         .filter((d) => d.id !== server?.device_id)
         .map((d) => {
           const role = (who.get(d.user_id as string)?.account_role as string) || "agent"
@@ -59,6 +71,7 @@ export async function GET() {
             approved: laptopApproved(role, d as { office_files_approved_at: string | null }),
             owner_laptop: role === "owner",
             approved_at: d.office_files_approved_at,
+            kind: kinds ? d.office_kind ?? null : null,
             approved_by: d.office_files_approved_by ? (who.get(d.office_files_approved_by as string)?.full_name as string) || null : null,
           }
         }),
