@@ -451,6 +451,10 @@ export default function OfficeFilesPage() {
                 In the app, click <b>Office files</b>. Owners and Team Leaders get an alert and approve the computer here.
               </li>
               <li>Once approved, open, save a copy, or upload into the folders shared with you from the same Office files button.</li>
+              <li>
+                To change a file: <b>Edit</b>, change it and save it in Excel / Word, then <b>Save back</b> (app 0.1.20 or newer).
+                Nobody else can edit it meanwhile, and the office server keeps the old version.
+              </li>
             </ol>
             <p className="mt-2 text-xs text-muted-foreground">
               Every open, download and upload is logged (who, which file, when, which computer). Nothing can be deleted or renamed

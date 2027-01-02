@@ -31,7 +31,17 @@ computer. Migration 114 adds the Office PC / Laptop label.
   search by name, **Open** (a copy opens in Excel / the PDF reader, cleared
   later), **Save a copy**, **Upload** into the current folder (an existing
   name is never overwritten: "GST (2).pdf"). Nothing can be deleted or renamed
-  from outside the office.
+  through Office files.
+- **Edit and Save back** (app 0.1.20+, folders that aren't view only):
+  **Edit** locks the file on the office server (others can still open it,
+  but see "Being edited by Ravi (OFFICE-PC-07)") and opens a copy; after
+  saving it in Excel / Word, **Save back** replaces the office file. The old
+  version is kept first in a hidden `.dfw-versions` folder next to it (last
+  10 per file). If the file changed on the office server meanwhile, nothing is
+  overwritten: the new version goes next to it as "GST (Ravi's changes).xlsx".
+  The lock goes on **Done editing** or disconnect (12 hours at most). Edit
+  copies are kept in the app's own folder until Done editing, so closing the
+  app doesn't lose changes. Saving back is logged as an upload.
 - **Log:** every open, download and upload (who, which file, size, when,
   which laptop) is in **Office files → File log** (owners only). Staff must be
   told about it (monitoring policy) before it's switched on.
